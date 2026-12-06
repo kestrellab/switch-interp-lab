@@ -1270,7 +1270,13 @@ A64_INLINE bool a64_pred_read_hit(A64State *s, const A64Op *op, uint64_t va, uin
     *p = (const uint8_t *)addr;
     if (__builtin_expect((unsigned)tag_ok & (unsigned)(host == guess), 1)) return true;
     if (!tag_ok) return false;
-    *slot = host; // the page is cached, at another offset: remember it
+    // The page is cached at another offset, or the slot is backing off. The low two bits of a slot count down from 3
+    // after a wrong guess (host offsets are page aligned, so those bits are free; were they not, the slot would only
+    // never hit). A slot hits only at 0, so a load whose pages keep changing (a hash table spread over many pages)
+    // stops guessing and its branch above settles on "no" instead of mispredicting; three right guesses in a row
+    // bring it back.
+    uintptr_t count = guess & 3u;
+    *slot = ((guess & ~(uintptr_t)3u) == host && count) ? guess - 1u : (host | 3u);
     *p = (const uint8_t *)(uintptr_t)(va + host);
     return true;
 }
