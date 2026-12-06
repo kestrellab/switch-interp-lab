@@ -1,7 +1,10 @@
 name: Interpreter lab
 
-# Builds the AArch64 interpreter from this commit and from the base (upstream Texel), checks the new one against
-# Unicorn and the base on random programs, and times both on the guest kernels. Results go to the run's summary.
+# Builds the AArch64 interpreter from this commit and from the base (upstream Texel, lab/BASE_REF).
+#   check (64-bit ARM Linux, starts quickly): correctness on random programs, handler disassembly, a perf profile of
+#         the new engine on the kernels, and an indicative timing.
+#   time  (Apple Silicon macOS, the closest to an iPhone): the timing that counts.
+# Results go to each job's summary; listings and the profile to the artifacts.
 on:
   push:
     branches: [main, "lab/**"]
@@ -17,29 +20,31 @@ on:
         description: Commit to compare against (default lab/BASE_REF)
         default: ""
 
+env:
+  PROGRAMS: ${{ github.event.inputs.programs || '20000' }}
+  REPS: ${{ github.event.inputs.reps || '15' }}
+
 jobs:
-  lab:
-    runs-on: macos-15
-    timeout-minutes: 60
+  check:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-          lfs: false
-
       - name: Tools
         run: |
-          brew install llvm lld pkgconf
-          cmake --version | head -1
-
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq clang lld llvm cmake pkg-config > /dev/null
+          sudo apt-get install -y -qq linux-tools-common "linux-tools-$(uname -r)" > /dev/null || \
+            sudo apt-get install -y -qq linux-tools-generic > /dev/null || true
       - name: Cache Unicorn
         uses: actions/cache@v4
         with:
           path: |
             Vendor/switch-unicorn
             Vendor/build-switch/host/unicorn
-          key: unicorn-${{ runner.os }}-${{ hashFiles('Tools/vita-cpu/prepare-unicorn.sh', 'Tools/patches/vita/unicorn-*.patch', 'Tools/patches/melonx-unicorn/*.patch', 'Tools/switch-core/build-cpu.sh') }}
-
+          key: unicorn-linux-arm64-v1-${{ hashFiles('Tools/vita-cpu/prepare-unicorn.sh', 'Tools/patches/vita/unicorn-*.patch', 'Tools/patches/melonx-unicorn/*.patch', 'lab/build.sh') }}
       - name: Base checkout
         run: |
           ref="${{ github.event.inputs.base_ref }}"
@@ -47,32 +52,86 @@ jobs:
           git worktree add --detach "$RUNNER_TEMP/base" "$ref"
           echo "BASE_SRC=$RUNNER_TEMP/base" >> "$GITHUB_ENV"
           echo "Base: \`$(git -C "$RUNNER_TEMP/base" log -1 --format='%h %s')\`" >> "$GITHUB_STEP_SUMMARY"
-
       - name: Build
         run: lab/build.sh
-
       - name: Correctness (random programs)
         run: |
           set -o pipefail
           echo "## Correctness: random programs" >> "$GITHUB_STEP_SUMMARY"
-          lab/out/lab diff --lib lab/out/base.dylib --lib lab/out/new.dylib \
-            --programs "${{ github.event.inputs.programs || '20000' }}" --seed "${{ github.run_number }}" \
-            | tee -a "$GITHUB_STEP_SUMMARY"
-
-      - name: Speed (guest kernels)
+          lab/out/lab diff --lib lab/out/base.engine --lib lab/out/new.engine --programs "$PROGRAMS" \
+            --seed "${{ github.run_number }}" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Profile (perf, new engine)
+        if: success() || failure()
+        run: |
+          sudo sysctl -q kernel.perf_event_paranoid=-1 kernel.kptr_restrict=0 || true
+          perf=$(ls /usr/lib/linux-tools/*/perf 2>/dev/null | head -1); perf=${perf:-perf}
+          if ! "$perf" --version > /dev/null 2>&1; then echo "perf not available" | tee -a "$GITHUB_STEP_SUMMARY"; exit 0; fi
+          "$perf" stat -e cycles,instructions,branches,branch-misses,L1-dcache-load-misses -o lab/out/perf-stat.txt -- \
+            lab/out/lab bench --lib lab/out/new.engine --kernels lab/out/kernels.bin --reps 3 > /dev/null || true
+          "$perf" record -F 4999 -o lab/out/perf.data -- \
+            lab/out/lab bench --lib lab/out/new.engine --kernels lab/out/kernels.bin --reps 3 > /dev/null
+          "$perf" report -i lab/out/perf.data --stdio --sort symbol --percent-limit 0.5 2> /dev/null \
+            | grep -v '^#' | grep -v '^$' > lab/out/perf-symbols.txt
+          for sym in $(grep -o 'a64_op_[a-z0-9_]*' lab/out/perf-symbols.txt | head -12); do
+            echo "==== $sym" >> lab/out/perf-annotate.txt
+            "$perf" annotate -i lab/out/perf.data --stdio -s "$sym" 2> /dev/null | grep -v '^\s*$' | head -80 \
+              >> lab/out/perf-annotate.txt || true
+          done
+          {
+            echo "## Profile of the new engine on the kernels (64-bit ARM Linux)"
+            echo '```'; grep -E 'cycles|instructions|branch|L1' lab/out/perf-stat.txt || true
+            echo; head -40 lab/out/perf-symbols.txt; echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Speed (indicative, not Apple Silicon)
         if: success() || failure()
         run: |
           set -o pipefail
-          echo "## Speed: guest kernels (best of ${{ github.event.inputs.reps || '15' }} passes)" >> "$GITHUB_STEP_SUMMARY"
-          lab/out/lab bench --lib lab/out/base.dylib --lib lab/out/new.dylib --kernels lab/out/kernels.bin \
-            --reps "${{ github.event.inputs.reps || '15' }}" | tee -a "$GITHUB_STEP_SUMMARY"
-
+          echo "## Speed on 64-bit ARM Linux (indicative only)" >> "$GITHUB_STEP_SUMMARY"
+          lab/out/lab bench --lib lab/out/base.engine --lib lab/out/new.engine --kernels lab/out/kernels.bin \
+            --reps 7 | tee -a "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: lab-out
+          name: check-out
           path: |
-            lab/out/*.dylib
-            lab/out/kernels.bin
             lab/out/*.dis
+            lab/out/perf-*.txt
+          retention-days: 14
+
+  time:
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Tools
+        run: brew install llvm lld pkgconf
+      - name: Cache Unicorn
+        uses: actions/cache@v4
+        with:
+          path: |
+            Vendor/switch-unicorn
+            Vendor/build-switch/host/unicorn
+          key: unicorn-${{ runner.os }}-${{ hashFiles('Tools/vita-cpu/prepare-unicorn.sh', 'Tools/patches/vita/unicorn-*.patch', 'Tools/patches/melonx-unicorn/*.patch', 'Tools/switch-core/build-cpu.sh') }}
+      - name: Base checkout
+        run: |
+          ref="${{ github.event.inputs.base_ref }}"
+          [[ -n "$ref" ]] || ref=$(cat lab/BASE_REF)
+          git worktree add --detach "$RUNNER_TEMP/base" "$ref"
+          echo "BASE_SRC=$RUNNER_TEMP/base" >> "$GITHUB_ENV"
+          echo "Base: \`$(git -C "$RUNNER_TEMP/base" log -1 --format='%h %s')\`" >> "$GITHUB_STEP_SUMMARY"
+      - name: Build
+        run: lab/build.sh
+      - name: Speed (Apple Silicon)
+        run: |
+          set -o pipefail
+          echo "## Speed on Apple Silicon (best of $REPS passes)" >> "$GITHUB_STEP_SUMMARY"
+          lab/out/lab bench --lib lab/out/base.engine --lib lab/out/new.engine --kernels lab/out/kernels.bin \
+            --reps "$REPS" | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: time-out
+          path: lab/out/*.dis
           retention-days: 14

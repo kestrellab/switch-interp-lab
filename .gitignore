@@ -27,3 +27,4 @@ Tools/wiiu-interp-test/out*/
 # Local build output in worktrees
 /build-*/
 /build-*.log
+lab/out/
