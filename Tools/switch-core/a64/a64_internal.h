@@ -161,6 +161,9 @@ struct A64State {
     int32_t test_budget;  // instruction budget for the next a64_run call instead of the usual slice (nx_cpu_run_for)
     uint32_t cache_epoch; // local snapshot of shared cache epoch
     uint32_t attention_seen; // g_a64_attention when this thread last looked at its interrupt flag and the memory epoch
+    // &btb[0]. The table sits after the TLBs, too far from the start of the state for a load offset, so jumps reach
+    // it through this pointer instead of building the offset in two instructions every time.
+    const A64Op **btb_base;
 
     // 128-bit SIMD/FP registers (16-byte aligned)
     _Alignas(16) A64Vec v[32];

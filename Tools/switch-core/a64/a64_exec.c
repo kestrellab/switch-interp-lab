@@ -395,6 +395,7 @@ void a64_state_init(A64State *s, const uint64_t *page_table, uint64_t page_count
     s->counter = counter;
     s->fallback = fallback;
     s->fallback_opaque = fallback_opaque;
+    s->btb_base = s->btb;
     s->cache = a64_cache_acquire(page_table, page_count, leaf_bits);
     a64_btb_flush(s);
 #ifdef A64_PROFILE
@@ -613,7 +614,7 @@ int a64_run(A64State *s, uint64_t pc, uint32_t limit, uint32_t *trap, uint64_t *
 #define A64_JUMP_NEXT_AFTER(target_pc, refund) do { \
     uint64_t _npc = (target_pc); \
     int32_t _budget = s->budget + (int32_t)(refund); \
-    const A64Op *_nt = s->btb[A64_BTB_INDEX(_npc)]; \
+    const A64Op *_nt = s->btb_base[A64_BTB_INDEX(_npc)]; \
     if (__builtin_expect(_budget > 0 && _nt[-1].imm == _npc && \
                          __atomic_load_n(&g_a64_attention, __ATOMIC_RELAXED) == s->attention_seen, 1)) { \
         A64_GUARD_CHECK(_nt, _npc, _budget, "table", A64_EV_BTB); \
@@ -640,7 +641,7 @@ int a64_run(A64State *s, uint64_t pc, uint32_t limit, uint32_t *trap, uint64_t *
     int32_t _budget = s->budget + (int32_t)(refund); \
     const A64Op *_nt = (const A64Op *)(uintptr_t)__atomic_load_n(&op->imm2, __ATOMIC_RELAXED); \
     if (__builtin_expect(_nt == NULL, 0)) { \
-        _nt = s->btb[A64_BTB_INDEX(op->imm)]; \
+        _nt = s->btb_base[A64_BTB_INDEX(op->imm)]; \
         if (_budget <= 0 || _nt[-1].imm != op->imm) { \
             s->budget = _budget; \
             s->pc = op->imm; \
