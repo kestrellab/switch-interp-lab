@@ -717,6 +717,8 @@ void a64_op_fp_gpr(A64State *s, const A64Op *op);
     X(fmadd_s) X(fmsub_s) X(fnmadd_s) X(fnmsub_s) X(fmadd_d) X(fmsub_d) X(fnmadd_d) X(fnmsub_d) \
     X(fnmul_s) X(fmul_d) X(fdiv_d) X(fadd_d) X(fsub_d) X(fnmul_d) X(fcsel_s) X(fcsel_d) \
     X(fmov_s) X(fabs_s) X(fneg_s) X(fmov_d) X(fabs_d) X(fneg_d) X(fcvt_s_to_d) X(fcvt_d_to_s) \
+    X(fsqrt_s) X(fsqrt_d) X(frintn_s) X(frintp_s) X(frintm_s) X(frintz_s) X(frinta_s) X(frintx_s) X(frinti_s) \
+    X(frintn_d) X(frintp_d) X(frintm_d) X(frintz_d) X(frinta_d) X(frintx_d) X(frinti_d) \
     X(fmov_w_to_s) X(fmov_x_to_d) X(fmov_s_to_w) X(fmov_d_to_x) \
     X(scvtf_s_w) X(scvtf_s_x) X(scvtf_d_w) X(scvtf_d_x) X(ucvtf_s_w) X(ucvtf_s_x) X(ucvtf_d_w) X(ucvtf_d_x) \
     X(fcmp_s) X(fcmp_s_zero) X(fcmp_d) X(fcmp_d_zero) \

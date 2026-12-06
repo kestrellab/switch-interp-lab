@@ -1143,6 +1143,16 @@ bool a64_decode_single(uint64_t pc, uint32_t insn, A64Op *op, bool *ends_block) 
                         else if (opc == 2u) op->handler = ftype ? a64_op_fneg_d : a64_op_fneg_s;
                         else if (opc == 5u && ftype == 0u) op->handler = a64_op_fcvt_s_to_d;
                         else if (opc == 4u && ftype == 1u) op->handler = a64_op_fcvt_d_to_s;
+#if defined(__aarch64__)
+                        else if (opc == 3u) op->handler = ftype ? a64_op_fsqrt_d : a64_op_fsqrt_s;
+                        else if (opc == 8u) op->handler = ftype ? a64_op_frintn_d : a64_op_frintn_s;
+                        else if (opc == 9u) op->handler = ftype ? a64_op_frintp_d : a64_op_frintp_s;
+                        else if (opc == 10u) op->handler = ftype ? a64_op_frintm_d : a64_op_frintm_s;
+                        else if (opc == 11u) op->handler = ftype ? a64_op_frintz_d : a64_op_frintz_s;
+                        else if (opc == 12u) op->handler = ftype ? a64_op_frinta_d : a64_op_frinta_s;
+                        else if (opc == 14u) op->handler = ftype ? a64_op_frintx_d : a64_op_frintx_s;
+                        else if (opc == 15u) op->handler = ftype ? a64_op_frinti_d : a64_op_frinti_s;
+#endif
                         return true;
                     }
                 } else if ((insn & 0x0000FC07u) == 0x00002000u) {

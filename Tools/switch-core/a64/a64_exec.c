@@ -2429,6 +2429,37 @@ void a64_op_fabs_d(A64State *s, const A64Op *op) { s->v[op->rd].lo = s->v[op->rn
 void a64_op_fneg_d(A64State *s, const A64Op *op) { s->v[op->rd].lo = s->v[op->rn].lo ^ UINT64_C(0x8000000000000000); s->v[op->rd].hi = 0; A64_NEXT(); }
 void a64_op_fcvt_s_to_d(A64State *s, const A64Op *op) { a64_set_d(s, op->rd, (double)a64_get_s(s, op->rn)); A64_NEXT(); }
 void a64_op_fcvt_d_to_s(A64State *s, const A64Op *op) { a64_set_s(s, op->rd, (float)a64_get_d(s, op->rn)); A64_NEXT(); }
+// FSQRT and FRINT*, one handler each instead of a64_op_fp_cvt's switch: the same host instruction, so the same result.
+#if defined(__aarch64__)
+#define A64_FP_UNARY(NAME, INSN) \
+void a64_op_##NAME##_s(A64State *s, const A64Op *op) { \
+    float a = a64_get_s(s, op->rn), r; \
+    __asm__(INSN " %s0, %s1" : "=w"(r) : "w"(a)); \
+    a64_set_s(s, op->rd, r); \
+    A64_NEXT(); \
+} \
+void a64_op_##NAME##_d(A64State *s, const A64Op *op) { \
+    double a = a64_get_d(s, op->rn), r; \
+    __asm__(INSN " %d0, %d1" : "=w"(r) : "w"(a)); \
+    a64_set_d(s, op->rd, r); \
+    A64_NEXT(); \
+}
+A64_FP_UNARY(fsqrt, "fsqrt")
+A64_FP_UNARY(frintn, "frintn")
+A64_FP_UNARY(frintp, "frintp")
+A64_FP_UNARY(frintm, "frintm")
+A64_FP_UNARY(frintz, "frintz")
+A64_FP_UNARY(frinta, "frinta")
+A64_FP_UNARY(frintx, "frintx")
+A64_FP_UNARY(frinti, "frinti")
+#else
+// Other hosts keep the general handler (the decoder only picks these on AArch64); these only satisfy the linker.
+#define A64_FP_UNARY(NAME) \
+void a64_op_##NAME##_s(A64State *s, const A64Op *op) { a64_op_fp_cvt(s, op); } \
+void a64_op_##NAME##_d(A64State *s, const A64Op *op) { a64_op_fp_cvt(s, op); }
+A64_FP_UNARY(fsqrt) A64_FP_UNARY(frintn) A64_FP_UNARY(frintp) A64_FP_UNARY(frintm)
+A64_FP_UNARY(frintz) A64_FP_UNARY(frinta) A64_FP_UNARY(frintx) A64_FP_UNARY(frinti)
+#endif
 
 // FMOV between a general and an FP register, and integer to FP conversion. rd/rn already name the x[] slots.
 void a64_op_fmov_w_to_s(A64State *s, const A64Op *op) { s->v[op->rd].lo = (uint32_t)s->x[op->rn]; s->v[op->rd].hi = 0; A64_NEXT(); }
