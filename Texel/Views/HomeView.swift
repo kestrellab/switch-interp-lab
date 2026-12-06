@@ -42,10 +42,6 @@ struct HomeView: View {
                             }
                             emulated
                         }
-                        if query.isEmpty {
-                            pinnedApps
-                            curated
-                        }
                     }
                     .padding(.top, compact ? 4 : 0)
                     .padding(.bottom, compact ? 24 : 40)
@@ -76,7 +72,6 @@ struct HomeView: View {
                         .accessibilityLabel("Quick menu")
                     Menu {
                         Button { app.showAddGames = true } label: { Label("Add games", systemImage: "tray.and.arrow.down") }
-                        Button { app.showAddApp = true } label: { Label("Add an iOS game", systemImage: "app.badge") }
                     } label: {
                         Image(systemName: "plus")
                     }

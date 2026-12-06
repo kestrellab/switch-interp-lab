@@ -48,7 +48,7 @@ struct ConsoleGridView: View {
     }
 
     private var tabs: [Tab] {
-        [.all, .ios] + library.systemsInLibrary.map(Tab.system)
+        [.all] + library.systemsInLibrary.map(Tab.system)
     }
 
     private var tab: Tab { tabs[min(model.tabIndex, tabs.count - 1)] }
@@ -56,7 +56,7 @@ struct ConsoleGridView: View {
     private var items: [Item] {
         switch tab {
         case .all:
-            return library.games(in: nil).map(Item.game) + launcher.pinned.map(Item.app) + [.add]
+            return library.games(in: nil).map(Item.game) + [.add]
         case .ios:
             let pinnedIDs = Set(launcher.pinned.map(\.id))
             return launcher.pinned.map(Item.app)
