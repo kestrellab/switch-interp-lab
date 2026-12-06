@@ -13,9 +13,9 @@ on:
   workflow_dispatch:
     inputs:
       engine:
-        description: Switch interpreter (new = this commit's, stock = upstream Texel's prebuilt core, profile = this commit's, counting instructions into Files > Kestrel Lab > a64-profile.txt; slower, for one test session)
+        description: Switch interpreter (new = this commit's, stock = upstream Texel's prebuilt core, profile = this commit's, counting instructions into Files > Kestrel Lab > a64-profile.txt; slower, for one test session; sample = new, plus a time sampler writing Files > Kestrel Lab > kestrel-samples.txt)
         type: choice
-        options: [new, stock, profile]
+        options: [new, stock, profile, sample]
         default: new
 
 permissions:
@@ -135,6 +135,7 @@ jobs:
           conds='$(inherited)'
           if [[ "$(printf '%s\n27.1\n' "$sdk" | sort -V | head -1)" != "27.1" ]]; then conds+=' KESTREL_OLD_SDK'; fi
           if [[ "$ENGINE" == profile ]]; then conds+=' KESTREL_PROFILE'; fi
+          if [[ "$ENGINE" == sample ]]; then conds+=' KESTREL_SAMPLE'; fi
           echo "iOS SDK $sdk, Swift conditions: $conds"
           xcodebuild -project Texel.xcodeproj -scheme Texel -configuration Release \
             SWIFT_ACTIVE_COMPILATION_CONDITIONS="$conds" \

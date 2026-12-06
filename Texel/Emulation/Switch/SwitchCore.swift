@@ -410,6 +410,13 @@ final class SwitchSession {
                 setenv("TEXEL_A64_PROFILE", docs.appendingPathComponent("a64-profile.txt").path, 1)
             }
             #endif
+            #if KESTREL_SAMPLE
+            // Kestrel Lab's sampling build: where each thread spends its time (host_sampler.c), rewritten every 5 s
+            // in Files > On My iPhone > Kestrel Lab. Thread names and code addresses only, no game code or data.
+            if let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first {
+                setenv("TEXEL_SAMPLE", docs.appendingPathComponent("kestrel-samples.txt").path, 1)
+            }
+            #endif
             // Keep the view's layer alive until the renderer has released its swapchain.
             DispatchQueue.global(qos: .userInitiated).async { [self, layer, frameImages] in
                 #if targetEnvironment(simulator)

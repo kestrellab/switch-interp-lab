@@ -375,6 +375,9 @@ int nx_cpu_tracking_changed(switch_cpu *cpu) {
     return uc_ctl_flush_tlb(cpu->uc);
 }
 
+int nx_cpu_run(switch_cpu *cpu, uint64_t pc, uint32_t limit, uint32_t *trap, uint64_t *fault);
+#include "host_sampler.c"
+
 static uint64_t g_busy_ns;
 // The same time per host thread (one per guest thread), so the overlay can show the busiest one.
 enum { BUSY_SLOTS = 64 };
@@ -406,6 +409,7 @@ int nx_cpu_run(switch_cpu *cpu, uint64_t pc, uint32_t limit, uint32_t *trap, uin
             if (__builtin_expect(t_busy_slot < 0, 0)) {
                 int slot = __atomic_fetch_add(&g_busy_slots, 1, __ATOMIC_RELAXED);
                 t_busy_slot = slot < BUSY_SLOTS ? slot : BUSY_SLOTS - 1;
+                host_sampler_register_thread();
             }
             __atomic_fetch_add(&g_slot_ns[t_busy_slot], (uint64_t)ns, __ATOMIC_RELAXED);
         }
