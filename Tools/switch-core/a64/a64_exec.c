@@ -396,6 +396,12 @@ void a64_state_init(A64State *s, const uint64_t *page_table, uint64_t page_count
     s->fallback = fallback;
     s->fallback_opaque = fallback_opaque;
     s->cache = a64_cache_acquire(page_table, page_count, leaf_bits);
+    // Guessed host offsets of the loads (a64_pred_read_hit). The caller treats a missing cache as out of memory.
+    s->pred = calloc(A64_PRED_SIZE, sizeof(uintptr_t));
+    if (!s->pred && s->cache) {
+        a64_cache_release(s->cache);
+        s->cache = NULL;
+    }
     a64_btb_flush(s);
 #ifdef A64_PROFILE
     if (s->cache) {
@@ -408,6 +414,8 @@ void a64_state_init(A64State *s, const uint64_t *page_table, uint64_t page_count
 }
 
 void a64_state_destroy(A64State *s) {
+    free(s->pred);
+    s->pred = NULL;
     if (s->cache) {
         a64_cache_release(s->cache);
         s->cache = NULL;
@@ -1244,6 +1252,29 @@ A64_INLINE bool a64_tlb_hit(const A64State *s, uint64_t va, uint64_t size, bool 
     return __builtin_expect(e->tag == ((va + (size - 1u)) & ~4095ULL), 1);
 }
 
+// Like a64_tlb_read_hit, for a load whose result the next instructions often wait for (a pointer that is followed
+// next). Through the TLB, the data address waits on the TLB entry's load: register, address, TLB entry, data, four
+// loads in a row. Here each load record has a slot in a per-thread table with the host offset it used last time, and
+// the data address comes from that slot, which depends only on the record: the CPU can load the data as soon as the
+// guest register is known, while the TLB entry is compared with the guess beside it. A wrong guess (another page, a
+// stale slot) only costs the branch: the data is used only when the TLB entry confirms the offset, and the empty asm
+// keeps the compiler from swapping the guess for the TLB's value, which is equal on that path.
+A64_INLINE bool a64_pred_read_hit(A64State *s, const A64Op *op, uint64_t va, uint64_t size, const uint8_t **p) {
+    uintptr_t *slot = &s->pred[((uintptr_t)op >> 5) & A64_PRED_MASK];
+    uintptr_t guess = *slot;
+    uintptr_t addr = (uintptr_t)va + guess;
+    __asm__("" : "+r"(addr));
+    const A64TlbEntry *e = &s->tlb_r[(va >> 12) & A64_TLB_MASK];
+    uintptr_t host = e->host;
+    bool tag_ok = e->tag == ((va + (size - 1u)) & ~4095ULL);
+    *p = (const uint8_t *)addr;
+    if (__builtin_expect((unsigned)tag_ok & (unsigned)(host == guess), 1)) return true;
+    if (!tag_ok) return false;
+    *slot = host; // the page is cached, at another offset: remember it
+    *p = (const uint8_t *)(uintptr_t)(va + host);
+    return true;
+}
+
 // LDR/LDUR and STR/STUR of X, W and B registers with an immediate offset. EXPR turns the loaded value v into the
 // register value.
 #define A64_GPR_LOAD_OP(NAME, TYPE, EXPR) \
@@ -1255,7 +1286,7 @@ A64_NOINLINE static void a64_slow_##NAME(A64State *s, const A64Op *op) { \
 } \
 void a64_op_##NAME(A64State *s, const A64Op *op) { \
     const uint8_t *p; \
-    if (A64_UNLIKELY(!a64_tlb_read_hit(s, s->x[op->rn] + op->imm, sizeof(TYPE), &p))) A64_GO_SLOW(a64_slow_##NAME); \
+    if (A64_UNLIKELY(!a64_pred_read_hit(s, op, s->x[op->rn] + op->imm, sizeof(TYPE), &p))) A64_GO_SLOW(a64_slow_##NAME); \
     TYPE v; \
     memcpy(&v, p, sizeof(TYPE)); \
     s->x[op->rd] = (EXPR); \
@@ -2643,7 +2674,7 @@ A64_VEC_PAIR_OPS(q, 16)
 
 #define A64_DO_GPR_LOAD(TYPE, EXPR, SLOW) { \
     const uint8_t *p; \
-    if (A64_UNLIKELY(!a64_tlb_read_hit(s, s->x[op->rn] + op->imm, sizeof(TYPE), &p))) A64_GO_SLOW(SLOW); \
+    if (A64_UNLIKELY(!a64_pred_read_hit(s, op, s->x[op->rn] + op->imm, sizeof(TYPE), &p))) A64_GO_SLOW(SLOW); \
     TYPE v; \
     memcpy(&v, p, sizeof(TYPE)); \
     s->x[op->rd] = (EXPR); \
