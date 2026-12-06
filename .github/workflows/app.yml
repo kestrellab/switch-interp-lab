@@ -1,0 +1,147 @@
+# Builds Kestrel Lab (Texel's app, renamed, with this repository's Switch interpreter) on a GitHub Mac and sends it
+# to TestFlight for the team's internal testers only. Run by hand: Actions > App > Run workflow, or
+#   gh workflow run app.yml --repo samgoldsteinm/switch-interp-lab --ref app
+#
+# engine: "new" rebuilds the Switch core (MeloNX through .NET NativeAOT) with Tools/switch-core from this commit;
+#         "stock" keeps the prebuilt core from upstream Texel (to compare on the phone, or to test signing alone).
+#
+# Secrets (the same Team key as the user's other apps): APPLE_TEAM_ID, ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_P8.
+# The App ID com.samgoldsteinm.kestrellab has Increased Memory Limit and Extended Virtual Addressing.
+name: App
+
+on:
+  workflow_dispatch:
+    inputs:
+      engine:
+        description: Switch interpreter (new = this commit's, stock = upstream Texel's prebuilt core)
+        type: choice
+        options: [new, stock]
+        default: new
+
+permissions:
+  contents: read
+
+jobs:
+  app:
+    runs-on: macos-15
+    timeout-minutes: 150
+    env:
+      APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+      ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+      ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+      ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+      ENGINE: ${{ github.event.inputs.engine || 'new' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Tidy the App Store Connect IDs
+        run: |
+          for v in APPLE_TEAM_ID ASC_KEY_ID ASC_ISSUER_ID; do
+            echo "$v=$(printf '%s' "${!v}" | tr -d '[:space:]')" >> "$GITHUB_ENV"
+          done
+
+      - name: Use the newest Xcode
+        run: |
+          x=$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)
+          echo "Using $x"
+          sudo xcode-select -s "$x/Contents/Developer"
+          xcodebuild -version
+
+      - name: Tools
+        run: brew install xcodegen cmake pkgconf
+
+      # ---- the Switch core with this commit's interpreter ----
+      - uses: actions/setup-dotnet@v4
+        if: env.ENGINE == 'new'
+        with:
+          dotnet-version: "10.0.x"
+      - name: Cache MeloNX, NuGet packages and Unicorn
+        if: env.ENGINE == 'new'
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.nuget/packages
+            Vendor/MeloNX
+            Vendor/switch-unicorn
+            Vendor/build-switch/packages
+            Vendor/build-switch/iphoneos/unicorn
+          key: core-ios-v1-${{ hashFiles('Tools/switch-core/prepare-melonx.sh', 'Tools/patches/melonx/*.patch', 'Tools/vita-cpu/prepare-unicorn.sh', 'Tools/patches/vita/unicorn-*.patch', 'Tools/patches/melonx-unicorn/*.patch') }}
+      - name: Build the Switch core (device slice)
+        if: env.ENGINE == 'new'
+        run: |
+          set -euo pipefail
+          dotnet --info | head -20
+          dotnet workload install mobile-librarybuilder 2>&1 | tail -3 || echo "::warning::no mobile-librarybuilder workload"
+          JOBS=$(sysctl -n hw.ncpu) Tools/build_core_switch.sh iphoneos
+          new="Vendor/build-switch/iphoneos/TexelSwitch.framework"
+          old="Cores/TexelSwitch.xcframework/ios-arm64/TexelSwitch.framework"
+          echo "stock core: $(shasum -a 256 "$old/TexelSwitch" | cut -c1-16) $(stat -f %z "$old/TexelSwitch") bytes"
+          echo "new core:   $(shasum -a 256 "$new/TexelSwitch" | cut -c1-16) $(stat -f %z "$new/TexelSwitch") bytes"
+          rsync -a --delete "$new/" "$old/"
+          echo "Switch core: built from \`${GITHUB_SHA::8}\`" >> "$GITHUB_STEP_SUMMARY"
+      - name: Note the stock core
+        if: env.ENGINE == 'stock'
+        run: echo "Switch core: upstream Texel's prebuilt core (stock)" >> "$GITHUB_STEP_SUMMARY"
+
+      # ---- the app ----
+      - name: Generate the Xcode project
+        run: xcodegen generate
+
+      - name: Archive
+        run: |
+          set -euo pipefail
+          xcodebuild -project Texel.xcodeproj -scheme Texel -configuration Release \
+            -sdk iphoneos -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/App.xcarchive" \
+            DEVELOPMENT_TEAM="$APPLE_TEAM_ID" CODE_SIGN_STYLE=Automatic CODE_SIGNING_ALLOWED=NO \
+            CURRENT_PROJECT_VERSION="$GITHUB_RUN_NUMBER" \
+            archive 2>&1 | tee archive.log | grep -E "error:|warning: .*(sign|entitle)|ARCHIVE" | head -60
+          [ -d "$RUNNER_TEMP/App.xcarchive" ] || { tail -80 archive.log; echo "::error::archive failed"; exit 1; }
+          app=$(ls -d "$RUNNER_TEMP"/App.xcarchive/Products/Applications/*.app | head -1)
+          du -sh "$app"
+          /usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" -c "Print :CFBundleDisplayName" -c "Print :CFBundleVersion" "$app/Info.plist"
+
+      # The archive is unsigned (the team has no registered devices); the entitlements are stamped on with a stand-in
+      # signature and Apple's cloud signing at export keeps them, as in the Crust Rush build.
+      - name: Sign and send to TestFlight
+        if: env.ASC_KEY_ID != ''
+        run: |
+          set -euo pipefail
+          app=$(ls -d "$RUNNER_TEMP"/App.xcarchive/Products/Applications/*.app | head -1)
+          find "$app" -depth \( -name "*.dylib" -o -name "*.framework" -o -name "*.appex" \) -print0 \
+            | xargs -0 -I{} codesign --force --sign - --timestamp=none "{}" 2>/dev/null || true
+          ent="$RUNNER_TEMP/app.entitlements"
+          plutil -convert xml1 -o "$ent" Texel/Texel.entitlements
+          plutil -lint "$ent"
+          codesign --force --sign - --timestamp=none --entitlements "$ent" "$app"
+          echo "--- entitlements:"; codesign -d --entitlements - "$app" 2>/dev/null | grep -i key || true
+          key="$RUNNER_TEMP/AuthKey_${ASC_KEY_ID}.p8"
+          printf '%s\n' "$ASC_KEY_P8" > "$key"
+          cat > "$RUNNER_TEMP/export.plist" <<EOF
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+            <key>method</key><string>app-store-connect</string>
+            <key>destination</key><string>upload</string>
+            <key>teamID</key><string>${APPLE_TEAM_ID}</string>
+            <key>signingStyle</key><string>automatic</string>
+            <key>uploadSymbols</key><false/>
+            <key>manageAppVersionAndBuildNumber</key><false/>
+            <key>testFlightInternalTestingOnly</key><true/>
+          </dict></plist>
+          EOF
+          set +e
+          xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/App.xcarchive" \
+            -exportOptionsPlist "$RUNNER_TEMP/export.plist" -exportPath "$RUNNER_TEMP/export" \
+            -allowProvisioningUpdates -authenticationKeyPath "$key" -authenticationKeyID "$ASC_KEY_ID" \
+            -authenticationKeyIssuerID "$ASC_ISSUER_ID" 2>&1 | tee export.log | tail -40
+          rc=${PIPESTATUS[0]}
+          rm -f "$key"
+          [ "$rc" = 0 ] || { echo "::error::upload failed"; exit 1; }
+          echo "Sent build $GITHUB_RUN_NUMBER ($ENGINE interpreter) to App Store Connect; TestFlight shows it after Apple's processing (10-30 min)." >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: logs
+          path: "*.log"
+          retention-days: 7
