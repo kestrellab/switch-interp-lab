@@ -1429,7 +1429,7 @@ void a64_op_ldp64(A64State *s, const A64Op *op) {
     uint64_t base = s->x[op->rn];
     uint64_t va = (mode == 1u) ? base : (base + op->imm);
     const uint8_t *p;
-    if (A64_UNLIKELY(!a64_tlb_read_hit(s, va, 16, &p))) A64_GO_SLOW(a64_slow_ldp64);
+    if (A64_UNLIKELY(!a64_pred_read_hit(s, op, va, 16, &p))) A64_GO_SLOW(a64_slow_ldp64);
     A64Vec pair;
     memcpy(&pair, p, 16);
     if (mode == 1u || mode == 3u) s->x[op->rn] = base + op->imm;
@@ -1516,7 +1516,7 @@ A64_NOINLINE static void a64_slow_ldr_lit(A64State *s, const A64Op *op) {
 }
 void a64_op_ldr_lit(A64State *s, const A64Op *op) {
     const uint8_t *p;
-    if (A64_UNLIKELY(!a64_tlb_read_hit(s, op->imm, op->ra == 1u ? 8u : 4u, &p))) A64_GO_SLOW(a64_slow_ldr_lit);
+    if (A64_UNLIKELY(!a64_pred_read_hit(s, op, op->imm, op->ra == 1u ? 8u : 4u, &p))) A64_GO_SLOW(a64_slow_ldr_lit);
     if (op->ra == 1u) {
         uint64_t v;
         memcpy(&v, p, 8);
@@ -1540,7 +1540,7 @@ A64_NOINLINE static void a64_slow_##NAME(A64State *s, const A64Op *op) { \
 } \
 void a64_op_##NAME(A64State *s, const A64Op *op) { \
     const uint8_t *p; \
-    if (A64_UNLIKELY(!a64_tlb_read_hit(s, (ADDR), BYTES, &p))) A64_GO_SLOW(a64_slow_##NAME); \
+    if (A64_UNLIKELY(!a64_pred_read_hit(s, op, (ADDR), BYTES, &p))) A64_GO_SLOW(a64_slow_##NAME); \
     A64Vec tmp = {0, 0}; \
     memcpy(&tmp, p, BYTES); \
     s->v[op->rd] = tmp; \
@@ -2537,7 +2537,7 @@ void a64_op_##NAME(A64State *s, const A64Op *op) { \
     uint64_t base = s->x[op->rn]; \
     uint64_t va = ((op->ra & 3u) == 1u) ? base : (base + op->imm); \
     const uint8_t *p; \
-    if (A64_UNLIKELY(!a64_tlb_read_hit(s, va, sizeof(TYPE), &p))) A64_GO_SLOW(a64_slow_ldst_gpr); \
+    if (A64_UNLIKELY(!a64_pred_read_hit(s, op, va, sizeof(TYPE), &p))) A64_GO_SLOW(a64_slow_ldst_gpr); \
     TYPE v; \
     memcpy(&v, p, sizeof(TYPE)); \
     s->x[op->rd] = v; \
@@ -2607,7 +2607,7 @@ void a64_op_ldp_##SUFFIX(A64State *s, const A64Op *op) { \
     uint64_t base = s->x[op->rn]; \
     uint64_t va = (mode == 1u) ? base : (base + op->imm); \
     const uint8_t *p; \
-    if (A64_UNLIKELY(!a64_tlb_read_hit(s, va, 2u * BYTES, &p))) A64_GO_SLOW(a64_slow_ldst_vec_pair); \
+    if (A64_UNLIKELY(!a64_pred_read_hit(s, op, va, 2u * BYTES, &p))) A64_GO_SLOW(a64_slow_ldst_vec_pair); \
     A64Vec first = {0, 0}, second = {0, 0}; \
     memcpy(&first, p, BYTES); \
     memcpy(&second, p + BYTES, BYTES); \
@@ -2631,7 +2631,7 @@ void a64_op_ldr_##SUFFIX##_idx(A64State *s, const A64Op *op) { \
     uint64_t base = s->x[op->rn]; \
     uint64_t va = ((op->ra & 3u) == 1u) ? base : (base + op->imm); \
     const uint8_t *p; \
-    if (A64_UNLIKELY(!a64_tlb_read_hit(s, va, BYTES, &p))) A64_GO_SLOW(a64_slow_ldst_vec); \
+    if (A64_UNLIKELY(!a64_pred_read_hit(s, op, va, BYTES, &p))) A64_GO_SLOW(a64_slow_ldst_vec); \
     A64Vec tmp = {0, 0}; \
     memcpy(&tmp, p, BYTES); \
     s->v[op->rd] = tmp; \
@@ -2701,7 +2701,7 @@ A64_VEC_PAIR_OPS(q, 16)
     uint64_t base = s->x[op->rn]; \
     uint64_t va = (mode == 1u) ? base : (base + op->imm); \
     const uint8_t *p; \
-    if (A64_UNLIKELY(!a64_tlb_read_hit(s, va, 16, &p))) A64_GO_SLOW(a64_slow_ldp64); \
+    if (A64_UNLIKELY(!a64_pred_read_hit(s, op, va, 16, &p))) A64_GO_SLOW(a64_slow_ldp64); \
     A64Vec pair; \
     memcpy(&pair, p, 16); \
     if (mode == 1u || mode == 3u) s->x[op->rn] = base + op->imm; \
@@ -2720,7 +2720,7 @@ A64_VEC_PAIR_OPS(q, 16)
 }
 #define A64_DO_ldr_s_uimm { \
     const uint8_t *p; \
-    if (A64_UNLIKELY(!a64_tlb_read_hit(s, s->x[op->rn] + op->imm, 4, &p))) A64_GO_SLOW(a64_slow_ldr_s_uimm); \
+    if (A64_UNLIKELY(!a64_pred_read_hit(s, op, s->x[op->rn] + op->imm, 4, &p))) A64_GO_SLOW(a64_slow_ldr_s_uimm); \
     A64Vec tmp = {0, 0}; \
     memcpy(&tmp, p, 4); \
     s->v[op->rd] = tmp; \
@@ -2735,7 +2735,7 @@ A64_VEC_PAIR_OPS(q, 16)
     uint64_t base = s->x[op->rn]; \
     uint64_t va = (mode == 1u) ? base : (base + op->imm); \
     const uint8_t *p; \
-    if (A64_UNLIKELY(!a64_tlb_read_hit(s, va, 8, &p))) A64_GO_SLOW(a64_slow_ldst_vec_pair); \
+    if (A64_UNLIKELY(!a64_pred_read_hit(s, op, va, 8, &p))) A64_GO_SLOW(a64_slow_ldst_vec_pair); \
     A64Vec first = {0, 0}, second = {0, 0}; \
     memcpy(&first, p, 4); \
     memcpy(&second, p + 4, 4); \
@@ -2747,7 +2747,7 @@ A64_VEC_PAIR_OPS(q, 16)
     uint64_t base = s->x[op->rn]; \
     uint64_t va = ((op->ra & 3u) == 1u) ? base : (base + op->imm); \
     const uint8_t *p; \
-    if (A64_UNLIKELY(!a64_tlb_read_hit(s, va, 4, &p))) A64_GO_SLOW(a64_slow_ldst_vec); \
+    if (A64_UNLIKELY(!a64_pred_read_hit(s, op, va, 4, &p))) A64_GO_SLOW(a64_slow_ldst_vec); \
     A64Vec tmp = {0, 0}; \
     memcpy(&tmp, p, 4); \
     s->v[op->rd] = tmp; \
