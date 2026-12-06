@@ -110,6 +110,20 @@ jobs:
           echo "Switch core: upstream Texel's prebuilt core (stock)" >> "$GITHUB_STEP_SUMMARY"
 
       # ---- the app ----
+      # Cover art: wide, portrait and banner art, and every Switch cover, come from SteamGridDB, which needs an API key
+      # (the STEAMGRIDDB_KEY secret). project.yml's preGenCommand picks up Texel/Resources/Secrets.plist when it exists.
+      - name: Artwork key
+        env:
+          STEAMGRIDDB_KEY: ${{ secrets.STEAMGRIDDB_KEY }}
+        run: |
+          key=$(printf '%s' "$STEAMGRIDDB_KEY" | tr -d '[:space:]')
+          if [[ -n "$key" ]]; then
+            plutil -create xml1 Texel/Resources/Secrets.plist
+            plutil -insert SteamGridDBKey -string "$key" Texel/Resources/Secrets.plist
+            echo "Artwork: SteamGridDB key included" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "::warning::no STEAMGRIDDB_KEY secret: Switch covers and wide/portrait art won't be found"
+          fi
       - name: Generate the Xcode project
         run: xcodegen generate
 

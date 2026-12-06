@@ -6,6 +6,10 @@ private struct GameSaveExport: Identifiable {
     var id: URL { file }
 }
 
+/// Asks the screen's one file importer for a file. SwiftUI presents only one `.fileImporter` in a view hierarchy (the
+/// outermost), so a section with its own importer inside this screen's List never opened: its button did nothing.
+typealias SaveFilePick = (_ types: [UTType], _ picked: @escaping (URL) -> Void) -> Void
+
 private struct ExportSavePicker: UIViewControllerRepresentable {
     let file: URL
     func makeUIViewController(context: Context) -> UIDocumentPickerViewController {
@@ -26,6 +30,8 @@ struct GameSaveFilesView: View {
     @State private var incoming: URL?
     @State private var destination: URL?
     @State private var selecting = false
+    @State private var pickTypes: [UTType] = [.item]
+    @State private var onPick: ((URL) -> Void)?
     @State private var confirm = false
     @State private var busy = false
     @State private var message: String?
@@ -60,8 +66,8 @@ struct GameSaveFilesView: View {
                         }
                     }
                 }
-                if game.system == .gamecube { GameCubeSaveSection(game: game, exportFile: presentExport) }
-                if game.system == .n3ds { N3DSSaveSection(game: game, exportFile: presentExport) }
+                if game.system == .gamecube { GameCubeSaveSection(game: game, exportFile: presentExport, pickFile: pick) }
+                if game.system == .n3ds { N3DSSaveSection(game: game, exportFile: presentExport, pickFile: pick) }
                 if hasBattery {
                     Section(game.system == .ps1 ? "PlayStation memory card" : "In-game save") {
                         if let battery { Button("Export to Files") { export = GameSaveExport(file: battery) } }
@@ -86,11 +92,11 @@ struct GameSaveFilesView: View {
             .navigationTitle("Save files")
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
             .task { refresh() }
-            .fileImporter(isPresented: $selecting, allowedContentTypes: [.item]) { result in
+            .fileImporter(isPresented: $selecting, allowedContentTypes: pickTypes) { result in
+                let picked = onPick
+                onPick = nil
                 do {
-                    incoming = try result.get()
-                    if let destination, FileManager.default.fileExists(atPath: destination.path) { confirm = true }
-                    else { Task { await importFile() } }
+                    picked?(try result.get())
                 } catch { if (error as NSError).code != NSUserCancelledError { message = error.localizedDescription } }
             }
             .confirmationDialog("Replace this game's saved data?", isPresented: $confirm, titleVisibility: .visible) {
@@ -103,7 +109,21 @@ struct GameSaveFilesView: View {
         }
     }
 
-    private func choose(_ file: URL?) { destination = file; incoming = nil; selecting = true }
+    private func choose(_ file: URL?) {
+        destination = file
+        incoming = nil
+        pick([.item]) { url in
+            incoming = url
+            if let destination, FileManager.default.fileExists(atPath: destination.path) { confirm = true }
+            else { Task { await importFile() } }
+        }
+    }
+
+    private func pick(_ types: [UTType], _ picked: @escaping (URL) -> Void) {
+        pickTypes = types
+        onPick = picked
+        selecting = true
+    }
 
     private func refresh() {
         states = SaveStateStore.slots(for: game.id)
@@ -186,12 +206,12 @@ struct GameSaveFilesView: View {
 private struct GameCubeSaveSection: View {
     let game: Game
     let exportFile: (URL, URL) -> Void
+    let pickFile: SaveFilePick
     @Environment(LibraryStore.self) private var library
     @State private var store: GameCubeSaveFiles?
     @State private var entries: [GameCubeSaveFiles.Entry] = []
     @State private var region = GameCubeSaveFiles.Region.usa
     @State private var slot = GameCubeSaveFiles.Slot.a
-    @State private var selecting = false
     @State private var pending: GameCubeSaveFiles.Import?
     @State private var confirm = false
     @State private var busy = false
@@ -228,7 +248,9 @@ private struct GameCubeSaveSection: View {
                 .pickerStyle(.segmented)
                 Button {
                     pending = nil
-                    selecting = true
+                    message = nil
+                    // Any file: a .gci from another app may not carry a type iOS knows. prepare() checks it.
+                    pickFile([.item]) { url in Task { await prepare(url, for: store) } }
                 } label: {
                     Text("Import .gci from Files")
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -252,12 +274,6 @@ private struct GameCubeSaveSection: View {
             await reload(match)
             let found = Set(entries.map { $0.location.region })
             region = match.title.region ?? (found.count == 1 ? found.first : nil) ?? match.suggestedRegion
-        }
-        .fileImporter(isPresented: $selecting, allowedContentTypes: [UTType(filenameExtension: "gci") ?? .data]) { result in
-            do {
-                let url = try result.get()
-                if let store { Task { await prepare(url, for: store) } }
-            } catch { if (error as NSError).code != NSUserCancelledError { message = error.localizedDescription } }
         }
         .confirmationDialog("Replace this GameCube save?", isPresented: $confirm, titleVisibility: .visible) {
             Button("Replace saved data", role: .destructive) {
@@ -405,13 +421,13 @@ private struct SwitchAddOnsSection: View {
 private struct N3DSSaveSection: View {
     let game: Game
     let exportFile: (URL, URL) -> Void
+    let pickFile: SaveFilePick
     @Environment(LibraryStore.self) private var library
     @State private var titleID: UInt64?
     @State private var hasSave = false
     @State private var hasUpdate = false
     @State private var hasExtData = false
     @State private var importingExtData = false
-    @State private var selecting = false
     @State private var incoming: URL?
     @State private var confirm = false
     @State private var busy = false
@@ -425,10 +441,10 @@ private struct N3DSSaveSection: View {
                 } else {
                     Text("No save yet. Play the game and save in it first.").foregroundStyle(.secondary)
                 }
-                Button("Import from Files") { importingExtData = false; selecting = true }
+                Button("Import from Files") { importingExtData = false; chooseSave() }
                 if hasExtData {
                     Button("Export extra data") { exportExtData(titleID) }
-                    Button("Import extra data") { importingExtData = true; selecting = true }
+                    Button("Import extra data") { importingExtData = true; chooseSave() }
                 }
                 if hasUpdate {
                     Label("Update installed", systemImage: "checkmark.circle").foregroundStyle(.secondary)
@@ -445,15 +461,16 @@ private struct N3DSSaveSection: View {
         }
         .disabled(busy)
         .task { refresh() }
-        .fileImporter(isPresented: $selecting, allowedContentTypes: [.folder, .item]) { result in
-            do {
-                incoming = try result.get()
-                if hasSave || importingExtData { confirm = true } else { Task { await importSave() } }
-            } catch { if (error as NSError).code != NSUserCancelledError { message = error.localizedDescription } }
-        }
         .confirmationDialog("Replace this game's saved data?", isPresented: $confirm, titleVisibility: .visible) {
             Button("Replace", role: .destructive) { Task { await importSave() } }
             Button("Cancel", role: .cancel) { incoming = nil }
+        }
+    }
+
+    private func chooseSave() {
+        pickFile([.folder, .item]) { url in
+            incoming = url
+            if hasSave || importingExtData { confirm = true } else { Task { await importSave() } }
         }
     }
 
