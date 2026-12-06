@@ -396,12 +396,6 @@ void a64_state_init(A64State *s, const uint64_t *page_table, uint64_t page_count
     s->fallback = fallback;
     s->fallback_opaque = fallback_opaque;
     s->cache = a64_cache_acquire(page_table, page_count, leaf_bits);
-    // Guessed host offsets of the loads (a64_pred_read_hit). The caller treats a missing cache as out of memory.
-    s->pred = calloc(A64_PRED_SIZE, sizeof(uintptr_t));
-    if (!s->pred && s->cache) {
-        a64_cache_release(s->cache);
-        s->cache = NULL;
-    }
     a64_btb_flush(s);
 #ifdef A64_PROFILE
     if (s->cache) {
@@ -414,8 +408,6 @@ void a64_state_init(A64State *s, const uint64_t *page_table, uint64_t page_count
 }
 
 void a64_state_destroy(A64State *s) {
-    free(s->pred);
-    s->pred = NULL;
     if (s->cache) {
         a64_cache_release(s->cache);
         s->cache = NULL;
