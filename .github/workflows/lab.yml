@@ -58,8 +58,11 @@ jobs:
         run: |
           set -o pipefail
           echo "## Correctness: random programs" >> "$GITHUB_STEP_SUMMARY"
-          lab/out/lab diff --lib lab/out/base.engine --lib lab/out/new.engine --programs "$PROGRAMS" \
-            --seed "${{ github.run_number }}" | tee -a "$GITHUB_STEP_SUMMARY"
+          for scatter in 0 1; do
+            echo "### Guest pages scattered in blocks of: ${scatter/#0/none (contiguous)}" >> "$GITHUB_STEP_SUMMARY"
+            lab/out/lab diff --lib lab/out/base.engine --lib lab/out/new.engine --programs "$PROGRAMS" \
+              --seed "${{ github.run_number }}" --scatter "$scatter" | tee -a "$GITHUB_STEP_SUMMARY"
+          done
       - name: Profile (perf, new engine)
         if: success() || failure()
         run: |
@@ -88,7 +91,7 @@ jobs:
           set -o pipefail
           echo "## Speed on 64-bit ARM Linux (indicative only)" >> "$GITHUB_STEP_SUMMARY"
           lab/out/lab bench --lib lab/out/base.engine --lib lab/out/new.engine --kernels lab/out/kernels.bin \
-            --reps 7 | tee -a "$GITHUB_STEP_SUMMARY"
+            --reps 7 --scatter 16 | tee -a "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -127,8 +130,11 @@ jobs:
         run: |
           set -o pipefail
           echo "## Speed on Apple Silicon (best of $REPS passes)" >> "$GITHUB_STEP_SUMMARY"
-          lab/out/lab bench --lib lab/out/base.engine --lib lab/out/new.engine --kernels lab/out/kernels.bin \
-            --reps "$REPS" | tee -a "$GITHUB_STEP_SUMMARY"
+          for scatter in 0 16 1; do
+            echo "### Guest pages scattered in blocks of: ${scatter/#0/none (contiguous)} pages" >> "$GITHUB_STEP_SUMMARY"
+            lab/out/lab bench --lib lab/out/base.engine --lib lab/out/new.engine --kernels lab/out/kernels.bin \
+              --reps "$REPS" --scatter "$scatter" | tee -a "$GITHUB_STEP_SUMMARY"
+          done
       - uses: actions/upload-artifact@v4
         if: always()
         with:

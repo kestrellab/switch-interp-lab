@@ -87,6 +87,8 @@ typedef struct {
     void *cpu;
 } Machine;
 
+static uint64_t g_scatter; // --scatter: pages per contiguous block of the guest-to-host mapping (0 = identity)
+
 static bool track_page(void *owner, uint64_t va, int write) { (void)owner; (void)va; (void)write; return true; }
 static uint64_t counter_ticks;
 static uint64_t read_counter(void *owner, int virt) { (void)owner; (void)virt; return counter_ticks += 1000; }
@@ -97,11 +99,48 @@ static void machine_init(Machine *m, Lib *lib, bool classic) {
     if (posix_memalign((void **)&m->ram, 16384, RAM_SIZE) != 0) { perror("ram"); exit(2); }
     memset(m->ram, 0, RAM_SIZE);
     m->table = calloc(PAGE_COUNT, sizeof(uint64_t));
-    for (uint64_t p = 0; p < PAGE_COUNT; p++) m->table[p] = (uint64_t)(uintptr_t)(m->ram + (p << 12));
+    // Guest pages go to host pages in shuffled blocks of g_scatter pages (0: guest address = host offset). A game's
+    // memory isn't one contiguous host range either, and a change that only works with identity mapping must not
+    // look good here.
+    uint64_t block = g_scatter ? g_scatter : PAGE_COUNT, blocks = PAGE_COUNT / block;
+    uint64_t *order = malloc(blocks * sizeof(uint64_t));
+    for (uint64_t b = 0; b < blocks; b++) order[b] = b;
+    uint64_t r = 0x5DEECE66Dull;
+    for (uint64_t b = blocks; b > 1; b--) {
+        r ^= r << 13; r ^= r >> 7; r ^= r << 17;
+        uint64_t j = r % b, t = order[b - 1];
+        order[b - 1] = order[j];
+        order[j] = t;
+    }
+    for (uint64_t p = 0; p < PAGE_COUNT; p++)
+        m->table[p] = (uint64_t)(uintptr_t)(m->ram + ((order[p / block] * block + p % block) << 12));
+    free(order);
     if (classic) setenv("TEXEL_SWITCH_INTERP", "classic", 1);
     int err = lib->create(&m->cpu, 1, m->ram, RAM_SIZE, m->table, RAM_BITS, 0, 16, m, track_page, read_counter);
     if (classic) unsetenv("TEXEL_SWITCH_INTERP");
     if (err) { fprintf(stderr, "%s: nx_cpu_create failed (%d)\n", lib->name, err); exit(2); }
+}
+
+static uint8_t *guest_host(const Machine *m, uint64_t va) {
+    return (uint8_t *)(uintptr_t)m->table[va >> 12] + (va & 4095u);
+}
+static void guest_write(Machine *m, uint64_t va, const void *src, size_t n) {
+    const uint8_t *from = src;
+    while (n) {
+        size_t chunk = 4096u - (va & 4095u);
+        if (chunk > n) chunk = n;
+        memcpy(guest_host(m, va), from, chunk);
+        va += chunk; from += chunk; n -= chunk;
+    }
+}
+static void guest_read(const Machine *m, uint64_t va, void *dst, size_t n) {
+    uint8_t *to = dst;
+    while (n) {
+        size_t chunk = 4096u - (va & 4095u);
+        if (chunk > n) chunk = n;
+        memcpy(to, guest_host(m, va), chunk);
+        va += chunk; to += chunk; n -= chunk;
+    }
 }
 
 static void set_x(Machine *m, unsigned index, uint64_t value) { m->lib->reg(m->cpu, index, &value, 1); }
@@ -247,8 +286,8 @@ static void gen_program(Program *p) {
 static uint8_t *g_window_template;
 
 static void load_program(Machine *m, const Program *p) {
-    memcpy(m->ram + CODE_BASE, p->words, p->count * 4u);
-    memcpy(m->ram + DATA_BASE - DATA_WINDOW / 2, g_window_template, DATA_WINDOW);
+    guest_write(m, CODE_BASE, p->words, p->count * 4u);
+    guest_write(m, DATA_BASE - DATA_WINDOW / 2, g_window_template, DATA_WINDOW);
     m->lib->flush(m->cpu, 1);
     for (unsigned i = 0; i < 31; i++) set_x(m, i, p->x[i]);
     set_x(m, REG_SP, p->sp);
@@ -296,7 +335,10 @@ static const char *compare(const Outcome *a, const Machine *ma, const Outcome *b
             return buf;
         }
     if (a->fpsr != b->fpsr) { snprintf(buf, cap, "fpsr %" PRIx64 " vs %" PRIx64, a->fpsr, b->fpsr); return buf; }
-    const uint8_t *wa = ma->ram + DATA_BASE - DATA_WINDOW / 2, *wb = mb->ram + DATA_BASE - DATA_WINDOW / 2;
+    static uint8_t *wa, *wb;
+    if (!wa) { wa = malloc(DATA_WINDOW); wb = malloc(DATA_WINDOW); }
+    guest_read(ma, DATA_BASE - DATA_WINDOW / 2, wa, DATA_WINDOW);
+    guest_read(mb, DATA_BASE - DATA_WINDOW / 2, wb, DATA_WINDOW);
     if (memcmp(wa, wb, DATA_WINDOW) != 0) {
         size_t i = 0;
         while (wa[i] == wb[i]) i++;
@@ -434,7 +476,7 @@ static int cmd_bench(const char *kernels_path, int reps, double target_ms, const
     Machine m[MAX_LIBS];
     for (int i = 0; i < g_lib_count; i++) {
         machine_init(&m[i], &g_libs[i], false);
-        memcpy(m[i].ram + CODE_BASE, blob, blob_size);
+        guest_write(&m[i], CODE_BASE, blob, blob_size);
     }
     KernelHeader h;
     memcpy(&h, blob, sizeof h);
@@ -450,8 +492,12 @@ static int cmd_bench(const char *kernels_path, int reps, double target_ms, const
     int counted = 0, failures = 0;
     for (uint64_t e = 0; e < h.count; e++) {
         uint64_t entry[2];
-        memcpy(entry, m[0].ram + h.entries + e * 16u, 16);
-        const char *name = (const char *)(m[0].ram + entry[0]);
+        guest_read(&m[0], h.entries + e * 16u, entry, 16);
+        char name[32] = { 0 };
+        for (size_t c = 0; c + 1 < sizeof name; c++) {
+            name[c] = (char)*guest_host(&m[0], entry[0] + c);
+            if (!name[c]) break;
+        }
         if (only && strcmp(only, name) != 0) continue;
         // Pick n so the first build takes at least target_ms.
         long n = 1;
@@ -509,6 +555,7 @@ int main(int argc, char **argv) {
         else if (!strcmp(a, "--reps")) reps = atoi(v);
         else if (!strcmp(a, "--ms")) target_ms = atof(v);
         else if (!strcmp(a, "--only")) only = v;
+        else if (!strcmp(a, "--scatter")) g_scatter = strtoull(v, NULL, 0);
         else { fprintf(stderr, "unknown option %s\n", a); return 2; }
         i++;
     }
