@@ -1269,6 +1269,23 @@ A64_INLINE bool a64_pred_read_hit(A64State *s, const A64Op *op, uint64_t va, uin
     return true;
 }
 
+// An import stub, the four instructions a module runs to call a function of another module through its GOT:
+//   ADRP xA, page ; LDR xB, [xA, #o] ; ADD xA, xA, #o ; BR xB
+// (a64_fuse_plt_stubs in a64_decode.c gives the ADRP's record this handler; the other three records stay as they
+// are). One record does all four: imm = page (the ADRP's value), rd = A, rm = B, aux = o. If the GOT entry's page
+// isn't in the TLB, the ADRP alone runs and the records after it take over, as if nothing had been fused. The block
+// was charged for all four instructions when it was entered, and the BR ends it, so nothing goes back to the budget.
+void a64_op_plt_stub(A64State *s, const A64Op *op) {
+    uint64_t got = op->imm + op->aux;
+    const uint8_t *p;
+    if (__builtin_expect(!a64_pred_read_hit(s, op, got, 8, &p), 0)) A64_MUSTTAIL return a64_op_movi64(s, op);
+    uint64_t target;
+    memcpy(&target, p, 8);
+    s->x[op->rd] = got;
+    s->x[op->rm] = target;
+    A64_JUMP_NEXT(target);
+}
+
 // LDR/LDUR and STR/STUR of X, W and B registers with an immediate offset. EXPR turns the loaded value v into the
 // register value.
 #define A64_GPR_LOAD_OP(NAME, TYPE, EXPR) \

@@ -595,6 +595,7 @@ void a64_op_fallback(A64State *s, const A64Op *op);
 
 // Moves & PC-relative
 void a64_op_movi64(A64State *s, const A64Op *op); // rd = imm (ADRP, ADR, MOVZ, MOVN, ORR #imm, etc.)
+void a64_op_plt_stub(A64State *s, const A64Op *op); // ADRP; LDR; ADD; BR through a GOT entry (a64_fuse_plt_stubs)
 void a64_op_movk64(A64State *s, const A64Op *op);
 void a64_op_movk32(A64State *s, const A64Op *op);
 void a64_op_mov_reg64(A64State *s, const A64Op *op);

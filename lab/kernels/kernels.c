@@ -290,11 +290,27 @@ static long k_intmath(long n) {
     return (long)acc;
 }
 
+// ---- 11. Calls into another module: small functions reached through import stubs (start.S) ----
+__attribute__((noinline, used)) uint64_t imp_add(uint64_t a, uint64_t b) { return a + b * 3; }
+__attribute__((noinline, used)) uint64_t imp_mix(uint64_t a, uint64_t b) { return (a ^ (b << 7)) + (a >> 11); }
+__attribute__((noinline, used)) uint64_t imp_pick(uint64_t a, uint64_t b) { return (a & 1) ? a - b : a + (b >> 1); }
+extern uint64_t lab_import_add(uint64_t, uint64_t), lab_import_mix(uint64_t, uint64_t), lab_import_pick(uint64_t, uint64_t);
+static long k_imports(long n) {
+    uint64_t acc = 1;
+    for (long i = 0; i < n * 20000; i++) {
+        acc = lab_import_add(acc, (uint64_t)i);
+        acc = lab_import_mix(acc, (uint64_t)i);
+        acc = lab_import_pick(acc, (uint64_t)i);
+    }
+    return (long)acc;
+}
+
 // ---- Table read by the harness ----
 struct entry { const char *name; kernel_fn fn; };
 static const struct entry entries[] = {
     { "crc32", k_crc }, { "sort", k_sort }, { "hashmap", k_hash }, { "physics", k_physics }, { "neon", k_neon },
     { "vm", k_vm }, { "vcall", k_vcall }, { "memops", k_memops }, { "strings", k_strings }, { "intmath", k_intmath },
+    { "imports", k_imports },
 };
 extern void lab_return_stub(void);
 extern char __bss_end[];

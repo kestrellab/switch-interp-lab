@@ -1233,6 +1233,24 @@ static bool a64_fuse_compare_branch(A64Op *cmp, const A64Op *br) {
     return true;
 }
 
+// A block that ends with an import stub (ADRP xA; LDR xB, [xA, #o]; ADD xA, xA, #o; BR xB, the call through the
+// GOT that every cross-module call goes through) gets one record for all four: see a64_op_plt_stub. The four
+// records must be the block's last, and A and B two different ordinary registers.
+static void a64_fuse_plt_stub(A64Op *ops, uint32_t count) {
+    if (count < 4u) return;
+    A64Op *adrp = &ops[count - 4u];
+    const A64Op *ldr = adrp + 1, *add = adrp + 2, *br = adrp + 3;
+    if (adrp->handler != a64_op_movi64 || ldr->handler != a64_op_ldr64_uimm || add->handler != a64_op_add64_imm ||
+        br->handler != a64_op_br)
+        return;
+    uint8_t a = adrp->rd, b = ldr->rd;
+    if (a >= 31u || b >= 31u || a == b || ldr->rn != a || add->rd != a || add->rn != a || br->rn != b) return;
+    if (ldr->imm != add->imm || ldr->imm > 0xFFFFFFFFu) return;
+    adrp->handler = a64_op_plt_stub;
+    adrp->rm = b;
+    adrp->aux = (uint32_t)ldr->imm;
+}
+
 // Frequent pairs get one handler for both instructions (A64_FUSED_PAIRS). The first record takes the pair's handler;
 // the second keeps its own, which the first instruction's slow path continues with.
 static uint64_t g_a64_fused_pairs;
@@ -1351,6 +1369,7 @@ retry:;
     for (uint32_t i = 0; i < total_ops; i++) {
         if (a64_is_branch_record(tmp_ops[i].handler)) tmp_ops[i].aux |= (count - done[i]) << A64_AUX_EXIT_SHIFT;
     }
+    if (ended) a64_fuse_plt_stub(tmp_ops, total_ops);
     a64_fuse_pairs(tmp_ops, total_ops);
     if (!ended) {
         memset(&tmp_ops[total_ops], 0, sizeof(A64Op));
