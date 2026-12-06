@@ -16,6 +16,8 @@ struct DuoSkinLayout {
 
     init(geometry: GeometryProxy, hingeClosed: Bool?, partiallyOpen: Bool) {
         let size = geometry.size
+        // KESTREL_OLD_SDK: built with an SDK before iOS 27.1 (GitHub's Macs), without the fold APIs.
+        #if !KESTREL_OLD_SDK
         if #available(iOS 27.1, *), hingeClosed != true,
            let fold = geometry.reservedRegions(kind: .division, options: .includeInactive).first?.frame {
             let horizontal = fold.width > fold.height
@@ -32,6 +34,7 @@ struct DuoSkinLayout {
                 return
             }
         }
+        #endif
         display = hingeClosed == true ? .outer : nil
         screen = nil
         controls = nil
@@ -64,6 +67,9 @@ enum FoldingPhone {
 extension View {
     @ViewBuilder
     func observeDuoHinge(_ changed: @escaping (Bool?, Bool) -> Void) -> some View {
+        #if KESTREL_OLD_SDK
+        self
+        #else
         if #available(iOS 27.1, *) {
             onHingeChange { _, context in
                 if context.hinge != nil { FoldingPhone.noteHinge() }
@@ -72,5 +78,6 @@ extension View {
         } else {
             self
         }
+        #endif
     }
 }

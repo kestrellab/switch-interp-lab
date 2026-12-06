@@ -101,9 +101,11 @@ struct OnboardingView: View {
     }
 
     private static func fold(in geo: GeometryProxy) -> CGRect? {
+        #if !KESTREL_OLD_SDK
         if #available(iOS 27.1, *) {
             return geo.reservedRegions(kind: .division, options: .includeInactive).first?.frame
         }
+        #endif
         return nil
     }
 
