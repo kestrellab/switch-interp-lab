@@ -112,7 +112,13 @@ jobs:
       - name: Archive
         run: |
           set -euo pipefail
+          # Texel is built with the iOS 27.1 SDK; with an older one, its fold and TV-accessory code is left out.
+          sdk=$(xcrun --sdk iphoneos --show-sdk-version)
+          conds='$(inherited)'
+          if [[ "$(printf '%s\n27.1\n' "$sdk" | sort -V | head -1)" != "27.1" ]]; then conds+=' KESTREL_OLD_SDK'; fi
+          echo "iOS SDK $sdk, Swift conditions: $conds"
           xcodebuild -project Texel.xcodeproj -scheme Texel -configuration Release \
+            SWIFT_ACTIVE_COMPILATION_CONDITIONS="$conds" \
             -sdk iphoneos -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/App.xcarchive" \
             DEVELOPMENT_TEAM="$APPLE_TEAM_ID" CODE_SIGN_STYLE=Automatic CODE_SIGNING_ALLOWED=NO \
             CURRENT_PROJECT_VERSION="$GITHUB_RUN_NUMBER" \
