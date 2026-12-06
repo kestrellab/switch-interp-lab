@@ -34,7 +34,7 @@ typedef int (*reg_fn)(void *, unsigned, void *, int);
 typedef uint64_t (*count_fn)(void);
 
 enum { REG_SP = 31, REG_PC = 32, REG_STATE, REG_FPCR, REG_FPSR, REG_TLS, REG_TLS_RO, REG_VECTOR = 64 };
-enum { ERR_INSN_INVALID = 10 };
+enum { ERR_INSN_INVALID = 10, ERR_RAN_TOO_LONG = 1000 };
 
 typedef struct {
     const char *path;
@@ -148,14 +148,18 @@ static uint64_t get_x(Machine *m, unsigned index) { uint64_t v = 0; m->lib->reg(
 
 typedef struct { int err; uint32_t trap; uint64_t fault; uint64_t pc; } RunResult;
 
+// Slices a run may take (lab diff lowers it: a random program that loops forever must not stop the check).
+static uint64_t g_max_slices = UINT64_C(1) << 32;
+
 // Runs from pc until a trap (the SVC that ends every program and kernel) or an error.
 static RunResult run_to_trap(Machine *m, uint64_t pc) {
     RunResult r = { 0, 0, 0, pc };
-    for (uint64_t slices = 0; slices < (UINT64_C(1) << 32); slices++) {
+    for (uint64_t slices = 0; slices < g_max_slices; slices++) {
         r.err = m->lib->run(m->cpu, r.pc, 0, &r.trap, &r.fault);
         r.pc = get_x(m, REG_PC);
         if (r.err || r.trap) return r;
     }
+    r.err = ERR_RAN_TOO_LONG; // a program that never ends: every build must agree that it doesn't
     return r;
 }
 
@@ -288,7 +292,10 @@ static void gen_program(Program *p) {
             p->words[i + 3] = 0xD61F0000u | (br_reg << 5);
             p->classes[i] = p->classes[i + 1] = p->classes[i + 2] = p->classes[i + 3] = CLASS_BRANCH;
             p->got_va[p->stubs] = got;
-            p->got_value[p->stubs] = CODE_BASE + 4u * (i + 4u + rnd_below(end - (i + 3u)));
+            // Every stub goes to the loop's closing SUB. A branch can land in the middle of a stub, and its BR then
+            // jumps through whatever the register holds: if that could be an earlier stub's target, behind this one,
+            // the program could loop without ever counting down X26. Code addresses in registers are all the SUB's.
+            p->got_value[p->stubs] = CODE_BASE + 4u * end;
             p->stubs++;
             i += 3u;
             continue;
@@ -302,7 +309,12 @@ static void gen_program(Program *p) {
     p->words[end + 1] = 0xB5000000u | ((uint32_t)(-(int32_t)end & 0x7ffff) << 5) | 26u; // CBNZ X26, body start
     p->words[end + 2] = 0xD4000001u;                                              // SVC #0
     p->classes[end] = p->classes[end + 1] = p->classes[end + 2] = -1;
-    for (int i = 0; i < 31; i++) p->x[i] = interesting_value();
+    for (int i = 0; i < 31; i++) {
+        p->x[i] = interesting_value();
+        // No register starts out pointing into the program (1 << 16 is CODE_BASE): a stub's BR, entered halfway, jumps
+        // through its register, and back to the start the loop would never end.
+        while (p->x[i] - CODE_BASE < 4u * (uint64_t)p->count) p->x[i] = rnd();
+    }
     p->x[27] = rnd_below(256);
     p->x[28] = DATA_BASE;
     p->sp = (DATA_BASE + DATA_WINDOW) & ~UINT64_C(15);
@@ -384,6 +396,7 @@ static void print_program(const Program *p) {
 }
 
 static int cmd_diff(long programs, uint64_t seed) {
+    g_max_slices = 65536;
     Machine ref, direct[MAX_LIBS];
     machine_init(&ref, &g_libs[0], true);
     for (int i = 0; i < g_lib_count; i++) machine_init(&direct[i], &g_libs[i], false);
