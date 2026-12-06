@@ -12,7 +12,7 @@ on:
         default: "20000"
       reps:
         description: Timed passes per kernel and build
-        default: "9"
+        default: "15"
       base_ref:
         description: Commit to compare against (default lab/BASE_REF)
         default: ""
@@ -63,9 +63,9 @@ jobs:
         if: success() || failure()
         run: |
           set -o pipefail
-          echo "## Speed: guest kernels (best of ${{ github.event.inputs.reps || '9' }} passes)" >> "$GITHUB_STEP_SUMMARY"
+          echo "## Speed: guest kernels (best of ${{ github.event.inputs.reps || '15' }} passes)" >> "$GITHUB_STEP_SUMMARY"
           lab/out/lab bench --lib lab/out/base.dylib --lib lab/out/new.dylib --kernels lab/out/kernels.bin \
-            --reps "${{ github.event.inputs.reps || '9' }}" | tee -a "$GITHUB_STEP_SUMMARY"
+            --reps "${{ github.event.inputs.reps || '15' }}" | tee -a "$GITHUB_STEP_SUMMARY"
 
       - uses: actions/upload-artifact@v4
         if: always()
@@ -74,5 +74,5 @@ jobs:
           path: |
             lab/out/*.dylib
             lab/out/kernels.bin
-            lab/out/kernels.dis
+            lab/out/*.dis
           retention-days: 14
