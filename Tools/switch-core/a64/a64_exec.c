@@ -2564,7 +2564,7 @@ A64_GPR_INDEXED_STORE(strb_idx, uint8_t)
 void a64_op_##NAME(A64State *s, const A64Op *op) { \
     uint64_t va = s->x[op->rn] + ((uint64_t)(INDEX) << op->imm); \
     const uint8_t *p; \
-    if (A64_UNLIKELY(!a64_tlb_read_hit(s, va, sizeof(TYPE), &p))) A64_GO_SLOW(a64_slow_ldst_gpr_reg); \
+    if (A64_UNLIKELY(!a64_pred_read_hit(s, op, va, sizeof(TYPE), &p))) A64_GO_SLOW(a64_slow_ldst_gpr_reg); \
     TYPE v; \
     memcpy(&v, p, sizeof(TYPE)); \
     s->x[op->rd] = (EXPR); \
