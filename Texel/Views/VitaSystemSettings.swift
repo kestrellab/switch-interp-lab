@@ -14,7 +14,7 @@ struct VitaSystemSettings: View {
     var body: some View {
         Form {
             Section {
-                LabeledContent("System services", value: personalFilesActive ? "Personal firmware" : "Built into Texel")
+                LabeledContent("System services", value: personalFilesActive ? "Personal firmware" : "Built into Kestrel Lab")
                 if status != .unlinked {
                     Toggle("Use personal firmware for games", isOn: Binding(
                         get: { usePersonalFiles },
@@ -24,17 +24,17 @@ struct VitaSystemSettings: View {
                         }))
                 }
                 if status == .unavailable && usePersonalFiles {
-                    Text("Texel is using its built-in services while the selected folder is unavailable.")
+                    Text("Kestrel Lab is using its built-in services while the selected folder is unavailable.")
                 }
                 if let problem { Text(problem.localized).foregroundStyle(.red) }
             } footer: {
-                Text("Import a compatible Vita game and tap Play. Texel supplies the system services and uses the libraries included with the game.")
+                Text("Import a compatible Vita game and tap Play. Kestrel Lab supplies the system services and uses the libraries included with the game.")
             }
             Section {
                 DisclosureGroup("PS Vita game formats") {
                     Text("Import a .vpk, a .zip or .7z archive, or a complete game folder. Keep eboot.bin, sce_sys/param.sfo and all game assets together.")
                     Text("The importer also opens .tar, .tar.gz, .tar.xz and .tar.bz2 archives. For .rar, extract the archive first and import the game folder.")
-                    Text("A protected game folder (one with sce_pfs) plays once it has its license and you add your Vita keys file in Settings › System files: Texel decrypts it on your iPhone the first time you press Play. A .pkg must be installed on a Vita or in Vita3K first.")
+                    Text("A protected game folder (one with sce_pfs) plays once it has its license and you add your Vita keys file in Settings › System files: Kestrel Lab decrypts it on your iPhone the first time you press Play. A .pkg must be installed on a Vita or in Vita3K first.")
                     Text("To attach your own .rif, work.bin or zRIF, open the game in your library and choose Vita options → Add Vita License.")
                 }
                 .font(.subheadline)
@@ -53,7 +53,7 @@ struct VitaSystemSettings: View {
                 case .linked(let installation):
                     installedDetails(installation, location: "Linked folder")
                 case .installed(let installation):
-                    installedDetails(installation, location: "Installed in Texel")
+                    installedDetails(installation, location: "Installed in Kestrel Lab")
                 case .unavailable:
                     Text("The selected firmware is unavailable. Choose it again to restore access.")
                 case .unlinked:
@@ -73,14 +73,14 @@ struct VitaSystemSettings: View {
                 Button("Import Installed Folder", systemImage: "folder") { show(.installFolder) }
                 Button("Import Firmware ZIP", systemImage: "doc.zipper") { show(.installFile) }
                 if case .linked = status {
-                    Button("Copy Linked Firmware into Texel", systemImage: "square.and.arrow.down") {
+                    Button("Copy Linked Firmware into Kestrel Lab", systemImage: "square.and.arrow.down") {
                         install { try files.installLinked() }
                     }
                 }
                 if installing { ProgressView("Installing firmware…") }
                 if let problem { Text(problem.localized).foregroundStyle(.red) }
             } footer: {
-                Text("Choose Vion → fs in On My iPhone, or a folder or ZIP from Vita3K containing vs0. Include sa0 for fonts. Texel keeps a private copy of the system files.")
+                Text("Choose Vion → fs in On My iPhone, or a folder or ZIP from Vita3K containing vs0. Include sa0 for fonts. Kestrel Lab keeps a private copy of the system files.")
             }
             Section {
                 Button("Choose Installed System Folder", systemImage: "link") { show(.linkFolder) }

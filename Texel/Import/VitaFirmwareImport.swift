@@ -10,7 +10,7 @@ extension VitaSystemFiles {
         var errorDescription: String? {
             switch self {
             case .updatePackage:
-                "Open this .PUP with File → Install Firmware in Vita3K on your Mac. Then import the installed system folder or its ZIP into Texel.".localized
+                "Open this .PUP with File → Install Firmware in Vita3K on your Mac. Then import the installed system folder or its ZIP into Kestrel Lab.".localized
             case .multipleRoots:
                 "This ZIP contains more than one Vita installation. Choose a ZIP containing one system folder.".localized
             case .invalidEntry:

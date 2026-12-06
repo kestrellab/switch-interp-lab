@@ -213,19 +213,19 @@ struct OnboardingView: View {
                 // Smaller on the Duo, where the heading shares half the screen with it.
                 WelcomeLogo(size: fold != nil ? 150 : (big ? 250 : 180))
                     .frame(maxWidth: .infinity)
-                heading("Welcome to Texel", "Play the games you own from 18 consoles, from the NES to the Nintendo Switch, with touch controls shaped like each console or any controller you have.")
+                heading("Welcome to Kestrel Lab", "Play the games you own from 18 consoles, from the NES to the Nintendo Switch, with touch controls shaped like each console or any controller you have.")
                     .modifier(RiseIn(delay: 0.75))
             }
         case .yourGames:
-            leadStack("opticaldisc.fill", "Your games, your copies", "Texel doesn't include or download games. Make copies of the discs and cartridges you own, and Texel plays them.")
+            leadStack("opticaldisc.fill", "Your games, your copies", "Kestrel Lab doesn't include or download games. Make copies of the discs and cartridges you own, and Kestrel Lab plays them.")
         case .addGames:
             leadStack("plus.circle.fill", "How to add games", "It takes a minute the first time.")
         case .play:
             leadStack("gamecontroller.fill", "Play your way", "Every console comes with its own controls.")
         case .speed:
-            leadStack("speedometer", "What to expect", "App Store apps can't generate code while they run, so Texel interprets every console instead. That's slower than emulators on a computer.")
+            leadStack("speedometer", "What to expect", "App Store apps can't generate code while they run, so Kestrel Lab interprets every console instead. That's slower than emulators on a computer.")
         case .extras:
-            leadStack("sparkles", "Easy to miss", "A few things Texel does that you might not find on your own.")
+            leadStack("sparkles", "Easy to miss", "A few things Kestrel Lab does that you might not find on your own.")
         }
     }
 
@@ -246,14 +246,14 @@ struct OnboardingView: View {
                 card {
                     step(1, "Put the game files in Files", "On this device or in iCloud Drive. ZIP and 7z archives work too.")
                     step(2, "Tap + in the library", "Choose Add games and pick one or more files.")
-                    step(3, "Texel does the rest", "Each game goes under its console, with its cover art.")
+                    step(3, "Kestrel Lab does the rest", "Each game goes under its console, with its cover art.")
                 }
-                note("You can also open a game file with Texel from Files, Safari or AirDrop.")
+                note("You can also open a game file with Kestrel Lab from Files, Safari or AirDrop.")
             }
         case .play:
             card {
                 row("hand.tap.fill", "Touch controls", "Shaped like each console, or a full-screen overlay you can rearrange and resize.")
-                row("gamecontroller", "Controllers", "PlayStation, Xbox, Switch and other controllers connect in Bluetooth settings, and Texel switches to them on its own.")
+                row("gamecontroller", "Controllers", "PlayStation, Xbox, Switch and other controllers connect in Bluetooth settings, and Kestrel Lab switches to them on its own.")
                 row("line.3.horizontal.circle.fill", "The MENU button", "Pauses the game: saves, rewind, the game's settings and more.")
                 if fold != nil {
                     row("rectangle.split.1x2.fill", "Half-close your iPhone Duo", "The game stays above the fold and the controls move below it.")
@@ -270,12 +270,12 @@ struct OnboardingView: View {
                 card {
                     row("exclamationmark.triangle.fill", "Nintendo Switch", "2D and lighter games run best. Big 3D games can run slowly, and some don't start yet. Each game's page shows how it ran in our tests, and How does it run for you? lets you tell us.")
                 }
-                note("Newer iPhones run games faster, and a hot iPhone slows down. Texel gets faster with each update.")
+                note("Newer iPhones run games faster, and a hot iPhone slows down. Kestrel Lab gets faster with each update.")
             }
         case .extras:
             card {
                 row("light.max", "Ambient glow", "The game's colours glow around the picture. Switch it in the MENU.")
-                row("clock.arrow.circlepath", "Rewind", "Go back a few seconds, or pick a moment on the timeline (Texel Pro).")
+                row("clock.arrow.circlepath", "Rewind", "Go back a few seconds, or pick a moment on the timeline (Kestrel Lab Pro).")
                 row("character.bubble", "Translate game text", "A game's text in your language, over the picture.")
                 row("tv", "Play on a TV", "By cable or AirPlay, with this device as the controller.")
                 row("icloud", "Cloud Sync", "Your saves on all your devices.")

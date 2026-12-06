@@ -41,7 +41,7 @@ struct AddAppSheet: View {
                     Section {
                         Text(searched
                             ? "No games matched. Check the spelling or try the developer's name."
-                            : "Search for a game you have installed and pin it. Texel opens it from the launcher.")
+                            : "Search for a game you have installed and pin it. Kestrel Lab opens it from the launcher.")
                             .font(.callout).foregroundStyle(.secondary)
                     }
                 }
@@ -110,7 +110,7 @@ struct SettingsView: View {
                 Section {
                     Button { showPaywall = true } label: {
                         HStack {
-                            Label("Texel Pro", systemImage: "sparkles")
+                            Label("Kestrel Lab Pro", systemImage: "sparkles")
                             Spacer()
                             Text(pro.isPro ? "Active" : "See plans").foregroundStyle(.secondary)
                         }
@@ -267,7 +267,7 @@ struct SettingsView: View {
                 } header: {
                     Text("About")
                 } footer: {
-                    Text("Texel plays games you own. Add files from the Files app or open an archive with Texel.")
+                    Text("Kestrel Lab plays games you own. Add files from the Files app or open an archive with Kestrel Lab.")
                 }
             }
             .sheet(isPresented: $showPaywall, onDismiss: { paywallHighlight = nil }) { Group { PaywallView(highlight: paywallHighlight) }.texelEnvironment() }
@@ -308,7 +308,7 @@ struct DirectLaunchSheet: View {
                         AppIconView(app: app, size: 52)
                         VStack(alignment: .leading, spacing: 2) {
                             Text(app.name).font(.headline)
-                            Text("Open it from Texel in one tap").font(.caption).foregroundStyle(.secondary)
+                            Text("Open it from Kestrel Lab in one tap").font(.caption).foregroundStyle(.secondary)
                         }
                     }
                 }

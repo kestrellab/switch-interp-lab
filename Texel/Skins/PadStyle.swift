@@ -294,7 +294,7 @@ struct PadStyle: Identifiable, Equatable {
                 gray.rightShell = nil
                 var texel = original
                 texel.id = "texel"
-                texel.name = "Texel"
+                texel.name = "Kestrel Lab"
                 texel.shell = [Color(hex: 0x59D0CA), Color(hex: 0x2BA6B7)]
                 texel.rightShell = [Color(hex: 0x885CE7), Color(hex: 0x6653BC)]
                 variants = [gray, texel]

@@ -57,12 +57,12 @@ enum SystemFile: String, CaseIterable, Identifiable {
         case .switchFirmware: "System fonts and applets some games need. A folder or ZIP of the firmware's .nca files."
         case .wiiuKeys: "Only for encrypted disc images (WUD, WUX). WUA files and installed game folders run without keys."
         case .ps2BIOS: "Needed for PS2 games. A 4 MB .bin file dumped from your own PS2."
-        case .n3dsKeys: "Only for encrypted games. Texel decrypts them once on your iPhone with these keys, dumped from your own 3DS. Decrypted games run without it."
+        case .n3dsKeys: "Only for encrypted games. Kestrel Lab decrypts them once on your iPhone with these keys, dumped from your own 3DS. Decrypted games run without it."
         case .n3dsSeeds: "Only for encrypted games that use a seed (some downloaded games): a seeddb.bin, or a game's own seed file named after its title ID (00040000001BEF00.dat). Seeds you add are kept together."
-        case .dsBIOS: "Not needed: Texel includes a free replacement. The originals improve compatibility with a few games."
-        case .ps1BIOS: "Not needed: Texel includes a replacement. The original improves compatibility with a few games."
-        case .gbaBIOS: "Not needed: Texel includes a replacement. The original shows the boot logo and helps a few games."
-        case .vitaKeys: "Only for protected games (a folder with sce_pfs). Texel decrypts them on your iPhone with these keys. Decrypted games run without it."
+        case .dsBIOS: "Not needed: Kestrel Lab includes a free replacement. The originals improve compatibility with a few games."
+        case .ps1BIOS: "Not needed: Kestrel Lab includes a replacement. The original improves compatibility with a few games."
+        case .gbaBIOS: "Not needed: Kestrel Lab includes a replacement. The original shows the boot logo and helps a few games."
+        case .vitaKeys: "Only for protected games (a folder with sce_pfs). Kestrel Lab decrypts them on your iPhone with these keys. Decrypted games run without it."
         }
     }
 
@@ -312,7 +312,7 @@ enum SystemFile: String, CaseIterable, Identifiable {
         // Firmware newer than the player's keys can't be read, and installing it stops every Switch game (the core
         // opens the firmware's time zone archive at boot). Compare the newest key the firmware uses with the keys.
         guard let keys = SwitchKeyInfo(url: SwitchCore.keysURL) else {
-            throw ImportError.wrongFile("Add your prod.keys first. Texel needs them to read the firmware.".localized)
+            throw ImportError.wrongFile("Add your prod.keys first. Kestrel Lab needs them to read the firmware.".localized)
         }
         var needed = 0
         for case let file as URL in fm.enumerator(at: staging, includingPropertiesForKeys: nil)?.allObjects ?? [] where file.lastPathComponent == "00" {
@@ -350,7 +350,7 @@ struct SystemFilesView: View {
     var body: some View {
         AdaptiveForm {
             Section {
-                Text("Texel never includes or downloads these files. Dump them from consoles you own, then add them here. Most games run without any of them.")
+                Text("Kestrel Lab never includes or downloads these files. Dump them from consoles you own, then add them here. Most games run without any of them.")
                     .font(.footnote).foregroundStyle(.secondary)
             }
             ForEach(leftSystems, id: \.self) { section($0) }
@@ -359,7 +359,7 @@ struct SystemFilesView: View {
                 NavigationLink { VitaSystemSettings() } label: {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Firmware (optional)")
-                        Text("Not needed: Texel runs Vita games with built-in system services.").font(.caption).foregroundStyle(.secondary)
+                        Text("Not needed: Kestrel Lab runs Vita games with built-in system services.").font(.caption).foregroundStyle(.secondary)
                     }
                 }
             } header: { Text("PlayStation Vita") }

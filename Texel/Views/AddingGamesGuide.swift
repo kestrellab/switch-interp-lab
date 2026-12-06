@@ -14,7 +14,7 @@ struct AddingGamesGuide: View {
         Console(system: .nintendoSwitch, files: "NSP, XCI, NRO", needs: "Your prod.keys for NSP and XCI games. Firmware helps games that use the Switch's keyboard, Mii or system fonts; it has to be from a version your keys can open."),
         Console(system: .wiiu, files: "WUA, installed game folders, RPX, WUD, WUX", needs: "Nothing for WUA files and installed folders: they're already decrypted. WUD and WUX disc images need your keys.txt."),
         Console(system: .ps2, files: "ISO", needs: "A BIOS from your own PS2 (a 4 MB .bin file)."),
-        Console(system: .vita, files: "VPK, decrypted game folders (also in ZIP or 7z)", needs: "Nothing: Texel has the Vita's system services built in. Encrypted store packages can't be installed yet."),
+        Console(system: .vita, files: "VPK, decrypted game folders (also in ZIP or 7z)", needs: "Nothing: Kestrel Lab has the Vita's system services built in. Encrypted store packages can't be installed yet."),
         Console(system: .wii, files: "RVZ, WBFS, ISO, WIA", needs: "Nothing."),
         Console(system: .gamecube, files: "RVZ, ISO, GCM, GCZ. Multi-disc games: add every disc together", needs: "Nothing."),
         Console(system: .n3ds, files: "3DS, CCI, CIA, CXI, 3DSX", needs: "Nothing for decrypted games. Encrypted ones need your aes_keys.txt."),
@@ -33,9 +33,9 @@ struct AddingGamesGuide: View {
     var body: some View {
         AdaptiveForm {
             Section {
-                step(1, "Make a copy of a game you own", "Dump your own discs and cartridges. Texel doesn't include or download games.")
+                step(1, "Make a copy of a game you own", "Dump your own discs and cartridges. Kestrel Lab doesn't include or download games.")
                 step(2, "Put it in Files", String(format: "On this %@, in iCloud Drive, or another Files location. ZIP and 7z files work too.".localized, UIDevice.current.model))
-                step(3, "Tap + in the library", "Choose Add games, pick one or more files, and Texel files each one under its console with its artwork.")
+                step(3, "Tap + in the library", "Choose Add games, pick one or more files, and Kestrel Lab files each one under its console with its artwork.")
             } header: {
                 Text("Adding a game")
             }

@@ -94,7 +94,7 @@ private struct CrashReportMail: ViewModifier {
                 }
                 Button("Cancel", role: .cancel) {}
             } message: {
-                Text(String(format: "Write to %@. Texel can copy the whole report for you to paste into the email.".localized, DeveloperContact.email))
+                Text(String(format: "Write to %@. Kestrel Lab can copy the whole report for you to paste into the email.".localized, DeveloperContact.email))
             }
             .sheet(item: $sharing) { presented in Group { ReportShareSheet(share: presented).ignoresSafeArea() }.texelEnvironment() }
     }
@@ -191,7 +191,7 @@ struct CrashReportOfferCard: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel("Dismiss")
             }
-            Text("Texel closed while you were playing. A report with the game, console, device and recent logs is ready for the developer.")
+            Text("Kestrel Lab closed while you were playing. A report with the game, console, device and recent logs is ready for the developer.")
                 .font(.callout)
                 .foregroundStyle(Theme.wafer.opacity(0.82))
                 .fixedSize(horizontal: false, vertical: true)
@@ -254,7 +254,7 @@ struct CrashReportsView: View {
         List {
             if reports.isEmpty {
                 Section {
-                    Text("No crash reports. When a game stops with an error, or Texel closes during a game, a report appears here.")
+                    Text("No crash reports. When a game stops with an error, or Kestrel Lab closes during a game, a report appears here.")
                         .foregroundStyle(.secondary)
                 }
             } else {
@@ -267,7 +267,7 @@ struct CrashReportsView: View {
                             }
                     }
                 } footer: {
-                    Text(String(format: "Texel keeps the last %lld reports on this device. They hold the game, console, device and recent engine logs, never your keys, BIOS or account details. Nothing is sent until you send the email.".localized, CrashReportStore.limit))
+                    Text(String(format: "Kestrel Lab keeps the last %lld reports on this device. They hold the game, console, device and recent engine logs, never your keys, BIOS or account details. Nothing is sent until you send the email.".localized, CrashReportStore.limit))
                 }
             }
         }
@@ -281,7 +281,7 @@ struct CrashReportsView: View {
             Text(report.gameTitle).font(.headline).lineLimit(1)
             Text("\(report.console) · \(report.date.formatted(date: .abbreviated, time: .shortened))")
                 .font(.subheadline).foregroundStyle(.secondary)
-            Text(report.kind == .gameStopped ? "Game stopped with an error" : "Texel closed unexpectedly")
+            Text(report.kind == .gameStopped ? "Game stopped with an error" : "Kestrel Lab closed unexpectedly")
                 .font(.caption).foregroundStyle(Theme.v)
         }
         .padding(.vertical, 2)

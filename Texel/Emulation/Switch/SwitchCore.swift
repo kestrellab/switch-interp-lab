@@ -434,13 +434,13 @@ final class SwitchSession {
                     if result == 0 && !stopped { finished = true }
                     if result != 0 && !stopped {
                         error = result == -2
-                            ? "iOS couldn’t allocate enough memory for this game. Reopen Texel and try again."
+                            ? "iOS couldn’t allocate enough memory for this game. Reopen Kestrel Lab and try again."
                             : SwitchSession.damagedFile
                             ? "This game file didn’t pass the Switch’s own checks: it’s incomplete, damaged or was changed after it was dumped. Copy it again, or dump it again from your Switch.".localized
                             : SwitchSession.needsFirmware
                             ? "This game needs Switch firmware (system fonts and data). Add the firmware from your own Switch in Settings › System files, then try again.".localized
                             : SwitchSession.needsUpdate
-                            ? "This game needs its update to start. Add the update .nsp the same way you added the game; Texel attaches it to this game."
+                            ? "This game needs its update to start. Add the update .nsp the same way you added the game; Kestrel Lab attaches it to this game."
                             : "The game stopped unexpectedly. Try again. If it keeps happening, check that the game file is complete and that your prod.keys come from a console updated at least as recently as the game."
                         errorDetails = Self.lastError
                         missingUpdate = Self.needsUpdate

@@ -66,7 +66,7 @@ struct OpenSourceComponent: Identifiable, Hashable {
     static let texel = OpenSourceComponent(
         id: "texel",
         name: "Texel",
-        role: "iOS frontend and emulation host",
+        role: "iOS frontend and emulation host (Kestrel Lab is a modified build: github.com/samgoldsteinm/switch-interp-lab)",
         license: "GPL-3.0",
         sourceURL: "https://github.com/hernan0078/Texel",
         licenseFiles: []
@@ -108,7 +108,7 @@ struct OpenSourceComponent: Identifiable, Hashable {
               sourceURL: "https://github.com/Clownacy/clownmdemu-libretro", frameworkName: "clownmdemu_libretro"),
         .init(id: "mgba", name: "mGBA", role: "Game Boy, Game Boy Color & GBA core", license: "MPL-2.0",
               sourceURL: "https://github.com/mgba-emu/mgba", frameworkName: "mgba_libretro"),
-        .init(id: "vita", name: "Texel Vita Core", role: "PlayStation Vita core", license: "GPL-2.0 / Apache-2.0 / MIT",
+        .init(id: "vita", name: "Kestrel Lab Vita Core", role: "PlayStation Vita core", license: "GPL-2.0 / Apache-2.0 / MIT",
               sourceURL: "https://github.com/hernan0078/Texel", frameworkName: "texel_vita_libretro",
               licenseFiles: ["LICENSE-Vion", "LICENSE-SPIRV-Cross", "LICENSE-glslang", "LICENSE-Boost", "LICENSE-fmt", "LICENSE-spdlog", "LICENSE-printf"]),
     ]
@@ -190,9 +190,9 @@ struct LicensesView: View {
                     componentRow(.texel)
                 }
             } header: {
-                Text("Texel")
+                Text("Kestrel Lab")
             } footer: {
-                Text("Texel is free and open-source software licensed under the GNU General Public License v3.0.")
+                Text("Kestrel Lab is free and open-source software licensed under the GNU General Public License v3.0.")
             }
 
             Section("Emulation cores") {

@@ -99,7 +99,7 @@ enum N3DSPackage {
         guard status == 0 else {
             switch status {
             case 5: throw Failure(message: "This 3DS update or DLC is still encrypted. Check that your aes_keys.txt is complete.".localized)
-            case 4: throw Failure(message: "This file isn't a 3DS update or DLC Texel can install.".localized)
+            case 4: throw Failure(message: "This file isn't a 3DS update or DLC Kestrel Lab can install.".localized)
             default: throw Failure(message: String(format: "The 3DS update couldn’t be installed (error %lld).".localized, Int64(status)))
             }
         }

@@ -37,7 +37,7 @@ enum ProFeature: String, CaseIterable, Identifiable {
         case .fastForward: "Up to 2×"
         case .saveStates: String(format: "%lld per game".localized, ProStore.freeSaveSlots)
         case .resolution: "Each console's normal resolution"
-        case .skins: "Original and Texel skins, plus imports"
+        case .skins: "Original and Kestrel Lab skins, plus imports"
         case .mapping: "1 profile per console"
         case .touchLayout: "1 layout per console"
         }
@@ -137,7 +137,7 @@ final class ProStore {
         didLoad = true
         #if DEBUG
         if ProcessInfo.processInfo.arguments.contains("-logStoreKit") {
-            let report = "Texel StoreKit: \(loaded.count) of \(ids.count) products, Pro active: \(isPro). " +
+            let report = "Kestrel Lab StoreKit: \(loaded.count) of \(ids.count) products, Pro active: \(isPro). " +
                 loaded.map(\.id).sorted().joined(separator: ", ")
             let url = URL.cachesDirectory.appending(path: "TexelStoreKitTest.txt")
             try? report.write(to: url, atomically: true, encoding: .utf8)
@@ -196,7 +196,7 @@ final class ProStore {
                 if case .verified(let transaction) = verification {
                     await transaction.finish()
                     await refresh()
-                    message = Self.tipIDs.contains(product.id) ? "Thank you for the tip." : "Texel Pro is unlocked."
+                    message = Self.tipIDs.contains(product.id) ? "Thank you for the tip." : "Kestrel Lab Pro is unlocked."
                 } else {
                     message = "The purchase couldn't be verified. You have not been charged twice; try Restore Purchases."
                 }
@@ -217,7 +217,7 @@ final class ProStore {
         do {
             try await AppStore.sync()
             await refresh()
-            message = hasPurchasedPro ? "Texel Pro is restored." : "No Texel Pro purchase was found for this Apple Account."
+            message = hasPurchasedPro ? "Kestrel Lab Pro is restored." : "No Kestrel Lab Pro purchase was found for this Apple Account."
         } catch {
             message = "Purchases couldn’t be restored. Please try again."
         }

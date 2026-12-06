@@ -111,12 +111,12 @@ struct GameDetailView: View {
         .alert("This Vita game is encrypted", isPresented: $vitaFormatAlert) {
             Button("OK", role: .cancel) {}
         } message: {
-            Text("Texel plays PS Vita games that are decrypted: a .vpk, or a game folder (with eboot.bin and sce_sys) that has no sce_pfs folder. This copy is encrypted: a PlayStation Store package (.pkg) or a protected dump (a folder with sce_pfs). Decrypt it on your Vita or in Vita3K on a computer and import the decrypted copy. The Vita options below show what this game has.")
+            Text("Kestrel Lab plays PS Vita games that are decrypted: a .vpk, or a game folder (with eboot.bin and sce_sys) that has no sce_pfs folder. This copy is encrypted: a PlayStation Store package (.pkg) or a protected dump (a folder with sce_pfs). Decrypt it on your Vita or in Vita3K on a computer and import the decrypted copy. The Vita options below show what this game has.")
         }
         .alert("This 3DS game is encrypted", isPresented: $encrypted3DS) {
             Button("OK", role: .cancel) {}
         } message: {
-            Text("Add aes_keys.txt in Settings › System files › Nintendo 3DS (the keys dumped from your own 3DS). Texel then decrypts this game on your iPhone, once, and starts it.")
+            Text("Add aes_keys.txt in Settings › System files › Nintendo 3DS (the keys dumped from your own 3DS). Kestrel Lab then decrypts this game on your iPhone, once, and starts it.")
         }
         .sheet(isPresented: $showSaveFiles) { Group {
             if let game { GameSaveFilesView(game: game) }
@@ -417,7 +417,7 @@ struct GameDetailView: View {
             }
         } else if showCoreNotice {
             Text(game.system == .dreamcast
-                 ? "Dreamcast support is coming in a Texel update. \(game.title) stays in your library and will play once it arrives."
+                 ? "Dreamcast support is coming in a Kestrel Lab update. \(game.title) stays in your library and will play once it arrives."
                  : "The \(game.system.name) core isn't in this build yet. \(game.title) is in your library and will run once it is added.")
                 .font(.callout)
                 .padding(14)
@@ -677,7 +677,7 @@ private struct ShortcutHelpSheet: View {
             List {
                 Section {
                     Label("Open Shortcuts and create a new shortcut.", systemImage: "1.circle.fill")
-                    Label("Add the Texel action Open Game and choose \(game.title).", systemImage: "2.circle.fill")
+                    Label("Add the Kestrel Lab action Open Game and choose \(game.title).", systemImage: "2.circle.fill")
                     Label("Tap Share, then Add to Home Screen. Pick a name and your own image there.", systemImage: "3.circle.fill")
                 } footer: {
                     Text("The icon opens \(game.title) directly.")

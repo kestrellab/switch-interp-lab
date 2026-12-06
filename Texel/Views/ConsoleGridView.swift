@@ -173,7 +173,7 @@ struct ConsoleGridView: View {
     private func topBar(narrow: Bool) -> some View {
         HStack(spacing: narrow ? 8 : 12) {
             TexelMark().frame(width: 30, height: 30)
-            if !narrow { Text("texel").font(Theme.display(22)) }
+            if !narrow { Text("kestrel lab").font(Theme.display(22)) }
             Spacer(minLength: 4)
             if pad.isConnected {
                 HStack(spacing: 6) {

@@ -92,7 +92,7 @@ final class LibraryStore {
     /// Publish the library entry only after the complete ROM folder has arrived.
     @MainActor
     func installSyncedGame(_ entry: SyncedGame, from staging: URL, reusing previousID: UUID?) throws -> Game {
-        guard let system = GameSystem(rawValue: entry.system) else { throw SyncProblem("Update Texel to open this console's games.") }
+        guard let system = GameSystem(rawValue: entry.system) else { throw SyncProblem("Update Kestrel Lab to open this console's games.") }
         let primary = staging.appendingPathComponent(entry.launch)
         if DiscFiles.isDescriptor(primary) { _ = try DiscFiles.companions(of: primary) }
         let size = entry.files.values.reduce(Int64(0)) { $0 + $1.size }

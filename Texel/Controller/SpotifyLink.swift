@@ -215,7 +215,7 @@ final class SpotifyLink {
             guard let self, self.foreground, self.authorizationID == id else { return }
             self.clearHandoff()
             self.status = .idle
-            self.message = "Spotify didn’t return to Texel. Try connecting again after signing in to Spotify."
+            self.message = "Spotify didn’t return to Kestrel Lab. Try connecting again after signing in to Spotify."
             spotifyLog.notice("Authorization returned without a callback")
         }
     }

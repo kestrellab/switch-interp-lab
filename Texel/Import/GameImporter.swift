@@ -450,7 +450,7 @@ final class ImportSession {
                 switch kind {
                 case .game: break
                 case .unusable:
-                    result.problems.append(String(format: "%@ is a 3DS system title or theme, which Texel can't play or install.".localized, source))
+                    result.problems.append(String(format: "%@ is a 3DS system title or theme, which Kestrel Lab can't play or install.".localized, source))
                     continue
                 case .update(let base):
                     packageFor = base
@@ -494,9 +494,9 @@ final class ImportSession {
             }
             switch failure.kind {
             case .damaged:
-                return (nil, String(format: "%@: this compressed Switch game is damaged or incomplete, so Texel can't convert it. Copy it again, or compress it again with nsz.".localized, name))
+                return (nil, String(format: "%@: this compressed Switch game is damaged or incomplete, so Kestrel Lab can't convert it. Copy it again, or compress it again with nsz.".localized, name))
             case .unsupported:
-                return (nil, String(format: "%@: this compressed Switch game uses a format Texel can't convert yet. Decompress it to .nsp or .xci on a computer, then import that.".localized, name))
+                return (nil, String(format: "%@: this compressed Switch game uses a format Kestrel Lab can't convert yet. Decompress it to .nsp or .xci on a computer, then import that.".localized, name))
             case .noSpace:
                 return (nil, notEnoughSpace(name, needed: size, free: freeSpace(at: folder) ?? 0))
             case .cancelled, .other:

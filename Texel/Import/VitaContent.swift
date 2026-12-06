@@ -30,25 +30,25 @@ struct VitaContent {
     static func launchMessage(for file: URL, license: VitaLicenseStore.Source?,
                               hasKeys: Bool = FileManager.default.fileExists(atPath: SystemFile.vitaKeysFile.path)) -> String {
         if file.pathExtension.lowercased() == "pkg" {
-            let status = license == nil ? "You can attach your license to this encrypted Vita package." : "Texel found a matching license for this Vita package."
-            return status.localized + " " + "Texel can't install PlayStation Store packages yet. Install it on your Vita or in Vita3K and import the installed game folder; if that folder is still protected, Texel decrypts it on your iPhone with your Vita keys.".localized
+            let status = license == nil ? "You can attach your license to this encrypted Vita package." : "Kestrel Lab found a matching license for this Vita package."
+            return status.localized + " " + "Kestrel Lab can't install PlayStation Store packages yet. Install it on your Vita or in Vita3K and import the installed game folder; if that folder is still protected, Kestrel Lab decrypts it on your iPhone with your Vita keys.".localized
         }
         if FileManager.default.fileExists(atPath: file.deletingLastPathComponent().appendingPathComponent("sce_pfs/files.db").path) {
             let status: String = switch license {
-            case .included: "Texel found the license included with this game."
-            case .attached: "Texel found the license you attached to this game."
+            case .included: "Kestrel Lab found the license included with this game."
+            case .attached: "Kestrel Lab found the license you attached to this game."
             case nil: "This game is protected. Attach its license above (its work.bin file or zRIF code)."
             }
             let next: String = if !hasKeys {
-                "To play it, add your Vita keys file (vita_keys.txt) in Settings › System files › PlayStation Vita. Texel never includes or downloads keys. Then press Play: Texel decrypts the game on your iPhone once, which takes a few minutes."
+                "To play it, add your Vita keys file (vita_keys.txt) in Settings › System files › PlayStation Vita. Kestrel Lab never includes or downloads keys. Then press Play: Kestrel Lab decrypts the game on your iPhone once, which takes a few minutes."
             } else if license == nil {
-                "Your Vita keys are installed. Once the license is attached, press Play and Texel decrypts the game on your iPhone."
+                "Your Vita keys are installed. Once the license is attached, press Play and Kestrel Lab decrypts the game on your iPhone."
             } else {
-                "Press Play: Texel decrypts the game on your iPhone the first time, using your Vita keys. It takes a few minutes and needs free space for the game's largest file."
+                "Press Play: Kestrel Lab decrypts the game on your iPhone the first time, using your Vita keys. It takes a few minutes and needs free space for the game's largest file."
             }
             return status.localized + " " + next.localized + " " + "A copy decrypted on your Vita or in Vita3K also works.".localized
         }
-        return "Texel can run Vita programs that draw to the display framebuffer.".localized
+        return "Kestrel Lab can run Vita programs that draw to the display framebuffer.".localized
     }
 
     /// Artwork every Vita game carries in its own folder: the square LiveArea icon as the box, and the wide

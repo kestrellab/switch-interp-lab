@@ -14,9 +14,9 @@ enum WhatsNew {
     static let version = "1.0.5"
 
     static let items: [Item] = [
-        Item(symbol: "macbook.and.iphone", title: "Texel for Mac is coming",
-             detail: "Texel Pro will include the Mac version: one purchase for iPhone, iPad and Mac, with your saves in sync."),
-        Item(symbol: "gift.fill", title: "Try Texel Pro free",
+        Item(symbol: "macbook.and.iphone", title: "Kestrel Lab for Mac is coming",
+             detail: "Kestrel Lab Pro will include the Mac version: one purchase for iPhone, iPad and Mac, with your saves in sync."),
+        Item(symbol: "gift.fill", title: "Try Kestrel Lab Pro free",
              detail: "The new yearly plan starts with 7 days free. Monthly and Lifetime are still there."),
         Item(symbol: "bolt.fill", title: "Faster Switch games",
              detail: "Zorro and other 3D games run faster, and TMNT: Shredder's Revenge no longer closes after its logos."),
@@ -56,7 +56,7 @@ struct WhatsNewSheet: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 22) {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text(String(format: "What's new in Texel %@".localized, WhatsNew.version))
+                    Text(String(format: "What's new in Kestrel Lab %@".localized, WhatsNew.version))
                         .font(Theme.display(30))
                         .foregroundStyle(Theme.brand)
                     Text("Here's what changed in this update.")
@@ -146,10 +146,10 @@ private struct WhatsNewTips: View {
                     .frame(width: 40, height: 40)
                     .background(Theme.rose.opacity(0.14), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                 VStack(alignment: .leading, spacing: 3) {
-                    Text("Enjoying Texel?")
+                    Text("Enjoying Kestrel Lab?")
                         .font(.system(.headline, design: .rounded))
                         .foregroundStyle(.white)
-                    Text("Tips help keep Texel improving. They don't unlock anything.")
+                    Text("Tips help keep Kestrel Lab improving. They don't unlock anything.")
                         .font(.subheadline)
                         .foregroundStyle(.white.opacity(0.72))
                         .fixedSize(horizontal: false, vertical: true)

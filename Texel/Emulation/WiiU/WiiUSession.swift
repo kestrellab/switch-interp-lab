@@ -157,7 +157,7 @@ final class WiiUSession: GameSession {
         do {
             let core = try CemuCore.shared()
             guard !core.cleanStartRequired() else {
-                phase = .failed("The Wii U core needs Texel to be closed and reopened before it can start another game.")
+                phase = .failed("The Wii U core needs Kestrel Lab to be closed and reopened before it can start another game.")
                 return
             }
             self.core = core

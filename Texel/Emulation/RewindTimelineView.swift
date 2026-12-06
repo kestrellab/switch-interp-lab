@@ -110,7 +110,7 @@ struct RewindTimelineView: View {
                         }
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel("Automatic saves every 5 minutes. Change with Texel Pro.")
+                    .accessibilityLabel("Automatic saves every 5 minutes. Change with Kestrel Lab Pro.")
                 }
             }
             Spacer()

@@ -885,7 +885,7 @@ struct PlayerView: View {
             if offersFourTimes {
                 // During play a note is enough; the paywall would stop the game.
                 fastForwardOffered = true
-                show("Normal speed · 4× is part of Texel Pro")
+                show("Normal speed · 4× is part of Kestrel Lab Pro")
             } else {
                 show(session.speed == 1 ? "Normal speed" : String(format: "%lld× speed".localized, session.speed))
             }
@@ -1038,7 +1038,7 @@ struct PlayerView: View {
         // The first time Free replaces its oldest automatic save, say once that Pro keeps more.
         if !pro.isPro, autos.count >= limit, !UserDefaults.standard.bool(forKey: "pro.autoSaveNoteShown") {
             UserDefaults.standard.set(true, forKey: "pro.autoSaveNoteShown")
-            show("Automatic save · Texel Pro keeps up to 40")
+            show("Automatic save · Kestrel Lab Pro keeps up to 40")
         }
     }
 

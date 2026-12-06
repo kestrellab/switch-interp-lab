@@ -28,7 +28,7 @@ struct AmbientGlowTip: Tip {
 /// On the game menu's translate button.
 struct TranslateTip: Tip {
     var title: Text { Text("Translate game text") }
-    var message: Text? { Text("Texel reads the game's text and shows it in your language, right over the picture.") }
+    var message: Text? { Text("Kestrel Lab reads the game's text and shows it in your language, right over the picture.") }
     var image: Image? { Image(systemName: "character.bubble") }
 }
 

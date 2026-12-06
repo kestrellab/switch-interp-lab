@@ -387,7 +387,7 @@ private struct SwitchAddOnsSection: View {
                         .confirmationDialog("Remove this game's update?", isPresented: $confirmUpdate, titleVisibility: .visible) {
                             Button("Remove", role: .destructive) { SwitchPackage.removeUpdate(forGame: base); refresh() }
                             Button("Cancel", role: .cancel) {}
-                        } message: { Text("The file is deleted from Texel. Your saves stay. You can add it again later.") }
+                        } message: { Text("The file is deleted from Kestrel Lab. Your saves stay. You can add it again later.") }
                 } else {
                     Text("No update installed.").foregroundStyle(.secondary)
                 }
@@ -397,15 +397,15 @@ private struct SwitchAddOnsSection: View {
                         .confirmationDialog("Remove this game's DLC?", isPresented: $confirmAddOns, titleVisibility: .visible) {
                             Button("Remove", role: .destructive) { SwitchPackage.removeAddOns(forGame: base); refresh() }
                             Button("Cancel", role: .cancel) {}
-                        } message: { Text("The file is deleted from Texel. Your saves stay. You can add it again later.") }
+                        } message: { Text("The file is deleted from Kestrel Lab. Your saves stay. You can add it again later.") }
                 } else {
                     Text("No DLC installed.").foregroundStyle(.secondary)
                 }
             } else {
-                Text("Texel couldn’t read this game’s title ID.").foregroundStyle(.secondary)
+                Text("Kestrel Lab couldn’t read this game’s title ID.").foregroundStyle(.secondary)
             }
         } footer: {
-            Text("Add an update or DLC (.nsp) the same way you add a game. Texel installs it for this game.")
+            Text("Add an update or DLC (.nsp) the same way you add a game. Kestrel Lab installs it for this game.")
         }
         .task { refresh() }
     }
@@ -450,7 +450,7 @@ private struct N3DSSaveSection: View {
                     Label("Update installed", systemImage: "checkmark.circle").foregroundStyle(.secondary)
                 }
             } else {
-                Text("Texel couldn’t read this game’s title ID.").foregroundStyle(.secondary)
+                Text("Kestrel Lab couldn’t read this game’s title ID.").foregroundStyle(.secondary)
             }
             if busy { ProgressView() }
             if let message { Text(message.localized).font(.footnote) }

@@ -47,7 +47,7 @@ struct GameQuery: EntityQuery {
 /// The Shortcuts action behind a Home Screen icon for a single game.
 struct OpenGameIntent: AppIntent {
     static var title: LocalizedStringResource = "Open Game"
-    static var description = IntentDescription("Opens one game from your Texel library.")
+    static var description = IntentDescription("Opens one game from your Kestrel Lab library.")
     static var openAppWhenRun = true
 
     @Parameter(title: "Game")

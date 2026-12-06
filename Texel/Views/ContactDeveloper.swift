@@ -14,8 +14,8 @@ enum DeveloperContact {
 
         var subject: String {
             let version = DiagnosticReport.appVersion
-            return self == .feedback ? String(format: "Texel feedback (%@)".localized, version)
-                : String(format: "Texel problem report (%@)".localized, version)
+            return self == .feedback ? String(format: "Kestrel Lab feedback (%@)".localized, version)
+                : String(format: "Kestrel Lab problem report (%@)".localized, version)
         }
 
         var opening: String {
@@ -64,11 +64,11 @@ enum DiagnosticReport {
         @unknown default: "unknown"
         }
         var lines = [
-            "Texel \(appVersion)",
+            "Kestrel Lab \(appVersion)",
             "\(device.systemName) \(device.systemVersion) · \(modelIdentifier)",
             "Screen \(Int(screen.width))×\(Int(screen.height)) pt · \(device.userInterfaceIdiom == .pad ? "iPad" : "iPhone") layout",
             "App language \(Bundle.main.preferredLocalizations.first ?? "?") · device \(Locale.preferredLanguages.prefix(3).joined(separator: ", ")) · region \(Locale.current.region?.identifier ?? "?")",
-            "Texel Pro \(isPro ? "yes" : "no")",
+            "Kestrel Lab Pro \(isPro ? "yes" : "no")",
             "Games: \(library.games.isEmpty ? "none" : counts)",
             "Controllers: \(controllers.isEmpty ? "none" : controllers.joined(separator: ", "))",
             "Free space \(free.map { ByteCountFormatter.string(fromByteCount: $0, countStyle: .file) } ?? "?") · thermal \(thermal)\(ProcessInfo.processInfo.isLowPowerModeEnabled ? " · Low Power Mode" : "")",
@@ -134,7 +134,7 @@ struct ContactDeveloperSection: View {
             }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text(String(format: "Write to %@. Texel can copy the address and the device details for you.".localized, DeveloperContact.email))
+            Text(String(format: "Write to %@. Kestrel Lab can copy the address and the device details for you.".localized, DeveloperContact.email))
         }
         .sheet(item: $sharing) { presented in Group { ReportShareSheet(share: presented).ignoresSafeArea() }.texelEnvironment() }
     }

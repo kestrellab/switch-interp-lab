@@ -94,7 +94,7 @@ enum TexturePacks {
         var errorDescription: String? {
             switch self {
             case .unknownGame:
-                "Texel couldn't tell which game this pack is for. Name its folder with the game's ID (for example GALE01, SLUS-20946, ULUS10041 or a 3DS title ID) and add it again."
+                "Kestrel Lab couldn't tell which game this pack is for. Name its folder with the game's ID (for example GALE01, SLUS-20946, ULUS10041 or a 3DS title ID) and add it again."
             case .empty: "There are no textures in it."
             }
         }

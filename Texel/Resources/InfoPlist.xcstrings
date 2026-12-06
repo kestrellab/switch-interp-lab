@@ -73,61 +73,61 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Texel sichert Bildschirmfotos aus Spielen in Fotos, wenn du „Bildschirmfoto sichern“ wählst."
+            "value": "Kestrel Lab sichert Bildschirmfotos aus Spielen in Fotos, wenn du „Bildschirmfoto sichern“ wählst."
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Texel saves game screenshots to Photos when you choose Save Screenshot."
+            "value": "Kestrel Lab saves game screenshots to Photos when you choose Save Screenshot."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Texel guarda capturas de pantalla de los juegos en Fotos cuando eliges Guardar captura."
+            "value": "Kestrel Lab guarda capturas de pantalla de los juegos en Fotos cuando eliges Guardar captura."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Texel enregistre les captures d’écran des jeux dans Photos quand vous choisissez Enregistrer une capture d’écran."
+            "value": "Kestrel Lab enregistre les captures d’écran des jeux dans Photos quand vous choisissez Enregistrer une capture d’écran."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Texel salva le istantanee dei giochi in Foto quando scegli Salva istantanea."
+            "value": "Kestrel Lab salva le istantanee dei giochi in Foto quando scegli Salva istantanea."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "「スクリーンショットを保存」を選ぶと、Texelはゲームのスクリーンショットを写真に保存します。"
+            "value": "「スクリーンショットを保存」を選ぶと、Kestrel Labはゲームのスクリーンショットを写真に保存します。"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "스크린샷 저장을 선택하면 Texel이 게임 스크린샷을 사진에 저장합니다."
+            "value": "스크린샷 저장을 선택하면 Kestrel Lab이 게임 스크린샷을 사진에 저장합니다."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "O Texel salva capturas de tela dos jogos nas Fotos quando você escolhe Salvar captura de tela."
+            "value": "O Kestrel Lab salva capturas de tela dos jogos nas Fotos quando você escolhe Salvar captura de tela."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "当你选择“存储截屏”时，Texel 会将游戏截屏存储到“照片”。"
+            "value": "当你选择“存储截屏”时，Kestrel Lab 会将游戏截屏存储到“照片”。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "當你選擇「儲存截圖」時，Texel 會將遊戲截圖儲存到「照片」。"
+            "value": "當你選擇「儲存截圖」時，Kestrel Lab 會將遊戲截圖儲存到「照片」。"
           }
         }
       }
@@ -203,61 +203,61 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Manche Spiele nutzen ein Konsolenmikrofon. Texel hört nur zu, während du ein Spiel spielst, das danach fragt."
+            "value": "Manche Spiele nutzen ein Konsolenmikrofon. Kestrel Lab hört nur zu, während du ein Spiel spielst, das danach fragt."
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Some games use a console microphone. Texel only listens while you play a game that asks for it."
+            "value": "Some games use a console microphone. Kestrel Lab only listens while you play a game that asks for it."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Algunos juegos usan un micrófono de consola. Texel solo escucha mientras juegas un juego que lo pide."
+            "value": "Algunos juegos usan un micrófono de consola. Kestrel Lab solo escucha mientras juegas un juego que lo pide."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Certains jeux utilisent un micro de console. Texel n’écoute que pendant que vous jouez à un jeu qui le demande."
+            "value": "Certains jeux utilisent un micro de console. Kestrel Lab n’écoute que pendant que vous jouez à un jeu qui le demande."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Alcuni giochi usano un microfono della console. Texel ascolta solo mentre giochi a un gioco che lo richiede."
+            "value": "Alcuni giochi usano un microfono della console. Kestrel Lab ascolta solo mentre giochi a un gioco che lo richiede."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "一部のゲームはゲーム機のマイクを使います。Texelがマイクを使うのは、マイクを必要とするゲームのプレイ中だけです。"
+            "value": "一部のゲームはゲーム機のマイクを使います。Kestrel Labがマイクを使うのは、マイクを必要とするゲームのプレイ中だけです。"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "일부 게임은 콘솔 마이크를 사용합니다. Texel은 마이크가 필요한 게임을 플레이하는 동안에만 소리를 듣습니다."
+            "value": "일부 게임은 콘솔 마이크를 사용합니다. Kestrel Lab은 마이크가 필요한 게임을 플레이하는 동안에만 소리를 듣습니다."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Alguns jogos usam um microfone do console. O Texel só escuta enquanto você joga um jogo que pede isso."
+            "value": "Alguns jogos usam um microfone do console. O Kestrel Lab só escuta enquanto você joga um jogo que pede isso."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "部分游戏会使用主机麦克风。Texel 仅在你游玩需要麦克风的游戏时才会收音。"
+            "value": "部分游戏会使用主机麦克风。Kestrel Lab 仅在你游玩需要麦克风的游戏时才会收音。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "部分遊戲會使用主機的麥克風。Texel 只會在你遊玩需要它的遊戲時收音。"
+            "value": "部分遊戲會使用主機的麥克風。Kestrel Lab 只會在你遊玩需要它的遊戲時收音。"
           }
         }
       }
@@ -268,61 +268,61 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Manche Spiele nutzen eine Konsolenkamera. Texel nutzt sie nur, während du ein Spiel spielst, das danach fragt."
+            "value": "Manche Spiele nutzen eine Konsolenkamera. Kestrel Lab nutzt sie nur, während du ein Spiel spielst, das danach fragt."
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Some games use a console camera. Texel only uses it while you play a game that asks for it."
+            "value": "Some games use a console camera. Kestrel Lab only uses it while you play a game that asks for it."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Algunos juegos usan una cámara de consola. Texel solo la usa mientras juegas un juego que la pide."
+            "value": "Algunos juegos usan una cámara de consola. Kestrel Lab solo la usa mientras juegas un juego que la pide."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Certains jeux utilisent une caméra de console. Texel ne l’utilise que pendant que vous jouez à un jeu qui la demande."
+            "value": "Certains jeux utilisent une caméra de console. Kestrel Lab ne l’utilise que pendant que vous jouez à un jeu qui la demande."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Alcuni giochi usano una fotocamera della console. Texel la usa solo mentre giochi a un gioco che la richiede."
+            "value": "Alcuni giochi usano una fotocamera della console. Kestrel Lab la usa solo mentre giochi a un gioco che la richiede."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "一部のゲームはゲーム機のカメラを使います。Texelがカメラを使うのは、カメラを必要とするゲームのプレイ中だけです。"
+            "value": "一部のゲームはゲーム機のカメラを使います。Kestrel Labがカメラを使うのは、カメラを必要とするゲームのプレイ中だけです。"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "일부 게임은 콘솔 카메라를 사용합니다. Texel은 카메라가 필요한 게임을 플레이하는 동안에만 카메라를 사용합니다."
+            "value": "일부 게임은 콘솔 카메라를 사용합니다. Kestrel Lab은 카메라가 필요한 게임을 플레이하는 동안에만 카메라를 사용합니다."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Alguns jogos usam uma câmera do console. O Texel só a usa enquanto você joga um jogo que pede isso."
+            "value": "Alguns jogos usam uma câmera do console. O Kestrel Lab só a usa enquanto você joga um jogo que pede isso."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "部分游戏会使用主机摄像头。Texel 仅在你游玩需要摄像头的游戏时才会使用它。"
+            "value": "部分游戏会使用主机摄像头。Kestrel Lab 仅在你游玩需要摄像头的游戏时才会使用它。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "部分遊戲會使用主機的相機。Texel 只會在你遊玩需要它的遊戲時使用相機。"
+            "value": "部分遊戲會使用主機的相機。Kestrel Lab 只會在你遊玩需要它的遊戲時使用相機。"
           }
         }
       }
@@ -333,61 +333,61 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Texel nutzt Bluetooth, um Controller zu verbinden."
+            "value": "Kestrel Lab nutzt Bluetooth, um Controller zu verbinden."
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Texel uses Bluetooth to connect game controllers."
+            "value": "Kestrel Lab uses Bluetooth to connect game controllers."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Texel usa Bluetooth para conectar controles de juego."
+            "value": "Kestrel Lab usa Bluetooth para conectar controles de juego."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Texel utilise le Bluetooth pour connecter des manettes de jeu."
+            "value": "Kestrel Lab utilise le Bluetooth pour connecter des manettes de jeu."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Texel usa il Bluetooth per collegare i controller di gioco."
+            "value": "Kestrel Lab usa il Bluetooth per collegare i controller di gioco."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "Texelはゲームコントローラの接続にBluetoothを使います。"
+            "value": "Kestrel Labはゲームコントローラの接続にBluetoothを使います。"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "Texel은 Bluetooth를 사용하여 게임 컨트롤러를 연결합니다."
+            "value": "Kestrel Lab은 Bluetooth를 사용하여 게임 컨트롤러를 연결합니다."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "O Texel usa o Bluetooth para conectar controles de jogo."
+            "value": "O Kestrel Lab usa o Bluetooth para conectar controles de jogo."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "Texel 使用蓝牙连接游戏手柄。"
+            "value": "Kestrel Lab 使用蓝牙连接游戏手柄。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "Texel 使用藍牙連接遊戲控制器。"
+            "value": "Kestrel Lab 使用藍牙連接遊戲控制器。"
           }
         }
       }

@@ -94,12 +94,12 @@ struct HomeView: View {
     private var logo: some View {
         HStack(spacing: 7) {
             TexelMark().frame(width: 28, height: 28)
-            Text("texel").font(Theme.display(21)).foregroundStyle(.white)
+            Text("kestrel lab").font(Theme.display(21)).foregroundStyle(.white)
         }
         .fixedSize()
         .shadow(color: .black.opacity(0.35), radius: 6, y: 1)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Texel")
+        .accessibilityLabel("Kestrel Lab")
         .accessibilityAddTraits(.isHeader)
     }
 
@@ -178,7 +178,7 @@ struct HomeView: View {
         VStack(alignment: .leading, spacing: 16) {
             TexelMark().frame(width: 64, height: 64)
             Text("Add your first game").font(Theme.display(26))
-            Text("Pick game files, archives or a whole folder. Texel unpacks them, sorts each game by system and finds its cover.")
+            Text("Pick game files, archives or a whole folder. Kestrel Lab unpacks them, sorts each game by system and finds its cover.")
                 .font(.callout).foregroundStyle(.secondary)
             Button { app.showAddGames = true } label: {
                 Label("Add games", systemImage: "tray.and.arrow.down")
@@ -423,7 +423,7 @@ struct HomeView: View {
 
     private var curated: some View {
         VStack(alignment: .leading, spacing: 12) {
-            header(String(format: "Great on %@".localized, UIDevice.current.model), "Texel's picks from the App Store")
+            header(String(format: "Great on %@".localized, UIDevice.current.model), "Kestrel Lab's picks from the App Store")
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 320), spacing: 12)], spacing: 0) {
                 ForEach(launcher.curated) { item in
                     HStack(spacing: 12) {

@@ -24,27 +24,27 @@ enum VitaDecryption {
             case VITA_ERR_KEYS_FILE:
                 return "Your vita_keys.txt can't be read. Fix the line named below, then import the file again in Settings › System files › PlayStation Vita.".localized
             case VITA_ERR_NO_LICENSE:
-                return "Texel can't find this game's license. Attach its work.bin file or zRIF code in Vita options, then press Play.".localized
+                return "Kestrel Lab can't find this game's license. Attach its work.bin file or zRIF code in Vita options, then press Play.".localized
             case VITA_ERR_WRONG_LICENSE:
                 return "The license doesn't match this game, or the keys don't fit it. Attach the license for this exact game and edition, then press Play.".localized
             case VITA_ERR_UNSUPPORTED_LICENSE:
                 return "This license is tied to the Vita it came from, so it can't be used on another device. Attach a NoNpDrm license for this game (its work.bin file or zRIF code).".localized
             case VITA_ERR_UNSUPPORTED_FORMAT:
-                return "Texel can't decrypt this kind of content yet. Decrypt it on your Vita or in Vita3K, then import the decrypted folder.".localized
+                return "Kestrel Lab can't decrypt this kind of content yet. Decrypt it on your Vita or in Vita3K, then import the decrypted folder.".localized
             case VITA_ERR_NO_SPACE:
                 if let bytes = Self.neededBytes(in: message) {
-                    return String(format: "There isn't enough free space. Free up at least %@ on your iPhone, then press Play: Texel continues where it stopped.".localized,
+                    return String(format: "There isn't enough free space. Free up at least %@ on your iPhone, then press Play: Kestrel Lab continues where it stopped.".localized,
                                   ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file))
                 }
-                return "There isn't enough free space on your iPhone. Free up some space, then press Play: Texel continues where it stopped.".localized
+                return "There isn't enough free space on your iPhone. Free up some space, then press Play: Kestrel Lab continues where it stopped.".localized
             case VITA_ERR_CORRUPT:
                 return "Part of this game is damaged or missing. Delete it, copy the complete game folder to your iPhone again, and import it.".localized
             case VITA_ERR_NO_MEMORY:
-                return "Your iPhone ran low on memory. Close other apps, then press Play: Texel continues where it stopped.".localized
+                return "Your iPhone ran low on memory. Close other apps, then press Play: Kestrel Lab continues where it stopped.".localized
             case VITA_ERR_CANCELLED:
                 return "Decryption paused. Press Play to continue where it stopped.".localized
             default:
-                return "Texel couldn't read or write this game's files. Make sure there's free space, then press Play: Texel continues where it stopped.".localized
+                return "Kestrel Lab couldn't read or write this game's files. Make sure there's free space, then press Play: Kestrel Lab continues where it stopped.".localized
             }
         }
 
@@ -96,7 +96,7 @@ enum VitaDecryption {
         let empty = try parseKeys("")
         defer { vita_keys_free(empty) }
         guard vita_keys_missing(keys, all, nil, 0) < vita_keys_missing(empty, all, nil, 0) else {
-            throw Failure(status: VITA_ERR_KEYS_FILE, message: "The file names none of the Vita keys Texel uses.")
+            throw Failure(status: VITA_ERR_KEYS_FILE, message: "The file names none of the Vita keys Kestrel Lab uses.")
         }
         return missing(UInt32(VITA_KEYSET_GAME), in: keys)
     }

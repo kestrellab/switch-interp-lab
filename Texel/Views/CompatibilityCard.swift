@@ -117,14 +117,14 @@ struct CompatibilityReportSheet: View {
                     } header: {
                         Text("Last time you played")
                     } footer: {
-                        Text("Texel measured this while you played and adds it to the report.")
+                        Text("Kestrel Lab measured this while you played and adds it to the report.")
                     }
                 }
                 Section {
                     TextField("Speed, problems, settings you changed (optional)", text: $note, axis: .vertical)
                         .lineLimit(3...6)
                 } footer: {
-                    Text("Texel adds the game's name and ID, the console, your iPhone model and the Texel and iOS versions. You'll see the email before it's sent.")
+                    Text("Kestrel Lab adds the game's name and ID, the console, your iPhone model and the Kestrel Lab and iOS versions. You'll see the email before it's sent.")
                 }
             }
             .navigationTitle("How does it run?")
@@ -145,28 +145,28 @@ struct CompatibilityReportSheet: View {
                 Button("Open in another email app") { if let url = mailto { openURL(url) } }
                 Button("Cancel", role: .cancel) {}
             } message: {
-                Text(String(format: "Write to %@. Texel can copy the address and the device details for you.".localized, DeveloperContact.email))
+                Text(String(format: "Write to %@. Kestrel Lab can copy the address and the device details for you.".localized, DeveloperContact.email))
             }
         }
         .preferredColorScheme(.dark)
     }
 
     private var subject: String {
-        String(format: "Texel game report: %@ (%@)".localized, game.title, game.system.name)
+        String(format: "Kestrel Lab game report: %@ (%@)".localized, game.title, game.system.name)
     }
 
     /// The fields first, one per line, so reports can be read into the tested list; the player's note after.
     private func body(for rating: Rating) -> String {
         let device = UIDevice.current
         var lines = [
-            "Texel game report",
+            "Kestrel Lab game report",
             "Game: \(game.title)",
             "Console: \(game.system.rawValue)",
             "ID: \(ids.first ?? "-")",
             "Rating: \(rating.rawValue)",
             "Device: \(DiagnosticReport.modelIdentifier)",
             "iOS: \(device.systemVersion)",
-            "Texel: \(DiagnosticReport.appVersion)",
+            "Kestrel Lab: \(DiagnosticReport.appVersion)",
         ]
         if let frameRate {
             lines.append(String(format: "Frame rate: %.0f fps usually, %.0f lowest (%d s played, %@)", frameRate.typical,

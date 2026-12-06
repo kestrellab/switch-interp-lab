@@ -204,7 +204,7 @@ struct SyncCatalog: Codable, Equatable {
     }
 
     func validate(named name: String) throws {
-        guard format == 1, generation < UInt64.max else { throw SyncProblem("This cloud library needs a different version of Texel.") }
+        guard format == 1, generation < UInt64.max else { throw SyncProblem("This cloud library needs a different version of Kestrel Lab.") }
         if name == miiCatalogName {
             guard let miis, self == Self(miis: miis) else { throw SyncProblem("The cloud library contains an invalid Wii Mii catalog.") }
         } else if name == extdataName {

@@ -107,24 +107,13 @@ extension View {
 
 /// The foreground of the app icon. Each image set links to its original Icon Composer layer.
 struct TexelMark: View {
+    // Kestrel Lab's mark (its app icon) in place of Texel's five-tile logo.
     var body: some View {
-        ZStack {
-            layer(.texelRearIndigo)
-            layer(.texelLeftViolet)
-            layer(.texelRightBlue)
-            layer(.texelFrontAqua)
-            layer(.texelFloatingMint)
-        }
-        .aspectRatio(1, contentMode: .fit)
-        // Reclaim the margin reserved for the icon mask when the mark is used on its own.
-        .scaleEffect(1.16)
-        .accessibilityHidden(true)
-    }
-
-    private func layer(_ asset: ImageResource) -> some View {
-        Image(asset)
+        Image(.kestrelMark)
             .renderingMode(.original)
             .resizable()
             .scaledToFit()
+            .aspectRatio(1, contentMode: .fit)
+            .accessibilityHidden(true)
     }
 }

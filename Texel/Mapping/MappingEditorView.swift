@@ -11,7 +11,7 @@ struct MappingListView: View {
     var body: some View {
         List {
             Section {
-                Text("A profile changes what each controller button does on one console. The console uses the profile with the checkmark; with Texel Pro a game can use its own.")
+                Text("A profile changes what each controller button does on one console. The console uses the profile with the checkmark; with Kestrel Lab Pro a game can use its own.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }
@@ -162,7 +162,7 @@ struct MappingEditorView: View {
             } header: {
                 Text("Controller button → \(profile.system.name) button")
             } footer: {
-                Text("The d-pad and sticks keep their jobs. Menu opens Texel's in-game menu.")
+                Text("The d-pad and sticks keep their jobs. Menu opens Kestrel Lab's in-game menu.")
             }
         }
     }

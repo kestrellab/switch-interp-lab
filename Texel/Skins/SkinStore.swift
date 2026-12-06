@@ -169,8 +169,8 @@ final class SkinStore {
         case unreadable, unsupported(String)
         var errorDescription: String? {
             switch self {
-            case .unreadable: "That file isn't a skin Texel can read.".localized
-            case .unsupported(let name): String(format: "%@ is for a system Texel doesn't have skins for yet.".localized, name)
+            case .unreadable: "That file isn't a skin Kestrel Lab can read.".localized
+            case .unsupported(let name): String(format: "%@ is for a system Kestrel Lab doesn't have skins for yet.".localized, name)
             }
         }
     }

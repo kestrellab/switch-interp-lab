@@ -10,7 +10,7 @@ enum BundledArchive {
         case unreadable(String)
         var errorDescription: String? {
             switch self {
-            case .unreadable(let name): String(format: "Texel couldn't unpack its %@ files. Reinstall Texel to fix this.".localized, name)
+            case .unreadable(let name): String(format: "Kestrel Lab couldn't unpack its %@ files. Reinstall Kestrel Lab to fix this.".localized, name)
             }
         }
     }

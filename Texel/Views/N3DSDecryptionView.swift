@@ -103,7 +103,7 @@ struct N3DSDecryptionView: View {
         case .stopping: "Stopping…".localized
         case .finished: String(format: "%@ is ready".localized, job.title)
         case .paused: "Decryption paused".localized
-        case .failed: String(format: "Texel couldn't decrypt %@".localized, job.title)
+        case .failed: String(format: "Kestrel Lab couldn't decrypt %@".localized, job.title)
         }
     }
 
@@ -111,16 +111,16 @@ struct N3DSDecryptionView: View {
         switch job.phase {
         case .running:
             job.resuming
-                ? "Continuing where it stopped. Keep Texel open; you can cancel and continue later.".localized
+                ? "Continuing where it stopped. Keep Kestrel Lab open; you can cancel and continue later.".localized
                 : job.restartsWhenStopped
-                    ? "Texel decrypts this game once, with your 3DS keys. Keep Texel open until it finishes.".localized
-                    : "Texel decrypts this game once, with your 3DS keys. Keep Texel open; you can cancel and continue later.".localized
-        case .stopping: "Texel stops after the current block. You can continue later.".localized
+                    ? "Kestrel Lab decrypts this game once, with your 3DS keys. Keep Kestrel Lab open until it finishes.".localized
+                    : "Kestrel Lab decrypts this game once, with your 3DS keys. Keep Kestrel Lab open; you can cancel and continue later.".localized
+        case .stopping: "Kestrel Lab stops after the current block. You can continue later.".localized
         case .finished: "Starting the game…".localized
         case .paused:
             job.restartsWhenStopped
                 ? "Press Continue, or Play later, to decrypt the game again from the start.".localized
-                : "Press Continue, or Play later: Texel continues where it stopped.".localized
+                : "Press Continue, or Play later: Kestrel Lab continues where it stopped.".localized
         case .failed(let failure): failure.explanation
         }
     }

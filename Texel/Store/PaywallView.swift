@@ -117,14 +117,14 @@ struct PaywallView: View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 4) {
                 VStack(alignment: .leading, spacing: -7) {
-                    Text("Texel")
+                    Text("Kestrel Lab")
                     Text("Pro").foregroundStyle(Theme.v)
                 }
                 .font(.system(size: titleSize, weight: .bold, design: .rounded))
                 .tracking(-1.8)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel("Texel Pro")
+                .accessibilityLabel("Kestrel Lab Pro")
                 .accessibilityAddTraits(.isHeader)
                 Spacer(minLength: 0)
                 if !typeSize.isAccessibilitySize {
@@ -156,7 +156,7 @@ struct PaywallView: View {
                 .font(.body.weight(.medium))
                 .foregroundStyle(Theme.v)
                 .accessibilityHidden(true)
-            Text("Texel for Mac is on its way, and Pro includes it: one purchase for iPhone, iPad and Mac, with your saves in sync.")
+            Text("Kestrel Lab for Mac is on its way, and Pro includes it: one purchase for iPhone, iPad and Mac, with your saves in sync.")
                 .font(.subheadline)
                 .foregroundStyle(Theme.wafer.opacity(0.85))
                 .fixedSize(horizontal: false, vertical: true)
@@ -255,11 +255,11 @@ struct PaywallView: View {
         switch availablePlan {
         case .yearly:
             if let trial = store.trialLength {
-                return String(format: "Starts Texel Pro Yearly: %@, then %@ a year.".localized, trial, product.displayPrice)
+                return String(format: "Starts Kestrel Lab Pro Yearly: %@, then %@ a year.".localized, trial, product.displayPrice)
             }
-            return String(format: "Buy Texel Pro Yearly for %@ a year.".localized, product.displayPrice)
-        case .monthly: return String(format: "Buy Texel Pro Monthly for %@ a month.".localized, product.displayPrice)
-        case .lifetime: return String(format: "Buy Texel Pro Lifetime for %@.".localized, product.displayPrice)
+            return String(format: "Buy Kestrel Lab Pro Yearly for %@ a year.".localized, product.displayPrice)
+        case .monthly: return String(format: "Buy Kestrel Lab Pro Monthly for %@ a month.".localized, product.displayPrice)
+        case .lifetime: return String(format: "Buy Kestrel Lab Pro Lifetime for %@.".localized, product.displayPrice)
         }
     }
 

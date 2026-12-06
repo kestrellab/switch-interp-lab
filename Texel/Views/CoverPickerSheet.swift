@@ -136,7 +136,7 @@ struct CoverPickerSheet: View {
             } else {
                 if (slot == .wide && !visible.contains { $0.kind == .wide })
                     || (slot == .portrait && !visible.contains { $0.kind == .portrait }) {
-                    Text("These covers come in other proportions. Texel will fit the whole image into this tile.")
+                    Text("These covers come in other proportions. Kestrel Lab will fit the whole image into this tile.")
                         .font(.footnote).foregroundStyle(.secondary)
                 }
                 let minimum: CGFloat = slot == .portrait || slot == .box ? 124 : 190

@@ -29,7 +29,7 @@ enum N3DSDecryption {
             case N3DS_ERR_NEEDS_SEED:
                 return "This game also needs its seed: the small .dat file named after the game's title ID (or a seeddb.bin), from your own 3DS. Tap Add Seed File to pick it, or add it later in Settings › System files › Nintendo 3DS.".localized
             case N3DS_ERR_UNSUPPORTED_FORMAT:
-                return "Texel can't decrypt this kind of 3DS file. Import the game itself (a .3ds, .cci, .cxi or .cia), not an update, DLC or DSiWare.".localized
+                return "Kestrel Lab can't decrypt this kind of 3DS file. Import the game itself (a .3ds, .cci, .cxi or .cia), not an update, DLC or DSiWare.".localized
             case N3DS_ERR_NO_SPACE:
                 if let bytes = Self.neededBytes(in: message) {
                     return String(format: "There isn't enough free space. Free up at least %@ on your iPhone, then press Play.".localized,
@@ -39,11 +39,11 @@ enum N3DSDecryption {
             case N3DS_ERR_CORRUPT:
                 return "The decrypted game didn't match its checksums, so nothing was changed. Your aes_keys.txt may have a wrong key, or this copy of the game is damaged.".localized
             case N3DS_ERR_NO_MEMORY:
-                return "Your iPhone ran low on memory. Close other apps, then press Play: Texel continues where it stopped.".localized
+                return "Your iPhone ran low on memory. Close other apps, then press Play: Kestrel Lab continues where it stopped.".localized
             case N3DS_ERR_CANCELLED:
                 return "Decryption paused. Press Play to continue where it stopped.".localized
             default:
-                return "Texel couldn't read or write this game's files. Make sure there's free space, then press Play: Texel continues where it stopped.".localized
+                return "Kestrel Lab couldn't read or write this game's files. Make sure there's free space, then press Play: Kestrel Lab continues where it stopped.".localized
             }
         }
 

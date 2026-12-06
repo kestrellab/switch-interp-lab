@@ -91,7 +91,7 @@ final class CloudSync {
         do {
             let path = url.standardizedFileURL.resolvingSymlinksInPath().pathComponents
             guard !path.starts(with: URL.documentsDirectory.resolvingSymlinksInPath().pathComponents) else {
-                throw SyncProblem("Choose a cloud folder outside Texel’s local game library.")
+                throw SyncProblem("Choose a cloud folder outside Kestrel Lab’s local game library.")
             }
             let bookmark = try url.bookmarkData(options: .minimalBookmark, includingResourceValuesForKeys: nil, relativeTo: nil)
             try connect(SyncConnection(service: .folder, bookmark: bookmark, folderName: url.lastPathComponent))

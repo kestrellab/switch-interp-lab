@@ -34,12 +34,12 @@ struct SkinPickerView: View {
                 }
                 .scrollIndicators(.hidden)
                 if LibretroCore.Kind.forSystem(system) == nil {
-                    Text(system == .dreamcast ? "Dreamcast support is coming in a Texel update. Its skin is ready for when it arrives."
+                    Text(system == .dreamcast ? "Dreamcast support is coming in a Kestrel Lab update. Its skin is ready for when it arrives."
                          : "\(system.name) games can't be played in this build yet. Its skin is ready for when they can.")
                         .font(.footnote).foregroundStyle(.secondary)
                 }
 
-                Text("Texel skins").font(Theme.display(18))
+                Text("Kestrel Lab skins").font(Theme.display(18))
                 Picker("Preview orientation", selection: $landscapePreview) {
                     Label("Portrait", systemImage: "rectangle.portrait").tag(false)
                     Label("Landscape", systemImage: "rectangle").tag(true)
@@ -79,7 +79,7 @@ struct SkinPickerView: View {
                 }
                 if let note { Text(note.localized).font(.footnote).foregroundStyle(.secondary) }
                 if skins.skins(for: system).isEmpty {
-                    Text("Import a .deltaskin file made for \(system.name). Skins made by the community belong to their authors, so Texel doesn't include any.")
+                    Text("Import a .deltaskin file made for \(system.name). Skins made by the community belong to their authors, so Kestrel Lab doesn't include any.")
                         .font(.callout).foregroundStyle(.secondary)
                 }
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 158), spacing: 12)], spacing: 12) {

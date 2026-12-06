@@ -98,7 +98,7 @@ private struct TVGameView: View {
             } else if let web = ExternalGameDisplay.shared.webPS2 {
                 PS2WebScreen(external: true, session: web).aspectRatio(web.displayAspect, contentMode: .fit)
             } else {
-                Text("Open a game in Texel").font(.title2).foregroundStyle(.white)
+                Text("Open a game in Kestrel Lab").font(.title2).foregroundStyle(.white)
             }
         }
         .ignoresSafeArea()

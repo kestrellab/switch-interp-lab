@@ -30,7 +30,7 @@ enum PerformanceProfile: String, Codable, CaseIterable, Identifiable {
     var summary: String {
         switch self {
         case .quality: "Sharper picture, one step up in internal resolution. Needs a recent iPhone and runs warmer."
-        case .balanced: "Texel's usual settings for each console."
+        case .balanced: "Kestrel Lab's usual settings for each console."
         case .performance: "Lowest internal resolution, sharpened with MetalFX where it can. Smoothest and coolest-running."
         }
     }

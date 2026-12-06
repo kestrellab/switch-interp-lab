@@ -74,7 +74,7 @@ struct CloudToken: Decodable {
         request.httpBody = Data((parts.percentEncodedQuery ?? "").replacingOccurrences(of: "+", with: "%2B").utf8)
         let (data, response) = try await session.data(for: request)
         guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
-            throw SyncProblem(String(format: "%@ could not authorize Texel. Check the connection or reconnect your account.".localized, service.title))
+            throw SyncProblem(String(format: "%@ could not authorize Kestrel Lab. Check the connection or reconnect your account.".localized, service.title))
         }
         return try JSONDecoder().decode(Self.self, from: data)
     }
@@ -89,7 +89,7 @@ final class CloudSignIn: NSObject, ASWebAuthenticationPresentationContextProvidi
     }
 
     func connect(_ service: SyncService) async throws -> SyncConnection {
-        guard service.configured else { throw SyncProblem(String(format: "Direct %@ sign-in needs a Texel app registration.".localized, service.title)) }
+        guard service.configured else { throw SyncProblem(String(format: "Direct %@ sign-in needs a Kestrel Lab app registration.".localized, service.title)) }
         func nonce() throws -> String {
             var bytes = [UInt8](repeating: 0, count: 32)
             guard SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes) == errSecSuccess else { throw SyncProblem("Sign-in could not start.") }
@@ -128,7 +128,7 @@ final class CloudSignIn: NSObject, ASWebAuthenticationPresentationContextProvidi
         }
         let token = try await CloudToken.request(service, fields: ["grant_type": "authorization_code", "code": code,
                                                      "code_verifier": verifier, "redirect_uri": service.redirect])
-        guard let refresh = token.refresh_token else { throw SyncProblem("Allow offline access so Texel can sync between sessions.") }
+        guard let refresh = token.refresh_token else { throw SyncProblem("Allow offline access so Kestrel Lab can sync between sessions.") }
         let connection = SyncConnection(service: service)
         try SyncCredentials.save(refresh, id: connection.id)
         return connection

@@ -81,7 +81,7 @@ struct VitaDecryptionView: View {
         case .stopping: "Stopping…".localized
         case .finished: String(format: "%@ is ready".localized, job.title)
         case .paused: "Decryption paused".localized
-        case .failed: String(format: "Texel couldn't decrypt %@".localized, job.title)
+        case .failed: String(format: "Kestrel Lab couldn't decrypt %@".localized, job.title)
         }
     }
 
@@ -89,11 +89,11 @@ struct VitaDecryptionView: View {
         switch job.phase {
         case .running:
             job.resuming
-                ? "Continuing where it stopped. Keep Texel open; you can cancel and continue later.".localized
-                : "Texel decrypts this game once, with your Vita keys. Keep Texel open; you can cancel and continue later.".localized
-        case .stopping: "Texel stops after the current block. You can continue later.".localized
+                ? "Continuing where it stopped. Keep Kestrel Lab open; you can cancel and continue later.".localized
+                : "Kestrel Lab decrypts this game once, with your Vita keys. Keep Kestrel Lab open; you can cancel and continue later.".localized
+        case .stopping: "Kestrel Lab stops after the current block. You can continue later.".localized
         case .finished: "Starting the game…".localized
-        case .paused: "Press Continue, or Play later: Texel continues where it stopped.".localized
+        case .paused: "Press Continue, or Play later: Kestrel Lab continues where it stopped.".localized
         case .failed(let failure): failure.explanation
         }
     }

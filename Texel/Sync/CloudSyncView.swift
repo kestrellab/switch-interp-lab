@@ -23,7 +23,7 @@ struct CloudSyncView: View {
                         Button("Sync now") { sync.syncNow() }
                     }
                 } footer: {
-                    Text("Automatic sync runs when you open Texel, import a game, or finish playing.")
+                    Text("Automatic sync runs when you open Kestrel Lab, import a game, or finish playing.")
                 }
                 if !sync.conflicts.isEmpty {
                     Section("Choose a save version") {
@@ -50,7 +50,7 @@ struct CloudSyncView: View {
                 Section {
                     Button { pickFolder = true } label: { Label("Choose iCloud Drive folder", systemImage: "icloud") }
                 } footer: {
-                    Text("Choose the same folder on each device. Texel creates a Texel Sync folder inside it. Other Files locations that allow folder access work here too.")
+                    Text("Choose the same folder on each device. Kestrel Lab creates a Kestrel Lab Sync folder inside it. Other Files locations that allow folder access work here too.")
                 }
                 Section {
                     ForEach([SyncService.google, .dropbox], id: \.self) { service in
@@ -88,7 +88,7 @@ struct CloudSyncView: View {
             Button("Choose folder") { pickFolder = true }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("Sign in to the provider’s iOS app and enable its location in Files. Choose the same folder on each device if the provider allows folder selection. Direct account sign-in requires a configured Texel build.")
+            Text("Sign in to the provider’s iOS app and enable its location in Files. Choose the same folder on each device if the provider allows folder selection. Direct account sign-in requires a configured Kestrel Lab build.")
         }
     }
 }

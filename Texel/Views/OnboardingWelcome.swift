@@ -1,52 +1,34 @@
 import SwiftUI
 
-/// The welcome tour's first page, in motion: the Texel logo builds itself from its five tiles, the consoles scroll past
+/// The welcome tour's first page, in motion: the Kestrel Lab mark springs in, the consoles scroll past
 /// in two rows, and faint tiles drift up behind everything. With Reduce Motion it all stands still.
 
-/// The logo from its five tile pictures (they share one canvas, so stacked they form the icon). The four base tiles
-/// fly in from their own sides and lock together, then the mint tile drops onto them and keeps floating.
+/// The Kestrel Lab mark: it springs up into place, then keeps floating.
 struct WelcomeLogo: View {
     let size: CGFloat
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var assembled = false
     @State private var floating = false
 
-    private struct Tile {
-        let image: String
-        let from: CGSize
-        let delay: Double
-    }
-
-    private var tiles: [Tile] {
-        [Tile(image: "TexelRearIndigo", from: CGSize(width: 0, height: -0.7), delay: 0),
-         Tile(image: "TexelLeftViolet", from: CGSize(width: -0.8, height: 0.1), delay: 0.09),
-         Tile(image: "TexelRightBlue", from: CGSize(width: 0.8, height: 0.1), delay: 0.18),
-         Tile(image: "TexelFrontAqua", from: CGSize(width: 0, height: 0.75), delay: 0.27)]
-    }
-
     var body: some View {
         let shown = assembled || reduceMotion
         ZStack {
-            // A soft brand glow that breathes with the floating tile.
+            // A soft brand glow that breathes with the floating mark.
             Circle()
                 .fill(Theme.brandAngular)
                 .frame(width: size * 0.72, height: size * 0.72)
                 .blur(radius: size * 0.2)
                 .opacity(shown ? 0.5 : 0)
                 .scaleEffect(floating ? 1.12 : 0.9)
-            ForEach(tiles, id: \.image) { tile in
-                Image(tile.image)
-                    .resizable().scaledToFit()
-                    .offset(x: shown ? 0 : tile.from.width * size, y: shown ? 0 : tile.from.height * size)
-                    .rotationEffect(.degrees(shown ? 0 : (tile.from.width >= 0 ? 18 : -18)))
-                    .opacity(shown ? 1 : 0)
-                    .animation(.spring(response: 0.62, dampingFraction: 0.7).delay(tile.delay), value: shown)
-            }
-            Image("TexelFloatingMint")
+            Image(.kestrelMark)
                 .resizable().scaledToFit()
-                .offset(y: shown ? (floating ? -size * 0.05 : size * 0.015) : -size * 0.9)
+                .frame(width: size * 0.78, height: size * 0.78)
+                .shadow(color: .black.opacity(0.3), radius: size * 0.05, y: size * 0.02)
+                .scaleEffect(shown ? 1 : 0.4)
+                .rotationEffect(.degrees(shown ? 0 : -14))
+                .offset(y: shown ? (floating ? -size * 0.03 : size * 0.01) : size * 0.3)
                 .opacity(shown ? 1 : 0)
-                .animation(.spring(response: 0.55, dampingFraction: 0.55).delay(0.55), value: shown)
+                .animation(.spring(response: 0.62, dampingFraction: 0.62), value: shown)
         }
         .frame(width: size, height: size)
         .accessibilityHidden(true)

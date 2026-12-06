@@ -54,14 +54,14 @@ struct CrashReport: Codable, Identifiable, Equatable {
 
     /// The subject of the email.
     var subject: String {
-        String(format: "Texel crash report: %@ (%@)".localized, gameTitle, console)
+        String(format: "Kestrel Lab crash report: %@ (%@)".localized, gameTitle, console)
     }
 
     /// Everything but the logs and the MetricKit diagnostic.
     var summary: String {
-        var lines = ["Texel crash report"]
+        var lines = ["Kestrel Lab crash report"]
         lines.append(kind == .gameStopped ? "What happened: the game stopped with an error"
-                                          : "What happened: Texel closed unexpectedly during the game")
+                                          : "What happened: Kestrel Lab closed unexpectedly during the game")
         lines.append("Date: \(Self.dateText(date))")
         if let playStarted { lines.append("Game started: \(Self.dateText(playStarted))") }
         lines.append("Report ID: \(id.uuidString)")
@@ -136,7 +136,7 @@ extension CrashReport {
         var logs: [Log] = []
         let lines = coreLog.suffix(environment.logLines)
         if !lines.isEmpty {
-            logs.append(Log(name: "Core log (last \(lines.count) lines Texel received)", text: clean(lines.joined(separator: "\n"))))
+            logs.append(Log(name: "Core log (last \(lines.count) lines Kestrel Lab received)", text: clean(lines.joined(separator: "\n"))))
         }
         logs += engineLogs(for: game, environment: environment)
         return CrashReport(
@@ -249,11 +249,11 @@ extension CrashReport {
         var fields = [
             Field(label: "Model", value: "\(DiagnosticReport.modelIdentifier) (\(device.model))"),
             Field(label: "System", value: "\(device.systemName) \(device.systemVersion)"),
-            Field(label: "Texel", value: DiagnosticReport.appVersion),
+            Field(label: "Kestrel Lab", value: DiagnosticReport.appVersion),
             Field(label: "App language", value: "\(Bundle.main.preferredLocalizations.first ?? "?") · device \(Locale.preferredLanguages.prefix(3).joined(separator: ", "))"),
             Field(label: "Free storage", value: free.map { ByteCountFormatter.string(fromByteCount: $0, countStyle: .file) } ?? "?"),
             Field(label: "Thermal state", value: thermal + (ProcessInfo.processInfo.isLowPowerModeEnabled ? " · Low Power Mode on" : "")),
-            Field(label: "Memory", value: "Texel uses \(bytes(Int64(MemoryInfo.footprint))), "
+            Field(label: "Memory", value: "Kestrel Lab uses \(bytes(Int64(MemoryInfo.footprint))), "
                   + (available > 0 ? "\(bytes(Int64(available))) more available, " : "")
                   + "\(bytes(Int64(ProcessInfo.processInfo.physicalMemory))) in the device"),
             Field(label: "Controllers", value: controllers.isEmpty ? "none" : controllers.joined(separator: ", ")),
@@ -547,7 +547,7 @@ struct CrashReportStore {
         let minutes = max(0, Int(Date().timeIntervalSince(marker.started) / 60))
         var report = CrashReport.make(
             kind: .unexpectedClose, game: marker.game, fileURL: nil,
-            message: "Texel closed unexpectedly while playing \(marker.game.title).",
+            message: "Kestrel Lab closed unexpectedly while playing \(marker.game.title).",
             details: "The game had been running for about \(minutes) min. Device details below are from the next launch.",
             identifiers: marker.identifiers ?? [], coreLog: coreLog, playStarted: marker.started, environment: environment)
         report.offerPending = true
