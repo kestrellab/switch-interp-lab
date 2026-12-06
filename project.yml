@@ -176,9 +176,9 @@ targets:
     info:
       path: Texel/Resources/Info.plist
       properties:
-        CFBundleDisplayName: Texel
+        CFBundleDisplayName: Kestrel Lab
         CFBundleShortVersionString: "1.0.5"
-        CFBundleVersion: "20"
+        CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
         UIAppFonts:
           - Oxanium-Bold.ttf
         UIApplicationSceneManifest:
@@ -254,19 +254,17 @@ targets:
               public.filename-extension: [deltaskin]
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: app.texel.emulator
-        DEVELOPMENT_TEAM: LSE6GR5F2W
+        PRODUCT_BUNDLE_IDENTIFIER: com.samgoldsteinm.kestrellab
+        CURRENT_PROJECT_VERSION: "1"
         # Increased Memory Limit and Extended Virtual Addressing (Switch engine heap and guest RAM, large games).
         # The App ID has both since 1 Dec 2026. This Mac has no Apple account in Xcode, so the app is signed with
         # explicit profiles made through the App Store Connect API: "Texel Development (memory)" (18 Pro, Duo, Air)
         # here, and "Texel App Store (memory)" at export (build/appstore/ExportOptions*.plist).
         CODE_SIGN_ENTITLEMENTS: Texel/Texel.entitlements
-        CODE_SIGN_STYLE: Manual
-        CODE_SIGN_IDENTITY: Apple Development
-        PROVISIONING_PROFILE_SPECIFIER: Texel Development (memory)
+        CODE_SIGN_STYLE: Automatic
         SWIFT_VERSION: "5.0"
         TARGETED_DEVICE_FAMILY: "1,2"
-        ASSETCATALOG_COMPILER_APPICON_NAME: Texel
+        ASSETCATALOG_COMPILER_APPICON_NAME: KestrelLab
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
         # Off for the app target: "Pack core data" reads whole core folders, which the script sandbox only allows
         # one declared file at a time.
