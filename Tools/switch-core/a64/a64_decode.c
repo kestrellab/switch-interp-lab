@@ -1257,18 +1257,47 @@ static uint64_t g_a64_fused_pairs;
 uint64_t a64_fused_pairs(void) {
     return __atomic_load_n(&g_a64_fused_pairs, __ATOMIC_RELAXED);
 }
-static void a64_fuse_pairs(A64Op *ops, uint32_t count) {
+// The pair table is looked up for every adjacent pair of every block decoded, and some games decode a lot (the
+// whole cache is emptied on each guest map/unmap). A scan of the 60-odd rows cost more than the rest of decoding
+// together on the device, so the rows go into a small open-addressed hash table, keyed on both handlers, once.
 #if defined(__aarch64__)
-    static const struct { A64Handler first, second, both; } pairs[] = {
+#define A64_PAIR_HASH_BITS 9u
+#define A64_PAIR_HASH_SIZE (1u << A64_PAIR_HASH_BITS)
+typedef struct { A64Handler first, second, both; } A64PairRow;
+static A64PairRow g_pair_hash[A64_PAIR_HASH_SIZE];
+static pthread_once_t g_pair_hash_once = PTHREAD_ONCE_INIT;
+
+static inline uint32_t a64_pair_slot(A64Handler a, A64Handler b) {
+    uint64_t k = (uint64_t)(uintptr_t)a * UINT64_C(0x9E3779B97F4A7C15) ^ (uint64_t)(uintptr_t)b * UINT64_C(0xC2B2AE3D27D4EB4F);
+    return (uint32_t)(k >> (64u - A64_PAIR_HASH_BITS));
+}
+
+static void a64_pair_hash_build(void) {
+    static const A64PairRow pairs[] = {
 #define A64_PAIR_ROW(a, b) { a64_op_##a, a64_op_##b, a64_op_##a##_then_##b },
         A64_FUSED_PAIRS(A64_PAIR_ROW)
 #undef A64_PAIR_ROW
     };
+    _Static_assert(sizeof(pairs) / sizeof(pairs[0]) * 4u <= A64_PAIR_HASH_SIZE, "pair hash table too small");
+    for (uint32_t k = 0; k < sizeof(pairs) / sizeof(pairs[0]); k++) {
+        uint32_t i = a64_pair_slot(pairs[k].first, pairs[k].second);
+        while (g_pair_hash[i].first) i = (i + 1u) & (A64_PAIR_HASH_SIZE - 1u);
+        g_pair_hash[i] = pairs[k];
+    }
+}
+#endif
+
+static void a64_fuse_pairs(A64Op *ops, uint32_t count) {
+#if defined(__aarch64__)
+    pthread_once(&g_pair_hash_once, a64_pair_hash_build);
     uint32_t fused = 0;
     for (uint32_t i = 0; i + 1u < count; i++) {
-        for (uint32_t k = 0; k < sizeof(pairs) / sizeof(pairs[0]); k++) {
-            if (ops[i].handler == pairs[k].first && ops[i + 1u].handler == pairs[k].second) {
-                ops[i].handler = pairs[k].both;
+        A64Handler a = ops[i].handler, b = ops[i + 1u].handler;
+        for (uint32_t j = a64_pair_slot(a, b);; j = (j + 1u) & (A64_PAIR_HASH_SIZE - 1u)) {
+            const A64PairRow *row = &g_pair_hash[j];
+            if (!row->first) break;
+            if (row->first == a && row->second == b) {
+                ops[i].handler = row->both;
                 fused++;
                 i++; // the second instruction is taken: it can't start another pair
                 break;
