@@ -155,6 +155,10 @@ final class SwitchCore: @unchecked Sendable {
     let keyboardReply: (@convention(c) (UnsafePointer<CChar>?, Int32) -> Void)?
     /// Game volume, 0...1 (patch 0017). Older engines always play at full volume.
     let volume: (@convention(c) (Float) -> Void)?
+    /// Guest instructions the interpreter has run, and nanoseconds it spent running them over all guest threads
+    /// (MeloNX patch 0026), for the performance overlay. Nil in older engines.
+    let cpuInstructions: (@convention(c) () -> UInt64)?
+    let cpuBusyNanoseconds: (@convention(c) () -> UInt64)?
     typealias KeyboardCallback = @convention(c) (Int32, UnsafePointer<CChar>?, UnsafePointer<CChar>?, UnsafePointer<CChar>?,
                                                  UnsafePointer<CChar>?, Int32, Int32, Int32) -> Void
 
@@ -177,6 +181,8 @@ final class SwitchCore: @unchecked Sendable {
         keyboardHandler = optional("texel_switch_keyboard_handler")
         keyboardReply = optional("texel_switch_keyboard_reply")
         volume = optional("texel_switch_volume")
+        cpuInstructions = optional("texel_switch_cpu_insns")
+        cpuBusyNanoseconds = optional("texel_switch_cpu_busy_ns")
     }
 
     static func importKeys(_ url: URL, to destination: URL = SwitchCore.keysURL) throws {
@@ -240,6 +246,11 @@ final class SwitchSession {
     private(set) var finished = false
     /// Frames the game showed per second, measured once a second while it runs.
     private(set) var measuredFPS: Double = 0
+    /// Performance overlay, read with the frame rate: guest instructions per second (millions), and how many CPU
+    /// cores' worth of time the interpreter used (1.0 = one core busy the whole second). Nil without patch 0026.
+    private(set) var cpuMIPS: Double?
+    private(set) var cpuCores: Double?
+    @ObservationIgnored private var cpuMark: (insns: UInt64, busy: UInt64)?
     @ObservationIgnored private var frameRateMark: (time: TimeInterval, frames: Int64)?
     private var core: SwitchCore?
     private var timer: Timer?
@@ -468,8 +479,16 @@ final class SwitchSession {
         let now = ProcessInfo.processInfo.systemUptime
         guard let mark = frameRateMark else { frameRateMark = (now, frames); return }
         guard now - mark.time >= 1 else { return }
-        measuredFPS = Double(frames - mark.frames) / (now - mark.time)
+        let seconds = now - mark.time
+        measuredFPS = Double(frames - mark.frames) / seconds
         frameRateMark = (now, frames)
+        if let insns = core?.cpuInstructions?(), let busy = core?.cpuBusyNanoseconds?() {
+            if let last = cpuMark, insns >= last.insns, busy >= last.busy {
+                cpuMIPS = Double(insns - last.insns) / seconds / 1e6
+                cpuCores = Double(busy - last.busy) / seconds / 1e9
+            }
+            cpuMark = (insns, busy)
+        }
     }
 
     private func poll() {
@@ -477,7 +496,7 @@ final class SwitchSession {
         if !rendering && core.frames() > 0 { rendering = true }
         if logsStats { logStats(core.frames()) }
         if let imageLayer { frameImages.present(on: imageLayer) }
-        if paused { frameRateMark = nil; return }
+        if paused { frameRateMark = nil; cpuMark = nil; return }
         measureFrameRate(core.frames())
         input.poll(includeMenu: true)
         var mask: Int64 = 0

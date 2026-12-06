@@ -1,0 +1,24 @@
+diff --git a/src/Texel.Switch/CpuStats.cs b/src/Texel.Switch/CpuStats.cs
+new file mode 100644
+--- /dev/null
++++ b/src/Texel.Switch/CpuStats.cs
+@@ -0,0 +1,19 @@
++using System.Runtime.InteropServices;
++
++namespace Texel.SwitchCore
++{
++    // Counters for Kestrel Lab's performance overlay: guest instructions the interpreter has run, and the time it
++    // spent running them summed over every guest thread. Both only grow; the app reads them once a second.
++    public static class CpuStats
++    {
++        private const string Library = "texel_switch_cpu";
++        [DllImport(Library)] private static extern ulong nx_cpu_native_insns();
++        [DllImport(Library)] private static extern ulong nx_cpu_busy_ns();
++
++        [UnmanagedCallersOnly(EntryPoint = "texel_switch_cpu_insns")]
++        public static ulong Instructions() => nx_cpu_native_insns();
++
++        [UnmanagedCallersOnly(EntryPoint = "texel_switch_cpu_busy_ns")]
++        public static ulong BusyNanoseconds() => nx_cpu_busy_ns();
++    }
++}

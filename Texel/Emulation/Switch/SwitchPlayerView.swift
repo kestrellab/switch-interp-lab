@@ -212,7 +212,18 @@ struct SwitchPlayerView: View {
                         }
                         .overlay(alignment: .topLeading) {
                             if showFrameRate, session.rendering, session.measuredFPS > 0 {
-                                FrameRateBadge(fps: session.measuredFPS).padding(8)
+                                VStack(alignment: .leading, spacing: 4) {
+                                    FrameRateBadge(fps: session.measuredFPS)
+                                    if let mips = session.cpuMIPS, let cores = session.cpuCores {
+                                        // Guest instructions per second, and how many cores the interpreter kept busy.
+                                        Text(verbatim: String(format: "CPU %.0f MIPS · %.2f cores", mips, cores))
+                                            .font(Theme.mono(12, weight: .bold))
+                                            .monospacedDigit()
+                                            .foregroundStyle(.white.opacity(0.85))
+                                            .padding(.horizontal, 8).frame(height: 24)
+                                            .background(.black.opacity(0.4), in: Capsule())
+                                    }
+                                }.padding(8)
                             }
                         }
                     }
