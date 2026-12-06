@@ -2674,6 +2674,7 @@ A64_VEC_PAIR_OPS(q, 16)
 #define A64_DO_mov_reg64 { s->x[op->rd] = s->x[op->rn]; }
 #define A64_DO_mov_reg32 { s->x[op->rd] = (uint32_t)s->x[op->rn]; }
 #define A64_DO_movi64 { s->x[op->rd] = op->imm; }
+#define A64_DO_movk32 { s->x[op->rd] = (uint32_t)((s->x[op->rd] & op->imm2) | op->imm); }
 #define A64_DO_add64_imm { s->x[op->rd] = s->x[op->rn] + op->imm; }
 #define A64_DO_sub64_imm { s->x[op->rd] = s->x[op->rn] - op->imm; }
 #define A64_DO_add32_imm { s->x[op->rd] = (uint32_t)((uint32_t)s->x[op->rn] + (uint32_t)op->imm); }
@@ -2701,6 +2702,7 @@ A64_VEC_PAIR_OPS(q, 16)
 #define A64_DO_ldrb_uimm A64_DO_GPR_LOAD(uint8_t, (uint64_t)v, a64_slow_ldrb_uimm)
 #define A64_DO_str64_uimm A64_DO_GPR_STORE(uint64_t, a64_slow_str64_uimm)
 #define A64_DO_str32_uimm A64_DO_GPR_STORE(uint32_t, a64_slow_str32_uimm)
+#define A64_DO_strb_uimm A64_DO_GPR_STORE(uint8_t, a64_slow_strb_uimm)
 #define A64_DO_ldp64 { \
     uint32_t mode = op->ra & 3u; \
     uint64_t base = s->x[op->rn]; \
@@ -2792,6 +2794,7 @@ A64_VEC_PAIR_OPS(q, 16)
 // Block ends: these return, so nothing after them runs.
 #define A64_DO_bl { s->x[30] = op->imm + (uint64_t)(int64_t)(int32_t)op->aux; A64_JUMP_LINKED(0); }
 #define A64_DO_ret { A64_JUMP_NEXT(s->x[op->rn]); }
+#define A64_DO_blr { uint64_t _target = s->x[op->rn]; s->x[30] = op->imm2; A64_JUMP_NEXT(_target); }
 
 #define A64_DEFINE_PAIR(first, second) \
 void a64_op_##first##_then_##second(A64State *s, const A64Op *op) { \

@@ -757,7 +757,11 @@ A64_SPECIALISED_HANDLERS(A64_DECLARE_HANDLER)
     X(ldp_s, fsub_s) X(ldp_s, fmul_s) X(fmul_s, fmov_w_to_s) X(fmov_w_to_s, fadd_s) \
     X(fadd_s, fadd_s) X(fadd_s, fsub_s) X(fsub_s, fadd_s) X(fsub_s, fmul_s) \
     X(fmul_s, fadd_s) X(fmul_s, fmul_s) X(subs32_imm, fmul_s) X(fmul_s, str_s_idx) \
-    X(str_s_idx, b_cond) X(ldr_s_idx, subs32_imm)
+    X(str_s_idx, b_cond) X(ldr_s_idx, subs32_imm) \
+    X(ldr64_uimm, mov_reg64) X(mov_reg64, blr) X(movi64, movk32) X(ldrb_uimm, strb_uimm) \
+    X(strb_uimm, ldrb_uimm) X(ldr32_uimm, str32_uimm) X(str32_uimm, ldr32_uimm) X(add64_imm, mov_reg64) \
+    X(mov_reg64, add64_imm) X(mov_reg32, sub32_imm) X(sub32_imm, cbz32) X(cbz32, add64_imm) \
+    X(add64_rr, ldrb_uimm)
 #define A64_DECLARE_PAIR(first, second) void a64_op_##first##_then_##second(A64State *s, const A64Op *op);
 A64_FUSED_PAIRS(A64_DECLARE_PAIR)
 #endif
