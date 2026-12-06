@@ -77,22 +77,15 @@ final class ProStore {
         didSet { Self.entitled = isPro }
     }
     /// Pro as last known, for code that runs outside the views (a game's launch options). Main-thread writes only.
-    nonisolated(unsafe) static var entitled = false
+    nonisolated(unsafe) static var entitled = true
     #if DEBUG && TEXEL_PRO_PREVIEW
     var previewUnlock = UserDefaults.standard.object(forKey: "texel.previewUnlock") as? Bool ?? true {
         didSet { UserDefaults.standard.set(previewUnlock, forKey: "texel.previewUnlock") }
     }
     #endif
 
-    var isPro: Bool {
-        #if DEBUG && TEXEL_PRO_PREVIEW
-        hasPurchasedPro || previewUnlock || debugUnlock
-        #elseif DEBUG
-        hasPurchasedPro || debugUnlock
-        #else
-        hasPurchasedPro
-        #endif
-    }
+    /// Kestrel Lab is a private build for its own testers: every Pro feature is on, with nothing to buy.
+    var isPro: Bool { true }
     private(set) var products: [String: Product] = [:]
     private(set) var didLoad = false
     private(set) var purchasing: String?
