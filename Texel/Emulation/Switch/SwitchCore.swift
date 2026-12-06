@@ -387,6 +387,13 @@ final class SwitchSession {
             }
             // The player's name, read by the engine at every game start.
             setenv("TEXEL_SWITCH_PLAYER_NAME", SwitchPlayerName.current(), 1)
+            #if KESTREL_PROFILE
+            // Kestrel Lab's profiling build: the interpreter's instruction counts (a64_profile.c), rewritten every
+            // 5 s, in Files > On My iPhone > Kestrel Lab. Counts and code offsets only, no game code or data.
+            if let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first {
+                setenv("TEXEL_A64_PROFILE", docs.appendingPathComponent("a64-profile.txt").path, 1)
+            }
+            #endif
             // Keep the view's layer alive until the renderer has released its swapchain.
             DispatchQueue.global(qos: .userInitiated).async { [self, layer, frameImages] in
                 #if targetEnvironment(simulator)
