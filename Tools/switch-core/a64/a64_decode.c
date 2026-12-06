@@ -146,10 +146,12 @@ void a64_cache_invalidate(A64BlockCache *cache) {
 #define A64_CODE_GRANULE_BITS 18u // 2^18 granules of 2 MiB = 512 GiB of address space; anything above is one flag
 static uint64_t g_code_granules[(1u << A64_CODE_GRANULE_BITS) / 64u];
 static uint32_t g_code_high;      // code decoded above the covered range
+static uint32_t g_code_any;       // any code decoded at all
 static uint64_t g_code_changes;   // changes that touched marked granules
 
 static void a64_code_mark(uint64_t va) {
     uint64_t g = va >> A64_CODE_GRANULE_SHIFT;
+    if (!__atomic_load_n(&g_code_any, __ATOMIC_RELAXED)) __atomic_store_n(&g_code_any, 1u, __ATOMIC_SEQ_CST);
     if (g >= (1u << A64_CODE_GRANULE_BITS)) {
         if (!__atomic_load_n(&g_code_high, __ATOMIC_RELAXED)) __atomic_store_n(&g_code_high, 1u, __ATOMIC_SEQ_CST);
     } else {
@@ -166,7 +168,7 @@ void a64_code_note_change(uint64_t first_page, uint64_t page_count) {
     bool touched;
     if (page_count == 0u) return;
     if (page_count > (limit << (A64_CODE_GRANULE_SHIFT - 12u))) {
-        touched = true; // everything, or more than the covered range
+        touched = __atomic_load_n(&g_code_any, __ATOMIC_SEQ_CST) != 0u; // everything, or more than the covered range
     } else {
         uint64_t g0 = first_page >> (A64_CODE_GRANULE_SHIFT - 12u);
         uint64_t g1 = (first_page + page_count - 1u) >> (A64_CODE_GRANULE_SHIFT - 12u);
