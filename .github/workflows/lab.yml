@@ -1,0 +1,78 @@
+name: Interpreter lab
+
+# Builds the AArch64 interpreter from this commit and from the base (upstream Texel), checks the new one against
+# Unicorn and the base on random programs, and times both on the guest kernels. Results go to the run's summary.
+on:
+  push:
+    branches: [main, "lab/**"]
+  workflow_dispatch:
+    inputs:
+      programs:
+        description: Random programs for the correctness check
+        default: "20000"
+      reps:
+        description: Timed passes per kernel and build
+        default: "9"
+      base_ref:
+        description: Commit to compare against (default lab/BASE_REF)
+        default: ""
+
+jobs:
+  lab:
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          lfs: false
+
+      - name: Tools
+        run: |
+          brew install llvm lld pkgconf
+          cmake --version | head -1
+
+      - name: Cache Unicorn
+        uses: actions/cache@v4
+        with:
+          path: |
+            Vendor/switch-unicorn
+            Vendor/build-switch/host/unicorn
+          key: unicorn-${{ runner.os }}-${{ hashFiles('Tools/vita-cpu/prepare-unicorn.sh', 'Tools/patches/vita/unicorn-*.patch', 'Tools/patches/melonx-unicorn/*.patch', 'Tools/switch-core/build-cpu.sh') }}
+
+      - name: Base checkout
+        run: |
+          ref="${{ github.event.inputs.base_ref }}"
+          [[ -n "$ref" ]] || ref=$(cat lab/BASE_REF)
+          git worktree add --detach "$RUNNER_TEMP/base" "$ref"
+          echo "BASE_SRC=$RUNNER_TEMP/base" >> "$GITHUB_ENV"
+          echo "Base: \`$(git -C "$RUNNER_TEMP/base" log -1 --format='%h %s')\`" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Build
+        run: lab/build.sh
+
+      - name: Correctness (random programs)
+        run: |
+          set -o pipefail
+          echo "## Correctness: random programs" >> "$GITHUB_STEP_SUMMARY"
+          lab/out/lab diff --lib lab/out/base.dylib --lib lab/out/new.dylib \
+            --programs "${{ github.event.inputs.programs || '20000' }}" --seed "${{ github.run_number }}" \
+            | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Speed (guest kernels)
+        if: success() || failure()
+        run: |
+          set -o pipefail
+          echo "## Speed: guest kernels (best of ${{ github.event.inputs.reps || '9' }} passes)" >> "$GITHUB_STEP_SUMMARY"
+          lab/out/lab bench --lib lab/out/base.dylib --lib lab/out/new.dylib --kernels lab/out/kernels.bin \
+            --reps "${{ github.event.inputs.reps || '9' }}" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: lab-out
+          path: |
+            lab/out/*.dylib
+            lab/out/kernels.bin
+            lab/out/kernels.dis
+          retention-days: 14
