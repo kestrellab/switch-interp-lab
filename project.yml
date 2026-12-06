@@ -88,9 +88,7 @@ targets:
           rm -rf "$R/CemuData"
           mkdir -p "$R/CemuData"
           cp -R "$C/CemuData/gameProfiles" "$R/CemuData/gameProfiles"
-          if [ "$CONFIGURATION" = "Release" ]; then
-            rm -rf "$TARGET_BUILD_DIR/$FRAMEWORKS_FOLDER_PATH/play_libretro.framework" "$R/playjs"
-          fi
+          # Kestrel Lab keeps Play! and its web build in Release too (PS2 games without a BIOS).
       - name: Prepare optional artwork configuration
         inputFiles: ["$(TEXEL_ARTWORK_CONFIG)"]
         outputFiles: ["$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/Secrets.plist"]
@@ -132,7 +130,10 @@ targets:
       - framework: Cores/mupen64plus_next_libretro.xcframework
         embed: true
         link: false
-      # Dreamcast (Flycast, GPL-2.0-only) is held for version 1.1: the core stays in Cores/ but is not shipped in 1.0.
+      # Dreamcast (Flycast, GPL-2.0-only): held back in Texel 1.0, included in Kestrel Lab.
+      - framework: Cores/flycast_libretro.xcframework
+        embed: true
+        link: false
       - framework: Cores/mgba_libretro.xcframework
         embed: true
         link: false

@@ -92,7 +92,8 @@ struct OpenSourceComponent: Identifiable, Hashable {
         .init(id: "ppsspp", name: "PPSSPP", role: "PlayStation Portable core", license: "GPL-2.0-or-later",
               sourceURL: "https://github.com/hrydgard/ppsspp", frameworkName: "ppsspp_libretro",
               licenseFiles: ["LICENSE", "LICENSE.FFmpeg"]),
-        // Flycast (Dreamcast, GPL-2.0-only) returns with version 1.1, when the core ships again.
+        .init(id: "flycast", name: "Flycast", role: "Dreamcast core", license: "GPL-2.0-only",
+              sourceURL: "https://github.com/flyinghead/flycast", frameworkName: "flycast_libretro"),
         .init(id: "melonds", name: "melonDS", role: "Nintendo DS core", license: "GPL-3.0",
               sourceURL: "https://github.com/melonDS-emu/melonDS", frameworkName: "melonds_libretro"),
         .init(id: "mupen64plus", name: "mupen64plus-next", role: "Nintendo 64 core", license: "GPL-2.0-or-later",

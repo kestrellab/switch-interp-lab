@@ -112,8 +112,8 @@ final class LibretroCore {
             case .genesis: .clownmdemu
             case .ps1: .pcsx
             case .nds: .melonds
-            // Dreamcast is held for version 1.1; Flycast is not embedded in 1.0 (see project.yml).
-            case .dreamcast: nil
+            // Dreamcast: held back in Texel 1.0, included in Kestrel Lab (see project.yml).
+            case .dreamcast: .flycast
             case .n64: .mupen
             case .gba, .gb, .gbc: .mgba
             case .ps2: playStation2
