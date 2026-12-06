@@ -2796,6 +2796,13 @@ A64_VEC_PAIR_OPS(q, 16)
     (void)a64_subs64(s->x[op->rn], s->x[op->rm], &s->nzcv); \
     A64_BRANCH_OUT_IF(a64_cond_ok(s->nzcv, op->rd)); \
 }
+#define A64_DO_and32_imm { s->x[op->rd] = (uint32_t)s->x[op->rn] & (uint32_t)op->imm; }
+#define A64_DO_cbnz32 { A64_BRANCH_OUT_IF((uint32_t)s->x[op->rn] != 0u); }
+#define A64_DO_cmp32_imm_bcond {     (void)a64_subs32((uint32_t)s->x[op->rn], op->aux & 0xFFFFFFu, &s->nzcv);     A64_BRANCH_OUT_IF(a64_cond_ok(s->nzcv, op->rd)); }
+#define A64_DO_cmp32_rr_bcond {     (void)a64_subs32((uint32_t)s->x[op->rn], (uint32_t)s->x[op->rm], &s->nzcv);     A64_BRANCH_OUT_IF(a64_cond_ok(s->nzcv, op->rd)); }
+#define A64_DO_movk64 { s->x[op->rd] = (s->x[op->rd] & op->imm2) | op->imm; }
+#define A64_DO_madd64 {     uint64_t _mrn = s->x[op->rn], _mrm = s->x[op->rm], _mra = s->x[op->aux];     s->x[op->rd] = _mra + _mrn * _mrm; }
+#define A64_DO_ubfm32 { uint32_t _uv = (uint32_t)s->x[op->rn]; s->x[op->rd] = (uint32_t)(_uv << op->rm) >> op->ra; }
 // Block ends: these return, so nothing after them runs.
 #define A64_DO_bl { s->x[30] = op->imm + (uint64_t)(int64_t)(int32_t)op->aux; A64_JUMP_LINKED(0); }
 #define A64_DO_ret { A64_JUMP_NEXT(s->x[op->rn]); }
