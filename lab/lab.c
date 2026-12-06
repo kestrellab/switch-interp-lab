@@ -171,6 +171,7 @@ static uint32_t rnd_below(uint32_t n) { return (uint32_t)(rnd() % n); }
 #define DATA_BASE UINT64_C(0x1000000)
 #define DATA_WINDOW (UINT64_C(256) << 10) // compared and reset around X28
 #define BODY_MAX 96
+#define GOT_BASE (DATA_BASE + DATA_WINDOW + UINT64_C(0x1000)) // GOT entries of import stubs, out of the loads' reach
 
 enum { CLASS_DP_IMM, CLASS_DP_REG, CLASS_LDST, CLASS_SIMD, CLASS_BRANCH, CLASS_COUNT };
 static const char *const class_names[CLASS_COUNT] = { "dp-imm", "dp-reg", "load/store", "simd/fp", "branch" };
@@ -233,6 +234,8 @@ typedef struct {
     uint64_t x[31], sp;
     uint64_t v[32][2];
     uint64_t nzcv, fpcr;
+    uint32_t stubs;                  // import stubs in the program, each with its GOT entry
+    uint64_t got_va[BODY_MAX / 4], got_value[BODY_MAX / 4];
 } Program;
 
 static uint64_t interesting_value(void) {
@@ -264,7 +267,32 @@ static void gen_program(Program *p) {
     p->words[0] = 0xD2800000u | (iters << 5) | 26u; // MOVZ X26, #iters
     p->classes[0] = -1;
     uint32_t end = body + 1;                         // index of the SUB that closes the loop
+    p->stubs = 0;
     for (uint32_t i = 1; i <= body; i++) {
+        // Now and then an import stub (ADRP; LDR; ADD; BR through a GOT entry, which the interpreter may run as one
+        // record) to a later instruction, or a near miss that must not be taken for one.
+        if (i + 4u <= end && rnd_below(40) == 0) {
+            uint32_t a = rnd_below(26), b = rnd_below(26);
+            while (b == a) b = rnd_below(26);
+            uint64_t got = GOT_BASE + ((uint64_t)rnd_below(4) << 12) + 8u * rnd_below(512);
+            uint64_t page_delta = (got >> 12) - ((CODE_BASE + 4u * i) >> 12);
+            uint32_t off = (uint32_t)(got & 4095u), add_off = off, br_reg = b;
+            switch (rnd_below(6)) { // near misses
+            case 0: add_off = (off + 8u) & 4095u; break;
+            case 1: br_reg = a; break;
+            default: break;
+            }
+            p->words[i] = 0x90000000u | (uint32_t)((page_delta & 3u) << 29) | (uint32_t)(((page_delta >> 2) & 0x7FFFFu) << 5) | a;
+            p->words[i + 1] = 0xF9400000u | ((off / 8u) << 10) | (a << 5) | b;
+            p->words[i + 2] = 0x91000000u | (add_off << 10) | (a << 5) | a;
+            p->words[i + 3] = 0xD61F0000u | (br_reg << 5);
+            p->classes[i] = p->classes[i + 1] = p->classes[i + 2] = p->classes[i + 3] = CLASS_BRANCH;
+            p->got_va[p->stubs] = got;
+            p->got_value[p->stubs] = CODE_BASE + 4u * (i + 4u + rnd_below(end - (i + 3u)));
+            p->stubs++;
+            i += 3u;
+            continue;
+        }
         uint32_t r = rnd_below(100);
         int cls = r < 20 ? CLASS_DP_IMM : r < 45 ? CLASS_DP_REG : r < 70 ? CLASS_LDST : r < 90 ? CLASS_SIMD : CLASS_BRANCH;
         p->words[i] = gen_insn(cls, i, end);
@@ -288,6 +316,7 @@ static uint8_t *g_window_template;
 static void load_program(Machine *m, const Program *p) {
     guest_write(m, CODE_BASE, p->words, p->count * 4u);
     guest_write(m, DATA_BASE - DATA_WINDOW / 2, g_window_template, DATA_WINDOW);
+    for (uint32_t k = 0; k < p->stubs; k++) guest_write(m, p->got_va[k], &p->got_value[k], 8);
     m->lib->flush(m->cpu, 1);
     for (unsigned i = 0; i < 31; i++) set_x(m, i, p->x[i]);
     set_x(m, REG_SP, p->sp);
