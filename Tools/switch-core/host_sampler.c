@@ -75,6 +75,14 @@ static void hs_dump(void) {
     uintptr_t base = dladdr((const void *)&nx_cpu_run, &self) ? (uintptr_t)self.dli_fbase : 0;
     fprintf(f, "# Kestrel Lab time samples: %llu ticks at 500 per second (%.1f s); %llu addresses dropped\n",
             (unsigned long long)g_hs_ticks, (double)g_hs_ticks / 500.0, (unsigned long long)g_hs_dropped);
+    {
+        char line[1600];
+        a64_cache_format_counts(line, (int)sizeof(line));
+        fprintf(f, "# block cache: %s\n", line);
+        fprintf(f, "# single-instruction steps: %llu\n", (unsigned long long)a64_single_steps());
+        a64_format_stats(line, (int)sizeof(line));
+        fprintf(f, "# %s\n", line);
+    }
     fprintf(f, "\n[threads by running time: %% of the ticks it existed, guest = runs Switch code]\n");
     HsRow *rows = malloc(sizeof(HsRow) * (HS_PCS > HS_THREADS ? HS_PCS : HS_THREADS));
     if (!rows) { fclose(f); return; }

@@ -1,5 +1,6 @@
 #include "a64_internal.h"
 #include <sched.h>
+#include <stdio.h>
 #include <stdlib.h>
 #ifdef A64_DIAG
 void a64_diag_log(const char *fmt, ...);
@@ -12,6 +13,10 @@ void a64_diag_log(const char *fmt, ...);
 #define A64_MAX_PROCESS_CACHES 16
 static pthread_mutex_t g_registry_lock = PTHREAD_MUTEX_INITIALIZER;
 static A64BlockCache *g_registry[A64_MAX_PROCESS_CACHES];
+
+// Counters for the sampler report (a64_cache_format_counts) and tests.
+static uint64_t g_mapping_resets, g_mapping_kept, g_code_resets, g_full_resets, g_other_resets;
+static uint64_t g_decoded_blocks_all, g_decoded_insns_all, g_reset_blocks_all;
 
 static inline uint32_t a64_hash_pc(uint64_t pc) {
     uint64_t h = (pc >> 2) * UINT64_C(0x9E3779B97F4A7C15);
@@ -116,6 +121,7 @@ static void a64_cache_reset_locked(A64BlockCache *cache, bool caller_is_reader) 
     a64_prof_fold_locked(cache);
     a64_prof_cache_reset(cache->block_used, cache->op_used);
 #endif
+    g_reset_blocks_all += cache->block_used;
     memset(cache->ht, 0, A64_CACHE_HT_SIZE * sizeof(A64Block *));
     cache->block_used = 0;
     cache->op_used = 0;
@@ -127,6 +133,7 @@ static void a64_cache_reset_locked(A64BlockCache *cache, bool caller_is_reader) 
 void a64_cache_invalidate(A64BlockCache *cache) {
     if (!cache) return;
     pthread_mutex_lock(&cache->lock);
+    g_other_resets++;
     a64_cache_reset_locked(cache, false);
     pthread_mutex_unlock(&cache->lock);
 }
@@ -180,8 +187,18 @@ void a64_code_note_change(uint64_t first_page, uint64_t page_count) {
     if (touched) __atomic_fetch_add(&g_code_changes, 1u, __ATOMIC_SEQ_CST);
 }
 
-// How often a mapping change emptied the cache and how often it was kept (tests, the overlay's stats).
-static uint64_t g_mapping_resets, g_mapping_kept;
+// How often a mapping change emptied the cache and how often it was kept (tests, the overlay's stats), and what
+// else emptied it or made the decoder work (the sampler's report: a64_cache_format_counts).
+int a64_cache_format_counts(char *buf, int cap) {
+    return snprintf(buf, (size_t)cap,
+                    "decoded %llu blocks (%llu instructions); cache emptied: %llu full, %llu code change, %llu mapping change "
+                    "(%llu mapping changes kept it), %llu other; %.0f blocks held per emptying",
+                    (unsigned long long)__atomic_load_n(&g_decoded_blocks_all, __ATOMIC_RELAXED),
+                    (unsigned long long)__atomic_load_n(&g_decoded_insns_all, __ATOMIC_RELAXED),
+                    (unsigned long long)g_full_resets, (unsigned long long)g_code_resets, (unsigned long long)g_mapping_resets,
+                    (unsigned long long)g_mapping_kept, (unsigned long long)g_other_resets,
+                    (double)g_reset_blocks_all / (double)((g_full_resets + g_code_resets + g_mapping_resets + g_other_resets) ? (g_full_resets + g_code_resets + g_mapping_resets + g_other_resets) : 1u));
+}
 uint64_t a64_cache_mapping_resets(void) { return __atomic_load_n(&g_mapping_resets, __ATOMIC_RELAXED); }
 uint64_t a64_cache_mapping_kept(void) { return __atomic_load_n(&g_mapping_kept, __ATOMIC_RELAXED); }
 
@@ -196,7 +213,7 @@ void a64_cache_invalidate_generation(A64BlockCache *cache, int64_t mapping, int6
         if (code > cache->flushed_code || changes != cache->seen_code_changes) {
             a64_cache_reset_locked(cache, false);
             cache->seen_code_changes = changes;
-            if (code <= cache->flushed_code) __atomic_fetch_add(&g_mapping_resets, 1u, __ATOMIC_RELAXED);
+            __atomic_fetch_add(code <= cache->flushed_code ? &g_mapping_resets : &g_code_resets, 1u, __ATOMIC_RELAXED);
         } else {
             __atomic_fetch_add(&g_mapping_kept, 1u, __ATOMIC_RELAXED);
         }
@@ -1493,6 +1510,7 @@ retry:;
     }
     if (cache->block_used >= A64_CACHE_MAX_BLOCKS - 1u ||
         cache->op_used + total_ops + 1u >= A64_CACHE_MAX_OPS) {
+        g_full_resets++;
         a64_cache_reset_locked(cache, false);
         epoch = cache->epoch;
     }
@@ -1512,6 +1530,8 @@ retry:;
     dst[-1].imm2 = epoch;
     dst[-1].aux = count;
     memcpy(dst, tmp_ops, total_ops * sizeof(A64Op));
+    __atomic_fetch_add(&g_decoded_blocks_all, 1u, __ATOMIC_RELAXED);
+    __atomic_fetch_add(&g_decoded_insns_all, count, __ATOMIC_RELAXED);
     b->start_pc = pc;
     b->insn_count = count;
     b->epoch = epoch;

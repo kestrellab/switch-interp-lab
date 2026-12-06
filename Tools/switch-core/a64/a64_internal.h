@@ -527,6 +527,8 @@ void a64_memory_changed(uint64_t first_page, uint64_t page_count);
 void a64_code_note_change(uint64_t first_page, uint64_t page_count);
 uint64_t a64_cache_mapping_resets(void);
 uint64_t a64_cache_mapping_kept(void);
+int a64_cache_format_counts(char *buf, int cap);
+uint64_t a64_single_steps(void);
 void a64_memory_sync(A64State *s, uint32_t epoch);
 static inline void a64_check_memory_epoch(A64State *s) {
     uint32_t epoch = __atomic_load_n(&g_a64_memory_epoch, __ATOMIC_ACQUIRE);

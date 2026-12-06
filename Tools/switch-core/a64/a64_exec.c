@@ -484,6 +484,9 @@ static void a64_write_fault_report(A64State *s) {
     s->error = error; s->fault_addr = fault; s->pc = pc;
 }
 
+static uint64_t g_single_steps; // a64_run calls for exactly one instruction (the sampler's report)
+uint64_t a64_single_steps(void) { return __atomic_load_n(&g_single_steps, __ATOMIC_RELAXED); }
+
 int a64_run(A64State *s, uint64_t pc, uint32_t limit, uint32_t *trap, uint64_t *fault) {
     s->pc = pc;
     s->trap = 0;
@@ -492,6 +495,7 @@ int a64_run(A64State *s, uint64_t pc, uint32_t limit, uint32_t *trap, uint64_t *
     s->x[A64_REG_XZR_R] = 0;
 
     if (limit == 1u) {
+        __atomic_fetch_add(&g_single_steps, 1u, __ATOMIC_RELAXED);
         // Exact single-instruction step
         uint32_t insn = 0;
         if (!a64_fetch_insn(s, pc, &insn)) {
