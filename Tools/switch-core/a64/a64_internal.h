@@ -754,6 +754,14 @@ A64_FUSED_PAIRS(A64_DECLARE_PAIR)
 #endif
 uint64_t a64_fused_pairs(void);
 
+// Conditional branches with the condition built in (end of a64_exec.c): one handler per condition, so the condition
+// test is a constant mask instead of a table lookup. a64_specialise_conditions (a64_decode.c) puts them in a block
+// after decoding and fusion; until then a record carries the generic handler and its condition in a register field.
+extern const A64Handler a64_b_cond_by_cond[16];
+extern const A64Handler a64_cmp64_imm_bcond_by_cond[16], a64_cmp32_imm_bcond_by_cond[16];
+extern const A64Handler a64_cmp64_reg_bcond_by_cond[16], a64_cmp32_reg_bcond_by_cond[16];
+extern const A64Handler a64_cmp64_rr_bcond_by_cond[16], a64_cmp32_rr_bcond_by_cond[16];
+
 // NEON / Advanced SIMD + fixed-point FP
 bool a64_decode_neon(uint32_t insn, A64Op *op);
 bool a64_decode_neon_ldst(uint64_t pc, uint32_t insn, A64Op *op);

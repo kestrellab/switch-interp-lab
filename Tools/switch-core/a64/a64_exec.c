@@ -2761,3 +2761,18 @@ void a64_op_##first##_then_##second(A64State *s, const A64Op *op) { \
 }
 A64_FUSED_PAIRS(A64_DEFINE_PAIR)
 #endif
+
+// ---- Conditional branches with the condition built in (a64_specialise_conditions in a64_decode.c) ----
+// a64_cond_ok with a constant condition folds its table to a constant mask: the test is a shift and a bit test, with
+// no load of the condition or the table. Each takes the same record as its generic form.
+#define A64_CONDITIONS(X) X(0) X(1) X(2) X(3) X(4) X(5) X(6) X(7) X(8) X(9) X(10) X(11) X(12) X(13) X(14) X(15)
+#define A64_COND_HANDLERS(C) void a64_op_b_cond_c##C(A64State *s, const A64Op *op) {     A64_BRANCH_IF(a64_cond_ok(s->nzcv, C)); } void a64_op_cmp64_imm_bcond_c##C(A64State *s, const A64Op *op) {     (void)a64_subs64(s->x[op->rn], (uint64_t)(op->aux & 0xFFFFFFu), &s->nzcv);     A64_BRANCH_IF(a64_cond_ok(s->nzcv, C)); } void a64_op_cmp32_imm_bcond_c##C(A64State *s, const A64Op *op) {     (void)a64_subs32((uint32_t)s->x[op->rn], op->aux & 0xFFFFFFu, &s->nzcv);     A64_BRANCH_IF(a64_cond_ok(s->nzcv, C)); } void a64_op_cmp64_reg_bcond_c##C(A64State *s, const A64Op *op) {     (void)a64_subs64(s->x[op->rn], a64_shift64_val(s->x[op->rm], op->ra, op->aux & 63u), &s->nzcv);     A64_BRANCH_IF(a64_cond_ok(s->nzcv, C)); } void a64_op_cmp32_reg_bcond_c##C(A64State *s, const A64Op *op) {     (void)a64_subs32((uint32_t)s->x[op->rn], a64_shift32_val((uint32_t)s->x[op->rm], op->ra, op->aux & 63u), &s->nzcv);     A64_BRANCH_IF(a64_cond_ok(s->nzcv, C)); } void a64_op_cmp64_rr_bcond_c##C(A64State *s, const A64Op *op) {     (void)a64_subs64(s->x[op->rn], s->x[op->rm], &s->nzcv);     A64_BRANCH_IF(a64_cond_ok(s->nzcv, C)); } void a64_op_cmp32_rr_bcond_c##C(A64State *s, const A64Op *op) {     (void)a64_subs32((uint32_t)s->x[op->rn], (uint32_t)s->x[op->rm], &s->nzcv);     A64_BRANCH_IF(a64_cond_ok(s->nzcv, C)); }
+A64_CONDITIONS(A64_COND_HANDLERS)
+#define A64_COND_TABLE(NAME) const A64Handler a64_##NAME##_by_cond[16] = {     a64_op_##NAME##_c0, a64_op_##NAME##_c1, a64_op_##NAME##_c2, a64_op_##NAME##_c3,     a64_op_##NAME##_c4, a64_op_##NAME##_c5, a64_op_##NAME##_c6, a64_op_##NAME##_c7,     a64_op_##NAME##_c8, a64_op_##NAME##_c9, a64_op_##NAME##_c10, a64_op_##NAME##_c11,     a64_op_##NAME##_c12, a64_op_##NAME##_c13, a64_op_##NAME##_c14, a64_op_##NAME##_c15, };
+A64_COND_TABLE(b_cond)
+A64_COND_TABLE(cmp64_imm_bcond)
+A64_COND_TABLE(cmp32_imm_bcond)
+A64_COND_TABLE(cmp64_reg_bcond)
+A64_COND_TABLE(cmp32_reg_bcond)
+A64_COND_TABLE(cmp64_rr_bcond)
+A64_COND_TABLE(cmp32_rr_bcond)

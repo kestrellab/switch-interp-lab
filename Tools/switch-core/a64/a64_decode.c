@@ -1263,6 +1263,22 @@ static void a64_fuse_pairs(A64Op *ops, uint32_t count) {
 #endif
 }
 
+// Last step of decoding a block, after the exit counts and the pairs: a conditional branch, or a compare fused with
+// one, gets the handler with its condition built in. The record itself doesn't change.
+static void a64_specialise_conditions(A64Op *ops, uint32_t count) {
+    for (uint32_t i = 0; i < count; i++) {
+        A64Op *op = &ops[i];
+        A64Handler h = op->handler;
+        if (h == a64_op_b_cond) op->handler = a64_b_cond_by_cond[op->ra & 15u];
+        else if (h == a64_op_cmp64_imm_bcond) op->handler = a64_cmp64_imm_bcond_by_cond[op->rd & 15u];
+        else if (h == a64_op_cmp32_imm_bcond) op->handler = a64_cmp32_imm_bcond_by_cond[op->rd & 15u];
+        else if (h == a64_op_cmp64_reg_bcond) op->handler = a64_cmp64_reg_bcond_by_cond[op->rd & 15u];
+        else if (h == a64_op_cmp32_reg_bcond) op->handler = a64_cmp32_reg_bcond_by_cond[op->rd & 15u];
+        else if (h == a64_op_cmp64_rr_bcond) op->handler = a64_cmp64_rr_bcond_by_cond[op->rd & 15u];
+        else if (h == a64_op_cmp32_rr_bcond) op->handler = a64_cmp32_rr_bcond_by_cond[op->rd & 15u];
+    }
+}
+
 static bool a64_is_branch_record(A64Handler h) {
     return a64_is_cond_branch(h) || h == a64_op_cmp64_imm_bcond || h == a64_op_cmp32_imm_bcond ||
            h == a64_op_cmp64_reg_bcond || h == a64_op_cmp32_reg_bcond || h == a64_op_fp_cmp_bcond ||
@@ -1352,6 +1368,7 @@ retry:;
         if (a64_is_branch_record(tmp_ops[i].handler)) tmp_ops[i].aux |= (count - done[i]) << A64_AUX_EXIT_SHIFT;
     }
     a64_fuse_pairs(tmp_ops, total_ops);
+    a64_specialise_conditions(tmp_ops, total_ops);
     if (!ended) {
         memset(&tmp_ops[total_ops], 0, sizeof(A64Op));
         tmp_ops[total_ops].handler = a64_op_block_end;
