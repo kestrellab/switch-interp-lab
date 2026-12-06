@@ -607,6 +607,7 @@ static int cmd_remap(void) {
         const uint32_t prog2[2] = { 0xD2800000u | (2u << 5), 0xD4000001u }; // mov x0, #2; svc #0
         guest_write(&m, CODE_BASE, prog1, sizeof(prog1));
         lib->flush(m.cpu, 1);
+        flushgen(m.cpu, 0, 0); // the engine starts below generation 0: the first flush always empties the cache
         set_x(&m, REG_SP, STACK_TOP);
         failures += remap_run(&m, 1, "first run");
         for (int pass = 0; pass < 3; pass++) failures += remap_run(&m, 1, "again (cached)");
