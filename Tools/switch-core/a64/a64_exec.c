@@ -1229,19 +1229,20 @@ void a64_op_bitops(A64State *s, const A64Op *op) {
 // True when a guest access of `size` bytes lies inside one page with a cached translation; *p is then its host
 // address. One compare covers the page and the crossing: an access that runs into the next page can't match this tag.
 A64_INLINE bool a64_tlb_read_hit(const A64State *s, uint64_t va, uint64_t size, const uint8_t **p) {
-    const A64TlbEntry *e = &s->tlb_r[(va >> 12) & A64_TLB_MASK];
-    *p = (const uint8_t *)(uintptr_t)(va + e->host);
-    return __builtin_expect(e->tag == ((va + (size - 1u)) & ~4095ULL), 1);
+    // One copy of the whole entry, so the tag and the host offset come in with a single paired load.
+    const A64TlbEntry e = s->tlb_r[(va >> 12) & A64_TLB_MASK];
+    *p = (const uint8_t *)(uintptr_t)(va + e.host);
+    return __builtin_expect(e.tag == ((va + (size - 1u)) & ~4095ULL), 1);
 }
 A64_INLINE bool a64_tlb_write_hit(const A64State *s, uint64_t va, uint64_t size, uint8_t **p) {
-    const A64TlbEntry *e = &s->tlb_w[(va >> 12) & A64_TLB_MASK];
-    *p = (uint8_t *)(uintptr_t)(va + e->host);
-    return __builtin_expect(e->tag == ((va + (size - 1u)) & ~4095ULL), 1);
+    const A64TlbEntry e = s->tlb_w[(va >> 12) & A64_TLB_MASK];
+    *p = (uint8_t *)(uintptr_t)(va + e.host);
+    return __builtin_expect(e.tag == ((va + (size - 1u)) & ~4095ULL), 1);
 }
 A64_INLINE bool a64_tlb_hit(const A64State *s, uint64_t va, uint64_t size, bool write, uint8_t **p) {
-    const A64TlbEntry *e = write ? &s->tlb_w[(va >> 12) & A64_TLB_MASK] : &s->tlb_r[(va >> 12) & A64_TLB_MASK];
-    *p = (uint8_t *)(uintptr_t)(va + e->host);
-    return __builtin_expect(e->tag == ((va + (size - 1u)) & ~4095ULL), 1);
+    const A64TlbEntry e = write ? s->tlb_w[(va >> 12) & A64_TLB_MASK] : s->tlb_r[(va >> 12) & A64_TLB_MASK];
+    *p = (uint8_t *)(uintptr_t)(va + e.host);
+    return __builtin_expect(e.tag == ((va + (size - 1u)) & ~4095ULL), 1);
 }
 
 // LDR/LDUR and STR/STUR of X, W and B registers with an immediate offset. EXPR turns the loaded value v into the
