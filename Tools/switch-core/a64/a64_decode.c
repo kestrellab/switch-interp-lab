@@ -131,6 +131,58 @@ void a64_cache_invalidate(A64BlockCache *cache) {
     pthread_mutex_unlock(&cache->lock);
 }
 
+// ---- Which guest memory holds decoded code ----
+// Every guest map or unmap advances the mapping generation, and that used to empty the whole block cache: Zorro
+// reaches epoch 489 in its first 20 s, and on the device decoding was ~7% of guest-thread time (build 24 sampler).
+// Most of those changes are data (heaps, buffers, thread stacks). So the decoder marks each 2 MiB granule of guest
+// address space it has fetched code from (marks are never cleared), a64_memory_changed counts the changes that touch a
+// marked granule, and a mapping-generation flush empties the cache only when that count moved. A code-generation
+// change (the guest wrote code) still always empties it.
+//
+// Order: the guest side writes the page table, then calls a64_memory_changed, then advances the generation. The
+// decoder marks a granule, then fetches. Both have a full fence between their two steps, so either the change sees
+// the mark (and the cache will be emptied), or the decoder's fetch sees the new page table (the block is current).
+#define A64_CODE_GRANULE_SHIFT 21u
+#define A64_CODE_GRANULE_BITS 18u // 2^18 granules of 2 MiB = 512 GiB of address space; anything above is one flag
+static uint64_t g_code_granules[(1u << A64_CODE_GRANULE_BITS) / 64u];
+static uint32_t g_code_high;      // code decoded above the covered range
+static uint64_t g_code_changes;   // changes that touched marked granules
+
+static void a64_code_mark(uint64_t va) {
+    uint64_t g = va >> A64_CODE_GRANULE_SHIFT;
+    if (g >= (1u << A64_CODE_GRANULE_BITS)) {
+        if (!__atomic_load_n(&g_code_high, __ATOMIC_RELAXED)) __atomic_store_n(&g_code_high, 1u, __ATOMIC_SEQ_CST);
+    } else {
+        uint64_t bit = UINT64_C(1) << (g & 63u);
+        if (!(__atomic_load_n(&g_code_granules[g >> 6], __ATOMIC_RELAXED) & bit))
+            __atomic_fetch_or(&g_code_granules[g >> 6], bit, __ATOMIC_SEQ_CST);
+    }
+    __atomic_thread_fence(__ATOMIC_SEQ_CST);
+}
+
+void a64_code_note_change(uint64_t first_page, uint64_t page_count) {
+    __atomic_thread_fence(__ATOMIC_SEQ_CST);
+    const uint64_t limit = UINT64_C(1) << A64_CODE_GRANULE_BITS;
+    bool touched;
+    if (page_count == 0u) return;
+    if (page_count > (limit << (A64_CODE_GRANULE_SHIFT - 12u))) {
+        touched = true; // everything, or more than the covered range
+    } else {
+        uint64_t g0 = first_page >> (A64_CODE_GRANULE_SHIFT - 12u);
+        uint64_t g1 = (first_page + page_count - 1u) >> (A64_CODE_GRANULE_SHIFT - 12u);
+        touched = g1 >= limit && __atomic_load_n(&g_code_high, __ATOMIC_SEQ_CST);
+        if (g1 >= limit) g1 = limit - 1u;
+        for (uint64_t g = g0; !touched && g <= g1; g++)
+            touched = (__atomic_load_n(&g_code_granules[g >> 6], __ATOMIC_SEQ_CST) >> (g & 63u)) & 1u;
+    }
+    if (touched) __atomic_fetch_add(&g_code_changes, 1u, __ATOMIC_SEQ_CST);
+}
+
+// How often a mapping change emptied the cache and how often it was kept (tests, the overlay's stats).
+static uint64_t g_mapping_resets, g_mapping_kept;
+uint64_t a64_cache_mapping_resets(void) { return __atomic_load_n(&g_mapping_resets, __ATOMIC_RELAXED); }
+uint64_t a64_cache_mapping_kept(void) { return __atomic_load_n(&g_mapping_kept, __ATOMIC_RELAXED); }
+
 // Resets the shared cache once per guest mapping/code generation. Every guest thread of the process reports the
 // same generation change; the first reset covers them all. A later caller waits on the lock until that reset is
 // complete, so no thread can resume with blocks decoded before the change.
@@ -138,7 +190,14 @@ void a64_cache_invalidate_generation(A64BlockCache *cache, int64_t mapping, int6
     if (!cache) return;
     pthread_mutex_lock(&cache->lock);
     if (mapping > cache->flushed_mapping || code > cache->flushed_code) {
-        a64_cache_reset_locked(cache, false);
+        uint64_t changes = __atomic_load_n(&g_code_changes, __ATOMIC_SEQ_CST);
+        if (code > cache->flushed_code || changes != cache->seen_code_changes) {
+            a64_cache_reset_locked(cache, false);
+            cache->seen_code_changes = changes;
+            if (code <= cache->flushed_code) __atomic_fetch_add(&g_mapping_resets, 1u, __ATOMIC_RELAXED);
+        } else {
+            __atomic_fetch_add(&g_mapping_kept, 1u, __ATOMIC_RELAXED);
+        }
         if (mapping > cache->flushed_mapping) cache->flushed_mapping = mapping;
         if (code > cache->flushed_code) cache->flushed_code = code;
     }
@@ -1364,6 +1423,7 @@ retry:;
     uint32_t total_ops = 0;                 // records
     uint64_t cur_pc = pc;
     bool ended = false;
+    a64_code_mark(pc); // before the first fetch; a block never leaves its page
     while (count < A64_MAX_BLOCK_INSNS && !ended) {
         uint32_t insn = 0;
         if (!a64_fetch_insn(s, cur_pc, &insn)) {

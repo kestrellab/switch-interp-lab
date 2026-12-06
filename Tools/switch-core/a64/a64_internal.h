@@ -112,6 +112,7 @@ struct A64BlockCache {
     uint32_t epoch;
     int64_t flushed_mapping; // newest guest mapping/code generations already covered by a reset
     int64_t flushed_code;
+    uint64_t seen_code_changes; // g_code_changes (a64_decode.c) when the cache was last emptied for a mapping change
     uint32_t block_used;
     uint32_t op_used;
     A64Block *blocks;
@@ -521,6 +522,11 @@ void a64_btb_flush(A64State *s);
 // Logs a change to guest pages [first_page, first_page + page_count), starts a new memory epoch and bumps the
 // attention counter. page_count = UINT64_MAX: everything.
 void a64_memory_changed(uint64_t first_page, uint64_t page_count);
+// Called by a64_memory_changed: when the changed pages may hold decoded code, the next mapping-generation flush
+// (a64_cache_invalidate_generation) empties the block cache; otherwise it keeps it (see a64_decode.c).
+void a64_code_note_change(uint64_t first_page, uint64_t page_count);
+uint64_t a64_cache_mapping_resets(void);
+uint64_t a64_cache_mapping_kept(void);
 void a64_memory_sync(A64State *s, uint32_t epoch);
 static inline void a64_check_memory_epoch(A64State *s) {
     uint32_t epoch = __atomic_load_n(&g_a64_memory_epoch, __ATOMIC_ACQUIRE);

@@ -54,6 +54,11 @@ jobs:
           echo "Base: \`$(git -C "$RUNNER_TEMP/base" log -1 --format='%h %s')\`" >> "$GITHUB_STEP_SUMMARY"
       - name: Build
         run: lab/build.sh
+      - name: Correctness (mapping changes)
+        run: |
+          set -o pipefail
+          echo "## Correctness: mapping changes" >> "$GITHUB_STEP_SUMMARY"
+          lab/out/lab remap --lib lab/out/base.engine --lib lab/out/new.engine | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Correctness (random programs)
         run: |
           set -o pipefail

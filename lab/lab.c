@@ -577,6 +577,71 @@ static int cmd_bench(const char *kernels_path, int reps, double target_ms, const
     return failures ? 1 : 0;
 }
 
+// ---- remap: a mapping change keeps the decoded code only when it may (a64_code_note_change) ----
+// Guest code runs, then (1) a data page is remapped: the code must still run, and engines that count it say the
+// cache was kept; (2) the code page itself is pointed at other host memory holding other code, with only a mapping
+// change (no code-generation change): the new code must run; (3) a data change again.
+typedef void (*range_fn)(uint64_t, uint64_t);
+typedef int (*flushgen_fn)(void *, int64_t, int64_t);
+
+static int remap_run(Machine *m, uint64_t want, const char *step) {
+    set_x(m, 0, 0);
+    RunResult r = run_to_trap(m, CODE_BASE);
+    uint64_t x0 = get_x(m, 0);
+    printf("  %-44s x0=%llu %s\n", step, (unsigned long long)x0, x0 == want && !r.err ? "ok" : "WRONG");
+    return x0 == want && !r.err ? 0 : 1;
+}
+
+static int cmd_remap(void) {
+    int failures = 0;
+    for (int l = 0; l < g_lib_count; l++) {
+        Lib *lib = &g_libs[l];
+        range_fn changed = (range_fn)dlsym(lib->handle, "nx_cpu_memory_changed_range");
+        flushgen_fn flushgen = (flushgen_fn)dlsym(lib->handle, "nx_cpu_flush_generation");
+        count_fn kept = (count_fn)dlsym(lib->handle, "a64_cache_mapping_kept");
+        if (!changed || !flushgen) { printf("%s: no mapping-change entry points, skipped\n", lib->name); continue; }
+        printf("%s\n", lib->name);
+        Machine m;
+        machine_init(&m, lib, false);
+        const uint32_t prog1[2] = { 0xD2800000u | (1u << 5), 0xD4000001u }; // mov x0, #1; svc #0
+        const uint32_t prog2[2] = { 0xD2800000u | (2u << 5), 0xD4000001u }; // mov x0, #2; svc #0
+        guest_write(&m, CODE_BASE, prog1, sizeof(prog1));
+        lib->flush(m.cpu, 1);
+        set_x(&m, REG_SP, STACK_TOP);
+        failures += remap_run(&m, 1, "first run");
+        for (int pass = 0; pass < 3; pass++) failures += remap_run(&m, 1, "again (cached)");
+        uint64_t kept0 = kept ? kept() : 0;
+        // (1) a data page 16 MiB away moves to other host memory
+        uint64_t data = UINT64_C(0x1000000);
+        uint8_t *spare = NULL;
+        if (posix_memalign((void **)&spare, 16384, 3 * 16384) != 0) return 2;
+        memset(spare, 0, 3 * 16384);
+        m.table[data >> 12] = (uint64_t)(uintptr_t)spare;
+        changed(data, 4096);
+        flushgen(m.cpu, 1, 0);
+        failures += remap_run(&m, 1, "after a data page moved");
+        if (kept) {
+            bool ok = kept() > kept0;
+            printf("  %-44s %s\n", "the block cache was kept", ok ? "ok" : "WRONG");
+            failures += !ok;
+        }
+        // (2) the code page now maps other memory, with other code; only the mapping generation moves
+        memcpy(spare + 16384, prog2, sizeof(prog2));
+        m.table[CODE_BASE >> 12] = (uint64_t)(uintptr_t)(spare + 16384);
+        changed(CODE_BASE, 4096);
+        flushgen(m.cpu, 2, 0);
+        failures += remap_run(&m, 2, "after the code page was remapped");
+        // (3) a data change again: the new code stays
+        m.table[data >> 12] = (uint64_t)(uintptr_t)(spare + 2 * 16384);
+        changed(data, 4096);
+        flushgen(m.cpu, 3, 0);
+        failures += remap_run(&m, 2, "after another data change");
+        lib->destroy(m.cpu);
+    }
+    printf("remap: %s\n", failures ? "FAILED" : "all ok");
+    return failures ? 1 : 0;
+}
+
 int main(int argc, char **argv) {
     if (argc < 2) {
         fprintf(stderr, "usage: lab diff|bench --lib PATH [--lib PATH ...] [options]\n");
@@ -602,6 +667,7 @@ int main(int argc, char **argv) {
         i++;
     }
     if (!g_lib_count) { fprintf(stderr, "give at least one --lib\n"); return 2; }
+    if (!strcmp(cmd, "remap")) return cmd_remap();
     if (!strcmp(cmd, "diff")) return cmd_diff(programs, seed);
     if (!strcmp(cmd, "bench")) {
         if (!kernels) { fprintf(stderr, "bench needs --kernels\n"); return 2; }

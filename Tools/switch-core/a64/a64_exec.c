@@ -322,6 +322,7 @@ static pthread_mutex_t g_mem_log_lock = PTHREAD_MUTEX_INITIALIZER;
 static uint64_t g_mem_log[A64_MEM_LOG_SIZE][2];
 
 void a64_memory_changed(uint64_t first_page, uint64_t page_count) {
+    a64_code_note_change(first_page, page_count);
     pthread_mutex_lock(&g_mem_log_lock);
     uint32_t epoch = __atomic_load_n(&g_a64_memory_epoch, __ATOMIC_SEQ_CST) + 1u;
     // The slot first, then the epoch that points at it.
