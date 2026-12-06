@@ -1226,9 +1226,13 @@ void a64_op_bitops(A64State *s, const A64Op *op) {
 #define A64_UNLIKELY(x) __builtin_expect(!!(x), 0)
 #define A64_GO_SLOW(fn) do { A64_MUSTTAIL return fn(s, op); } while (0)
 
-// True when a guest store of `size` bytes lies inside one page with a cached translation; *p is then its host
+// True when a guest access of `size` bytes lies inside one page with a cached translation; *p is then its host
 // address. One compare covers the page and the crossing: an access that runs into the next page can't match this tag.
-// (Loads go through a64_pred_read_hit below.)
+A64_INLINE bool a64_tlb_read_hit(const A64State *s, uint64_t va, uint64_t size, const uint8_t **p) {
+    const A64TlbEntry *e = &s->tlb_r[(va >> 12) & A64_TLB_MASK];
+    *p = (const uint8_t *)(uintptr_t)(va + e->host);
+    return __builtin_expect(e->tag == ((va + (size - 1u)) & ~4095ULL), 1);
+}
 A64_INLINE bool a64_tlb_write_hit(const A64State *s, uint64_t va, uint64_t size, uint8_t **p) {
     const A64TlbEntry *e = &s->tlb_w[(va >> 12) & A64_TLB_MASK];
     *p = (uint8_t *)(uintptr_t)(va + e->host);
@@ -1238,35 +1242,6 @@ A64_INLINE bool a64_tlb_hit(const A64State *s, uint64_t va, uint64_t size, bool 
     const A64TlbEntry *e = write ? &s->tlb_w[(va >> 12) & A64_TLB_MASK] : &s->tlb_r[(va >> 12) & A64_TLB_MASK];
     *p = (uint8_t *)(uintptr_t)(va + e->host);
     return __builtin_expect(e->tag == ((va + (size - 1u)) & ~4095ULL), 1);
-}
-
-// Like a64_tlb_read_hit, for a load whose result the next instructions often wait for (a pointer that is followed
-// next). Through the TLB, the data address waits on the TLB entry's load: register, address, TLB entry, data, four
-// loads in a row. Here each load record has a slot in a per-thread table with the host offset it used last time, and
-// the data address comes from that slot, which depends only on the record: the CPU can load the data as soon as the
-// guest register is known, while the TLB entry is compared with the guess beside it. A wrong guess (another page, a
-// stale slot) only costs the branch: the data is used only when the TLB entry confirms the offset, and the empty asm
-// keeps the compiler from swapping the guess for the TLB's value, which is equal on that path.
-A64_INLINE bool a64_pred_read_hit(A64State *s, const A64Op *op, uint64_t va, uint64_t size, const uint8_t **p) {
-    uintptr_t *slot = &s->pred[((uintptr_t)op >> 5) & A64_PRED_MASK];
-    uintptr_t guess = *slot;
-    uintptr_t addr = (uintptr_t)va + guess;
-    __asm__("" : "+r"(addr));
-    const A64TlbEntry *e = &s->tlb_r[(va >> 12) & A64_TLB_MASK];
-    uintptr_t host = e->host;
-    bool tag_ok = e->tag == ((va + (size - 1u)) & ~4095ULL);
-    *p = (const uint8_t *)addr;
-    if (__builtin_expect((unsigned)tag_ok & (unsigned)(host == guess), 1)) return true;
-    if (!tag_ok) return false;
-    // The page is cached at another offset, or the slot is backing off. The low two bits of a slot count down from 3
-    // after a wrong guess (host offsets are page aligned, so those bits are free; were they not, the slot would only
-    // never hit). A slot hits only at 0, so a load whose pages keep changing (a hash table spread over many pages)
-    // stops guessing and its branch above settles on "no" instead of mispredicting; three right guesses in a row
-    // bring it back.
-    uintptr_t count = guess & 3u;
-    *slot = ((guess & ~(uintptr_t)3u) == host && count) ? guess - 1u : (host | 3u);
-    *p = (const uint8_t *)(uintptr_t)(va + host);
-    return true;
 }
 
 // LDR/LDUR and STR/STUR of X, W and B registers with an immediate offset. EXPR turns the loaded value v into the
@@ -1280,7 +1255,7 @@ A64_NOINLINE static void a64_slow_##NAME(A64State *s, const A64Op *op) { \
 } \
 void a64_op_##NAME(A64State *s, const A64Op *op) { \
     const uint8_t *p; \
-    if (A64_UNLIKELY(!a64_pred_read_hit(s, op, s->x[op->rn] + op->imm, sizeof(TYPE), &p))) A64_GO_SLOW(a64_slow_##NAME); \
+    if (A64_UNLIKELY(!a64_tlb_read_hit(s, s->x[op->rn] + op->imm, sizeof(TYPE), &p))) A64_GO_SLOW(a64_slow_##NAME); \
     TYPE v; \
     memcpy(&v, p, sizeof(TYPE)); \
     s->x[op->rd] = (EXPR); \
@@ -1417,7 +1392,7 @@ void a64_op_ldp64(A64State *s, const A64Op *op) {
     uint64_t base = s->x[op->rn];
     uint64_t va = (mode == 1u) ? base : (base + op->imm);
     const uint8_t *p;
-    if (A64_UNLIKELY(!a64_pred_read_hit(s, op, va, 16, &p))) A64_GO_SLOW(a64_slow_ldp64);
+    if (A64_UNLIKELY(!a64_tlb_read_hit(s, va, 16, &p))) A64_GO_SLOW(a64_slow_ldp64);
     A64Vec pair;
     memcpy(&pair, p, 16);
     if (mode == 1u || mode == 3u) s->x[op->rn] = base + op->imm;
@@ -1504,7 +1479,7 @@ A64_NOINLINE static void a64_slow_ldr_lit(A64State *s, const A64Op *op) {
 }
 void a64_op_ldr_lit(A64State *s, const A64Op *op) {
     const uint8_t *p;
-    if (A64_UNLIKELY(!a64_pred_read_hit(s, op, op->imm, op->ra == 1u ? 8u : 4u, &p))) A64_GO_SLOW(a64_slow_ldr_lit);
+    if (A64_UNLIKELY(!a64_tlb_read_hit(s, op->imm, op->ra == 1u ? 8u : 4u, &p))) A64_GO_SLOW(a64_slow_ldr_lit);
     if (op->ra == 1u) {
         uint64_t v;
         memcpy(&v, p, 8);
@@ -1528,7 +1503,7 @@ A64_NOINLINE static void a64_slow_##NAME(A64State *s, const A64Op *op) { \
 } \
 void a64_op_##NAME(A64State *s, const A64Op *op) { \
     const uint8_t *p; \
-    if (A64_UNLIKELY(!a64_pred_read_hit(s, op, (ADDR), BYTES, &p))) A64_GO_SLOW(a64_slow_##NAME); \
+    if (A64_UNLIKELY(!a64_tlb_read_hit(s, (ADDR), BYTES, &p))) A64_GO_SLOW(a64_slow_##NAME); \
     A64Vec tmp = {0, 0}; \
     memcpy(&tmp, p, BYTES); \
     s->v[op->rd] = tmp; \
@@ -2525,7 +2500,7 @@ void a64_op_##NAME(A64State *s, const A64Op *op) { \
     uint64_t base = s->x[op->rn]; \
     uint64_t va = ((op->ra & 3u) == 1u) ? base : (base + op->imm); \
     const uint8_t *p; \
-    if (A64_UNLIKELY(!a64_pred_read_hit(s, op, va, sizeof(TYPE), &p))) A64_GO_SLOW(a64_slow_ldst_gpr); \
+    if (A64_UNLIKELY(!a64_tlb_read_hit(s, va, sizeof(TYPE), &p))) A64_GO_SLOW(a64_slow_ldst_gpr); \
     TYPE v; \
     memcpy(&v, p, sizeof(TYPE)); \
     s->x[op->rd] = v; \
@@ -2558,7 +2533,7 @@ A64_GPR_INDEXED_STORE(strb_idx, uint8_t)
 void a64_op_##NAME(A64State *s, const A64Op *op) { \
     uint64_t va = s->x[op->rn] + ((uint64_t)(INDEX) << op->imm); \
     const uint8_t *p; \
-    if (A64_UNLIKELY(!a64_pred_read_hit(s, op, va, sizeof(TYPE), &p))) A64_GO_SLOW(a64_slow_ldst_gpr_reg); \
+    if (A64_UNLIKELY(!a64_tlb_read_hit(s, va, sizeof(TYPE), &p))) A64_GO_SLOW(a64_slow_ldst_gpr_reg); \
     TYPE v; \
     memcpy(&v, p, sizeof(TYPE)); \
     s->x[op->rd] = (EXPR); \
@@ -2595,7 +2570,7 @@ void a64_op_ldp_##SUFFIX(A64State *s, const A64Op *op) { \
     uint64_t base = s->x[op->rn]; \
     uint64_t va = (mode == 1u) ? base : (base + op->imm); \
     const uint8_t *p; \
-    if (A64_UNLIKELY(!a64_pred_read_hit(s, op, va, 2u * BYTES, &p))) A64_GO_SLOW(a64_slow_ldst_vec_pair); \
+    if (A64_UNLIKELY(!a64_tlb_read_hit(s, va, 2u * BYTES, &p))) A64_GO_SLOW(a64_slow_ldst_vec_pair); \
     A64Vec first = {0, 0}, second = {0, 0}; \
     memcpy(&first, p, BYTES); \
     memcpy(&second, p + BYTES, BYTES); \
@@ -2619,7 +2594,7 @@ void a64_op_ldr_##SUFFIX##_idx(A64State *s, const A64Op *op) { \
     uint64_t base = s->x[op->rn]; \
     uint64_t va = ((op->ra & 3u) == 1u) ? base : (base + op->imm); \
     const uint8_t *p; \
-    if (A64_UNLIKELY(!a64_pred_read_hit(s, op, va, BYTES, &p))) A64_GO_SLOW(a64_slow_ldst_vec); \
+    if (A64_UNLIKELY(!a64_tlb_read_hit(s, va, BYTES, &p))) A64_GO_SLOW(a64_slow_ldst_vec); \
     A64Vec tmp = {0, 0}; \
     memcpy(&tmp, p, BYTES); \
     s->v[op->rd] = tmp; \
@@ -2668,7 +2643,7 @@ A64_VEC_PAIR_OPS(q, 16)
 
 #define A64_DO_GPR_LOAD(TYPE, EXPR, SLOW) { \
     const uint8_t *p; \
-    if (A64_UNLIKELY(!a64_pred_read_hit(s, op, s->x[op->rn] + op->imm, sizeof(TYPE), &p))) A64_GO_SLOW(SLOW); \
+    if (A64_UNLIKELY(!a64_tlb_read_hit(s, s->x[op->rn] + op->imm, sizeof(TYPE), &p))) A64_GO_SLOW(SLOW); \
     TYPE v; \
     memcpy(&v, p, sizeof(TYPE)); \
     s->x[op->rd] = (EXPR); \
@@ -2689,7 +2664,7 @@ A64_VEC_PAIR_OPS(q, 16)
     uint64_t base = s->x[op->rn]; \
     uint64_t va = (mode == 1u) ? base : (base + op->imm); \
     const uint8_t *p; \
-    if (A64_UNLIKELY(!a64_pred_read_hit(s, op, va, 16, &p))) A64_GO_SLOW(a64_slow_ldp64); \
+    if (A64_UNLIKELY(!a64_tlb_read_hit(s, va, 16, &p))) A64_GO_SLOW(a64_slow_ldp64); \
     A64Vec pair; \
     memcpy(&pair, p, 16); \
     if (mode == 1u || mode == 3u) s->x[op->rn] = base + op->imm; \
@@ -2708,7 +2683,7 @@ A64_VEC_PAIR_OPS(q, 16)
 }
 #define A64_DO_ldr_s_uimm { \
     const uint8_t *p; \
-    if (A64_UNLIKELY(!a64_pred_read_hit(s, op, s->x[op->rn] + op->imm, 4, &p))) A64_GO_SLOW(a64_slow_ldr_s_uimm); \
+    if (A64_UNLIKELY(!a64_tlb_read_hit(s, s->x[op->rn] + op->imm, 4, &p))) A64_GO_SLOW(a64_slow_ldr_s_uimm); \
     A64Vec tmp = {0, 0}; \
     memcpy(&tmp, p, 4); \
     s->v[op->rd] = tmp; \
@@ -2723,7 +2698,7 @@ A64_VEC_PAIR_OPS(q, 16)
     uint64_t base = s->x[op->rn]; \
     uint64_t va = (mode == 1u) ? base : (base + op->imm); \
     const uint8_t *p; \
-    if (A64_UNLIKELY(!a64_pred_read_hit(s, op, va, 8, &p))) A64_GO_SLOW(a64_slow_ldst_vec_pair); \
+    if (A64_UNLIKELY(!a64_tlb_read_hit(s, va, 8, &p))) A64_GO_SLOW(a64_slow_ldst_vec_pair); \
     A64Vec first = {0, 0}, second = {0, 0}; \
     memcpy(&first, p, 4); \
     memcpy(&second, p + 4, 4); \
@@ -2735,7 +2710,7 @@ A64_VEC_PAIR_OPS(q, 16)
     uint64_t base = s->x[op->rn]; \
     uint64_t va = ((op->ra & 3u) == 1u) ? base : (base + op->imm); \
     const uint8_t *p; \
-    if (A64_UNLIKELY(!a64_pred_read_hit(s, op, va, 4, &p))) A64_GO_SLOW(a64_slow_ldst_vec); \
+    if (A64_UNLIKELY(!a64_tlb_read_hit(s, va, 4, &p))) A64_GO_SLOW(a64_slow_ldst_vec); \
     A64Vec tmp = {0, 0}; \
     memcpy(&tmp, p, 4); \
     s->v[op->rd] = tmp; \

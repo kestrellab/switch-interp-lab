@@ -34,11 +34,6 @@ static inline uint8_t a64_rn_sp(uint32_t r) { return r == 31u ? A64_REG_SP : (ui
 #define A64_TLB_SIZE (1u << A64_TLB_BITS)
 #define A64_TLB_MASK (A64_TLB_SIZE - 1u)
 
-// Per-thread table of guessed host offsets for loads, one slot per load record (by its address in the op arena):
-// 4,096 slots, 32 KiB per guest thread. See a64_pred_read_hit in a64_exec.c.
-#define A64_PRED_SIZE 4096u
-#define A64_PRED_MASK (A64_PRED_SIZE - 1u)
-
 typedef struct {
     uint64_t tag;
     uintptr_t host;
@@ -226,9 +221,6 @@ struct A64State {
     A64TlbEntry tlb_w[A64_TLB_SIZE];
     // Branch-target table: first record of the block last entered at a PC with this index, or the empty block.
     const A64Op *btb[A64_BTB_SIZE];
-    // Guessed host offsets of loads (a64_pred_read_hit). In the state itself, not behind a pointer, so a guess is one
-    // load away from the instruction record: the data load's address doesn't wait for a pointer to the table first.
-    uintptr_t pred[A64_PRED_SIZE];
 };
 
 // Condition check lookup table: bit i set iff cond passes for (nzcv >> 28) == i.
