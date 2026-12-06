@@ -37,7 +37,7 @@ fi
 llvm_bin=${LLVM_BIN:-$(brew --prefix llvm)/bin}
 lld_bin=${LLD_BIN:-$(brew --prefix lld)/bin}
 kflags=(--target=aarch64-none-elf -march=armv8-a -mtune=cortex-a57 -O2 -ffreestanding -fno-pic -fno-stack-protector
-    -fno-asynchronous-unwind-tables -fno-unwind-tables -mno-outline-atomics -Wall -Wextra)
+    -fno-asynchronous-unwind-tables -fno-unwind-tables -mno-outline-atomics -fno-math-errno -Wall -Wextra)
 "$llvm_bin/clang" "${kflags[@]}" -c "$root/lab/kernels/kernels.c" -o "$out/kernels.o"
 "$llvm_bin/clang" --target=aarch64-none-elf -c "$root/lab/kernels/start.S" -o "$out/start.o"
 "$lld_bin/ld.lld" -T "$root/lab/kernels/kernel.ld" -static --no-pie -o "$out/kernels.elf" "$out/start.o" "$out/kernels.o"
