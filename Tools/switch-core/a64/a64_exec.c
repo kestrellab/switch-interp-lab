@@ -1234,8 +1234,9 @@ void a64_op_bitops(A64State *s, const A64Op *op) {
 #define A64_UNLIKELY(x) __builtin_expect(!!(x), 0)
 #define A64_GO_SLOW(fn) do { A64_MUSTTAIL return fn(s, op); } while (0)
 
-// (Loads: a64_pred_read_hit below.) True when a guest store of `size` bytes lies inside one page with a cached translation; *p is then its host
-}
+// True when a guest store of `size` bytes lies inside one page with a cached translation; *p is then its host
+// address. One compare covers the page and the crossing: an access that runs into the next page can't match this tag.
+// (Loads go through a64_pred_read_hit below.)
 A64_INLINE bool a64_tlb_write_hit(const A64State *s, uint64_t va, uint64_t size, uint8_t **p) {
     const A64TlbEntry *e = &s->tlb_w[(va >> 12) & A64_TLB_MASK];
     *p = (uint8_t *)(uintptr_t)(va + e->host);
