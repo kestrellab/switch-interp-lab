@@ -81,7 +81,8 @@ jobs:
           echo "Switch core: built from \`${GITHUB_SHA::8}\`" >> "$GITHUB_STEP_SUMMARY"
       - name: Note the stock core
         if: env.ENGINE == 'stock'
-        run: echo "Switch core: upstream Texel's prebuilt core (stock)" >> "$GITHUB_STEP_SUMMARY"
+        run: |
+          echo "Switch core: upstream Texel's prebuilt core (stock)" >> "$GITHUB_STEP_SUMMARY"
 
       # ---- the app ----
       - name: Generate the Xcode project
