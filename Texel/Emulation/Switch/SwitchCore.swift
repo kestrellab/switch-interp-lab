@@ -159,6 +159,8 @@ final class SwitchCore: @unchecked Sendable {
     /// (MeloNX patch 0026), for the performance overlay. Nil in older engines.
     let cpuInstructions: (@convention(c) () -> UInt64)?
     let cpuBusyNanoseconds: (@convention(c) () -> UInt64)?
+    /// The most interpreter time one guest thread used since the previous call.
+    let cpuBusiestNanoseconds: (@convention(c) () -> UInt64)?
     typealias KeyboardCallback = @convention(c) (Int32, UnsafePointer<CChar>?, UnsafePointer<CChar>?, UnsafePointer<CChar>?,
                                                  UnsafePointer<CChar>?, Int32, Int32, Int32) -> Void
 
@@ -183,6 +185,7 @@ final class SwitchCore: @unchecked Sendable {
         volume = optional("texel_switch_volume")
         cpuInstructions = optional("texel_switch_cpu_insns")
         cpuBusyNanoseconds = optional("texel_switch_cpu_busy_ns")
+        cpuBusiestNanoseconds = optional("texel_switch_cpu_busiest_ns")
     }
 
     static func importKeys(_ url: URL, to destination: URL = SwitchCore.keysURL) throws {
@@ -250,6 +253,8 @@ final class SwitchSession {
     /// cores' worth of time the interpreter used (1.0 = one core busy the whole second). Nil without patch 0026.
     private(set) var cpuMIPS: Double?
     private(set) var cpuCores: Double?
+    /// Share of the second the busiest guest thread spent in the interpreter (1 = never waited).
+    private(set) var cpuBusiest: Double?
     @ObservationIgnored private var cpuMark: (insns: UInt64, busy: UInt64)?
     @ObservationIgnored private var frameRateMark: (time: TimeInterval, frames: Int64)?
     private var core: SwitchCore?
@@ -483,9 +488,11 @@ final class SwitchSession {
         measuredFPS = Double(frames - mark.frames) / seconds
         frameRateMark = (now, frames)
         if let insns = core?.cpuInstructions?(), let busy = core?.cpuBusyNanoseconds?() {
+            let busiest = core?.cpuBusiestNanoseconds?()
             if let last = cpuMark, insns >= last.insns, busy >= last.busy {
                 cpuMIPS = Double(insns - last.insns) / seconds / 1e6
                 cpuCores = Double(busy - last.busy) / seconds / 1e9
+                cpuBusiest = busiest.map { Double($0) / seconds / 1e9 }
             }
             cpuMark = (insns, busy)
         }

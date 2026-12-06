@@ -216,7 +216,8 @@ struct SwitchPlayerView: View {
                                     FrameRateBadge(fps: session.measuredFPS)
                                     if let mips = session.cpuMIPS, let cores = session.cpuCores {
                                         // Guest instructions per second, and how many cores the interpreter kept busy.
-                                        Text(verbatim: String(format: "CPU %.0f MIPS · %.2f cores", mips, cores))
+                                        let busiest = session.cpuBusiest.map { String(format: " · top %.0f%%", min($0, 1) * 100) } ?? ""
+                                        Text(verbatim: String(format: "CPU %.0f MIPS · %.2f cores", mips, cores) + busiest)
                                             .font(Theme.mono(12, weight: .bold))
                                             .monospacedDigit()
                                             .foregroundStyle(.white.opacity(0.85))
