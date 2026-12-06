@@ -1359,6 +1359,21 @@ retry:;
             ended = false;
             continue;
         }
+        // BL to a function in the same page: the call doesn't end the block. Its record only sets X30 to the return
+        // address, and decoding goes on in the function, whose RET ends the block as usual. Either direction: the
+        // block's instruction limit ends decoding even if the function calls itself.
+        if (rec->handler == a64_op_bl && ((rec->imm ^ (cur_pc - 4u)) >> 12) == 0u && count < A64_MAX_BLOCK_INSNS) {
+            uint64_t callee = rec->imm;
+            rec->handler = a64_op_movi64;
+            rec->rd = 30u;
+            rec->imm = cur_pc; // the instruction after the BL
+            rec->aux = 0u;
+            rec->imm2 = 0u;
+            done[total_ops++] = (uint8_t)count;
+            cur_pc = callee;
+            ended = false;
+            continue;
+        }
         // A compare followed by its B.cond becomes one record.
         if (total_ops > 0u && a64_fuse_compare_branch(rec - 1, rec)) done[total_ops - 1u] = (uint8_t)count;
         else done[total_ops++] = (uint8_t)count;
