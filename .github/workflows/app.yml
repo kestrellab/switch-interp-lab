@@ -13,9 +13,9 @@ on:
   workflow_dispatch:
     inputs:
       engine:
-        description: Switch interpreter (new = this commit's, stock = upstream Texel's prebuilt core)
+        description: Switch interpreter (new = this commit's, stock = upstream Texel's prebuilt core, profile = this commit's, counting instructions into Files > Kestrel Lab > a64-profile.txt; slower, for one test session)
         type: choice
-        options: [new, stock]
+        options: [new, stock, profile]
         default: new
 
 permissions:
@@ -52,11 +52,11 @@ jobs:
 
       # ---- the Switch core with this commit's interpreter ----
       - uses: actions/setup-dotnet@v4
-        if: env.ENGINE == 'new'
+        if: env.ENGINE != 'stock'
         with:
           dotnet-version: "10.0.x"
       - name: Cache MeloNX, NuGet packages and Unicorn
-        if: env.ENGINE == 'new'
+        if: env.ENGINE != 'stock'
         uses: actions/cache@v4
         with:
           path: |
@@ -69,7 +69,7 @@ jobs:
       # starforgejo.dev refuses GitHub's machines, so the pinned MeloNX checkout (sparse, with its git metadata, as
       # prepare-melonx.sh makes it) comes from this repository's release vendor-melonx-13700519.
       - name: MeloNX source
-        if: env.ENGINE == 'new'
+        if: env.ENGINE != 'stock'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -85,7 +85,7 @@ jobs:
           fi
           git -C Vendor/MeloNX rev-parse HEAD
       - name: Build the Switch core (device slice)
-        if: env.ENGINE == 'new'
+        if: env.ENGINE != 'stock'
         run: |
           set -euo pipefail
           # Texel's core builds with .NET 10; the runner also has a newer SDK, which would be picked by default.
@@ -93,8 +93,12 @@ jobs:
           echo "{\"sdk\": {\"version\": \"$v\", \"rollForward\": \"latestPatch\"}}" > global.json
           dotnet --info | head -20
           dotnet workload install mobile-librarybuilder 2>&1 | tail -3 || echo "::warning::no mobile-librarybuilder workload"
+          dir=Vendor/build-switch/iphoneos
+          if [[ "$ENGINE" == profile ]]; then export A64_PROFILE=1; dir+=-profile; fi
           JOBS=$(sysctl -n hw.ncpu) Tools/build_core_switch.sh iphoneos
-          new="Vendor/build-switch/iphoneos/TexelSwitch.framework"
+          # the engine with its symbols, to turn the profile's handler offsets into names
+          mkdir -p engine-symbols && cp -R "$dir"/runtime/Texel.Switch.dylib* engine-symbols/ 2>/dev/null || true
+          new="$dir/TexelSwitch.framework"
           old="Cores/TexelSwitch.xcframework/ios-arm64/TexelSwitch.framework"
           echo "stock core: $(shasum -a 256 "$old/TexelSwitch" | cut -c1-16) $(stat -f %z "$old/TexelSwitch") bytes"
           echo "new core:   $(shasum -a 256 "$new/TexelSwitch" | cut -c1-16) $(stat -f %z "$new/TexelSwitch") bytes"
@@ -116,6 +120,7 @@ jobs:
           sdk=$(xcrun --sdk iphoneos --show-sdk-version)
           conds='$(inherited)'
           if [[ "$(printf '%s\n27.1\n' "$sdk" | sort -V | head -1)" != "27.1" ]]; then conds+=' KESTREL_OLD_SDK'; fi
+          if [[ "$ENGINE" == profile ]]; then conds+=' KESTREL_PROFILE'; fi
           echo "iOS SDK $sdk, Swift conditions: $conds"
           xcodebuild -project Texel.xcodeproj -scheme Texel -configuration Release \
             SWIFT_ACTIVE_COMPILATION_CONDITIONS="$conds" \
@@ -173,3 +178,9 @@ jobs:
           name: logs
           path: "*.log"
           retention-days: 7
+      - uses: actions/upload-artifact@v4
+        if: success() && env.ENGINE != 'stock'
+        with:
+          name: engine-symbols
+          path: engine-symbols
+          retention-days: 90
