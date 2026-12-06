@@ -166,7 +166,6 @@ struct A64State {
     int32_t test_budget;  // instruction budget for the next a64_run call instead of the usual slice (nx_cpu_run_for)
     uint32_t cache_epoch; // local snapshot of shared cache epoch
     uint32_t attention_seen; // g_a64_attention when this thread last looked at its interrupt flag and the memory epoch
-    uintptr_t *pred;         // A64_PRED_SIZE guessed host offsets of loads (a64_pred_read_hit)
 
     // 128-bit SIMD/FP registers (16-byte aligned)
     _Alignas(16) A64Vec v[32];
@@ -227,6 +226,9 @@ struct A64State {
     A64TlbEntry tlb_w[A64_TLB_SIZE];
     // Branch-target table: first record of the block last entered at a PC with this index, or the empty block.
     const A64Op *btb[A64_BTB_SIZE];
+    // Guessed host offsets of loads (a64_pred_read_hit). In the state itself, not behind a pointer, so a guess is one
+    // load away from the instruction record: the data load's address doesn't wait for a pointer to the table first.
+    uintptr_t pred[A64_PRED_SIZE];
 };
 
 // Condition check lookup table: bit i set iff cond passes for (nzcv >> 28) == i.
