@@ -772,9 +772,19 @@ A64_SPECIALISED_HANDLERS(A64_DECLARE_HANDLER)
     X(ldr64_uimm, mov_reg64) X(mov_reg64, blr) X(movi64, movk32) X(ldrb_uimm, strb_uimm) \
     X(strb_uimm, ldrb_uimm) X(ldr32_uimm, str32_uimm) X(str32_uimm, ldr32_uimm) X(add64_imm, mov_reg64) \
     X(mov_reg64, add64_imm) X(mov_reg32, sub32_imm) X(sub32_imm, cbz32) X(cbz32, add64_imm) \
-    X(add64_rr, ldrb_uimm)     X(and32_rr, and32_imm) X(and32_imm, cbnz32) X(add64_imm, cmp32_imm_bcond) X(movk64, movk64)     X(madd64, madd64) X(ubfm32, mov_reg32) X(mov_reg32, ubfm32) X(ldrb_uimm, cmp32_rr_bcond)     X(sub32_imm, mov_reg32) X(ldr64_uimm, add64_rr) X(add64_rr, cmp64_rr_bcond) X(movk32, madd64)
+    X(add64_rr, ldrb_uimm)     X(and32_rr, and32_imm) X(and32_imm, cbnz32) X(add64_imm, cmp32_imm_bcond) X(movk64, movk64)     X(madd64, madd64) X(ubfm32, mov_reg32) X(mov_reg32, ubfm32) X(ldrb_uimm, cmp32_rr_bcond)     X(sub32_imm, mov_reg32) X(ldr64_uimm, add64_rr) X(add64_rr, cmp64_rr_bcond) X(movk32, madd64) \
+    X(add64_imm, br) X(ldr64_uimm, blr) X(mov_reg64, mov_reg32) X(add64_imm, add64_rr) \
+    X(add64_imm, bl) X(add64_rr, ldr64_uimm) X(ldr64_uimm, ldrsw_uimm) X(ldrsw_uimm, add64_rr) \
+    X(add32_imm, cbnz32) X(strb_uimm, ret) X(ldrb_uimm, ldrb_uimm) X(ldrb_uimm, sub32_imm) X(movi64, movk64)
 #define A64_DECLARE_PAIR(first, second) void a64_op_##first##_then_##second(A64State *s, const A64Op *op);
 A64_FUSED_PAIRS(A64_DECLARE_PAIR)
+// Runs of three, from Mario Kart 8 Deluxe: tried before pairs at each position (a64_fuse_pairs).
+#define A64_FUSED_TRIPLES(X) \
+    X(movi64, ldr64_uimm, ldr64_uimm) X(ldr64_uimm, ldr64_uimm, ldr64_uimm) X(ldp64, ldp64, ldp64) \
+    X(stp64, stp64, stp64) X(mov_reg64, mov_reg64, mov_reg64) X(add64_imm, add64_imm, add64_imm) \
+    X(stp64, add64_imm, add64_imm) X(and32_imm, ldrb_uimm, cbz32)
+#define A64_DECLARE_TRIPLE(a, b, c) void a64_op_##a##_then_##b##_then_##c(A64State *s, const A64Op *op);
+A64_FUSED_TRIPLES(A64_DECLARE_TRIPLE)
 #endif
 uint64_t a64_fused_pairs(void);
 

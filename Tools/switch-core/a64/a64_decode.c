@@ -1368,9 +1368,28 @@ static void a64_pair_hash_build(void) {
 static void a64_fuse_pairs(A64Op *ops, uint32_t count) {
 #if defined(__aarch64__)
     pthread_once(&g_pair_hash_once, a64_pair_hash_build);
+    static const struct { A64Handler a, b, c, all; } triples[] = {
+#define A64_TRIPLE_ROW(a, b, c) { a64_op_##a, a64_op_##b, a64_op_##c, a64_op_##a##_then_##b##_then_##c },
+        A64_FUSED_TRIPLES(A64_TRIPLE_ROW)
+#undef A64_TRIPLE_ROW
+    };
     uint32_t fused = 0;
     for (uint32_t i = 0; i + 1u < count; i++) {
         A64Handler a = ops[i].handler, b = ops[i + 1u].handler;
+        if (i + 2u < count) {
+            A64Handler c = ops[i + 2u].handler;
+            bool taken = false;
+            for (uint32_t t = 0; t < sizeof(triples) / sizeof(triples[0]); t++) {
+                if (triples[t].a == a && triples[t].b == b && triples[t].c == c) {
+                    ops[i].handler = triples[t].all;
+                    fused++;
+                    i += 2u; // both following instructions are taken
+                    taken = true;
+                    break;
+                }
+            }
+            if (taken) continue;
+        }
         for (uint32_t j = a64_pair_slot(a, b);; j = (j + 1u) & (A64_PAIR_HASH_SIZE - 1u)) {
             const A64PairRow *row = &g_pair_hash[j];
             if (!row->first) break;
