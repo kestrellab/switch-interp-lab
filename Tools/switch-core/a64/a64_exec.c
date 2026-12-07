@@ -2807,8 +2807,6 @@ A64_VEC_PAIR_OPS(q, 16)
 #define A64_DO_bl { s->x[30] = op->imm + (uint64_t)(int64_t)(int32_t)op->aux; A64_JUMP_LINKED(0); }
 #define A64_DO_ret { A64_JUMP_NEXT(s->x[op->rn]); }
 #define A64_DO_blr { uint64_t _target = s->x[op->rn]; s->x[30] = op->imm2; A64_JUMP_NEXT(_target); }
-#define A64_DO_br { A64_JUMP_NEXT(s->x[op->rn]); }
-#define A64_DO_ldrsw_uimm A64_DO_GPR_LOAD(uint32_t, (uint64_t)(int64_t)(int32_t)v, a64_slow_ldrsw_uimm)
 
 #define A64_DEFINE_PAIR(first, second) \
 void a64_op_##first##_then_##second(A64State *s, const A64Op *op) { \
@@ -2819,19 +2817,4 @@ void a64_op_##first##_then_##second(A64State *s, const A64Op *op) { \
     A64_NEXT(); \
 }
 A64_FUSED_PAIRS(A64_DEFINE_PAIR)
-
-// Three in a row. As with pairs, the second and third records keep their own handlers, so a slow path taken in any
-// part continues from that part's record.
-#define A64_DEFINE_TRIPLE(a, b, c) \
-void a64_op_##a##_then_##b##_then_##c(A64State *s, const A64Op *op) { \
-    A64_DO_##a \
-    op++; \
-    A64_PROF_OP(op); \
-    A64_DO_##b \
-    op++; \
-    A64_PROF_OP(op); \
-    A64_DO_##c \
-    A64_NEXT(); \
-}
-A64_FUSED_TRIPLES(A64_DEFINE_TRIPLE)
 #endif
