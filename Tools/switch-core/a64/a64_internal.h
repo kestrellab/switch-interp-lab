@@ -170,13 +170,6 @@ struct A64State {
     int32_t test_budget;  // instruction budget for the next a64_run call instead of the usual slice (nx_cpu_run_for)
     uint32_t cache_epoch; // local snapshot of shared cache epoch
     uint32_t attention_seen; // g_a64_attention when this thread last looked at its interrupt flag and the memory epoch
-    // Direct view of guest memory for loads (a64_fastmem.h): guest address va reads fm_base + va when va < fm_limit.
-    // fm_limit is 0 when the view is off for this thread.
-    const uint8_t *fm_base;
-    uint64_t fm_limit;
-    uint32_t fm_demoted; // load records sent back to the TLB path since this thread last cleared its guesses
-    const A64Op *fm_fault_op; // the load that last faulted in the view, until a64_read_slow hands it to a64_fm_note
-    uint64_t fm_fault_va;
 
     // 128-bit SIMD/FP registers (16-byte aligned)
     _Alignas(16) A64Vec v[32];
@@ -538,12 +531,6 @@ void a64_code_note_change(uint64_t first_page, uint64_t page_count);
 uint64_t a64_cache_mapping_resets(void);
 uint64_t a64_cache_mapping_kept(void);
 int a64_cache_format_counts(char *buf, int cap);
-// Direct view of guest memory for loads (a64_fastmem.h, in a64_exec.c).
-void a64_fm_attach(A64State *s);
-void a64_fm_detach(A64State *s);
-void a64_fm_changed(uint64_t first_page, uint64_t page_count);
-void a64_fm_note(A64State *s, uint64_t va, unsigned size);
-int a64_fm_format(char *buf, int cap);
 uint64_t a64_single_steps(void);
 void a64_memory_sync(A64State *s, uint32_t epoch);
 static inline void a64_check_memory_epoch(A64State *s) {
