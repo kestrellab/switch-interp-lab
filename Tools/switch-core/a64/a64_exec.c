@@ -234,7 +234,7 @@ uint32_t g_a64_attention;
 
 // What empty branch-target entries point at: a block at PC 1, which is not an instruction address. A guest that does
 // jump to 1 lands in this handler, which hands that PC to a64_run's loop like any other miss (and faults there).
-static void a64_op_empty_block(A64State *s, const A64Op *op) {
+static A64_CC void a64_op_empty_block(A64State *s, const A64Op *op) {
     s->pc = op[-1].imm;
 }
 static const A64Op g_a64_empty_block[2] = { { .imm = 1u }, { .handler = a64_op_empty_block } };
@@ -678,73 +678,73 @@ int a64_run(A64State *s, uint64_t pc, uint32_t limit, uint32_t *trap, uint64_t *
 } while (0)
 
 // ---- Control & Block-End Handlers ----
-void a64_op_nop(A64State *s, const A64Op *op) {
+A64_CC void a64_op_nop(A64State *s, const A64Op *op) {
     A64_NEXT();
 }
 
-void a64_op_block_end(A64State *s, const A64Op *op) {
+A64_CC void a64_op_block_end(A64State *s, const A64Op *op) {
     A64_JUMP_LINKED(0);
 }
 
-void a64_op_b(A64State *s, const A64Op *op) {
+A64_CC void a64_op_b(A64State *s, const A64Op *op) {
     A64_JUMP_LINKED(0);
 }
 
 // aux = the return address minus the target (imm2 is the link).
-void a64_op_bl(A64State *s, const A64Op *op) {
+A64_CC void a64_op_bl(A64State *s, const A64Op *op) {
     s->x[30] = op->imm + (uint64_t)(int64_t)(int32_t)op->aux;
     A64_JUMP_LINKED(0);
 }
 
-void a64_op_br(A64State *s, const A64Op *op) {
+A64_CC void a64_op_br(A64State *s, const A64Op *op) {
     A64_JUMP_NEXT(s->x[op->rn]);
 }
 
-void a64_op_blr(A64State *s, const A64Op *op) {
+A64_CC void a64_op_blr(A64State *s, const A64Op *op) {
     uint64_t target = s->x[op->rn]; // read BEFORE writing X30 (handles BLR X30!)
     s->x[30] = op->imm2;
     A64_JUMP_NEXT(target);
 }
 
-void a64_op_ret(A64State *s, const A64Op *op) {
+A64_CC void a64_op_ret(A64State *s, const A64Op *op) {
     A64_JUMP_NEXT(s->x[op->rn]);
 }
 
-void a64_op_b_cond(A64State *s, const A64Op *op) {
+A64_CC void a64_op_b_cond(A64State *s, const A64Op *op) {
     A64_BRANCH_IF(a64_cond_ok(s->nzcv, op->ra));
 }
 
-void a64_op_cbz64(A64State *s, const A64Op *op) {
+A64_CC void a64_op_cbz64(A64State *s, const A64Op *op) {
     A64_BRANCH_IF((s->x[op->rn] == 0u));
 }
 
-void a64_op_cbnz64(A64State *s, const A64Op *op) {
+A64_CC void a64_op_cbnz64(A64State *s, const A64Op *op) {
     A64_BRANCH_IF((s->x[op->rn] != 0u));
 }
 
-void a64_op_cbz32(A64State *s, const A64Op *op) {
+A64_CC void a64_op_cbz32(A64State *s, const A64Op *op) {
     A64_BRANCH_IF(((uint32_t)s->x[op->rn] == 0u));
 }
 
-void a64_op_cbnz32(A64State *s, const A64Op *op) {
+A64_CC void a64_op_cbnz32(A64State *s, const A64Op *op) {
     A64_BRANCH_IF(((uint32_t)s->x[op->rn] != 0u));
 }
 
-void a64_op_tbz(A64State *s, const A64Op *op) {
+A64_CC void a64_op_tbz(A64State *s, const A64Op *op) {
     A64_BRANCH_IF((((s->x[op->rn] >> (op->aux & 63u)) & 1u) == 0u));
 }
 
-void a64_op_tbnz(A64State *s, const A64Op *op) {
+A64_CC void a64_op_tbnz(A64State *s, const A64Op *op) {
     A64_BRANCH_IF((((s->x[op->rn] >> (op->aux & 63u)) & 1u) != 0u));
 }
 
-void a64_op_svc(A64State *s, const A64Op *op) {
+A64_CC void a64_op_svc(A64State *s, const A64Op *op) {
     s->pc = op->imm;
     s->trap = 2u;
     A64_EVENT(s, A64_EV_SVC, op->imm - 4u, 0);
 }
 
-void a64_op_fallback(A64State *s, const A64Op *op) {
+A64_CC void a64_op_fallback(A64State *s, const A64Op *op) {
     s->pc = op->imm2;
     a64_record_fallback(op->aux);
 #ifdef A64_PROFILE
@@ -760,61 +760,61 @@ void a64_op_fallback(A64State *s, const A64Op *op) {
 }
 
 // ---- Moves ----
-void a64_op_movi64(A64State *s, const A64Op *op) {
+A64_CC void a64_op_movi64(A64State *s, const A64Op *op) {
     s->x[op->rd] = op->imm;
     A64_NEXT();
 }
 
-void a64_op_movk64(A64State *s, const A64Op *op) {
+A64_CC void a64_op_movk64(A64State *s, const A64Op *op) {
     s->x[op->rd] = (s->x[op->rd] & op->imm2) | op->imm;
     A64_NEXT();
 }
 
-void a64_op_movk32(A64State *s, const A64Op *op) {
+A64_CC void a64_op_movk32(A64State *s, const A64Op *op) {
     s->x[op->rd] = (uint32_t)((s->x[op->rd] & op->imm2) | op->imm);
     A64_NEXT();
 }
 
-void a64_op_mov_reg64(A64State *s, const A64Op *op) {
+A64_CC void a64_op_mov_reg64(A64State *s, const A64Op *op) {
     s->x[op->rd] = s->x[op->rn];
     A64_NEXT();
 }
 
-void a64_op_mov_reg32(A64State *s, const A64Op *op) {
+A64_CC void a64_op_mov_reg32(A64State *s, const A64Op *op) {
     s->x[op->rd] = (uint32_t)s->x[op->rn];
     A64_NEXT();
 }
 
 // ---- Arithmetic Immediate ----
-void a64_op_add64_imm(A64State *s, const A64Op *op) {
+A64_CC void a64_op_add64_imm(A64State *s, const A64Op *op) {
     s->x[op->rd] = s->x[op->rn] + op->imm;
     A64_NEXT();
 }
-void a64_op_adds64_imm(A64State *s, const A64Op *op) {
+A64_CC void a64_op_adds64_imm(A64State *s, const A64Op *op) {
     s->x[op->rd] = a64_adds64(s->x[op->rn], op->imm, &s->nzcv);
     A64_NEXT();
 }
-void a64_op_sub64_imm(A64State *s, const A64Op *op) {
+A64_CC void a64_op_sub64_imm(A64State *s, const A64Op *op) {
     s->x[op->rd] = s->x[op->rn] - op->imm;
     A64_NEXT();
 }
-void a64_op_subs64_imm(A64State *s, const A64Op *op) {
+A64_CC void a64_op_subs64_imm(A64State *s, const A64Op *op) {
     s->x[op->rd] = a64_subs64(s->x[op->rn], op->imm, &s->nzcv);
     A64_NEXT();
 }
-void a64_op_add32_imm(A64State *s, const A64Op *op) {
+A64_CC void a64_op_add32_imm(A64State *s, const A64Op *op) {
     s->x[op->rd] = (uint32_t)((uint32_t)s->x[op->rn] + (uint32_t)op->imm);
     A64_NEXT();
 }
-void a64_op_adds32_imm(A64State *s, const A64Op *op) {
+A64_CC void a64_op_adds32_imm(A64State *s, const A64Op *op) {
     s->x[op->rd] = a64_adds32((uint32_t)s->x[op->rn], (uint32_t)op->imm, &s->nzcv);
     A64_NEXT();
 }
-void a64_op_sub32_imm(A64State *s, const A64Op *op) {
+A64_CC void a64_op_sub32_imm(A64State *s, const A64Op *op) {
     s->x[op->rd] = (uint32_t)((uint32_t)s->x[op->rn] - (uint32_t)op->imm);
     A64_NEXT();
 }
-void a64_op_subs32_imm(A64State *s, const A64Op *op) {
+A64_CC void a64_op_subs32_imm(A64State *s, const A64Op *op) {
     s->x[op->rd] = a64_subs32((uint32_t)s->x[op->rn], (uint32_t)op->imm, &s->nzcv);
     A64_NEXT();
 }
@@ -839,35 +839,35 @@ static inline uint32_t a64_shift32_val(uint32_t v, uint32_t stype, uint32_t amt)
     }
 }
 
-void a64_op_add64_reg(A64State *s, const A64Op *op) {
+A64_CC void a64_op_add64_reg(A64State *s, const A64Op *op) {
     s->x[op->rd] = s->x[op->rn] + a64_shift64_val(s->x[op->rm], op->ra, op->aux);
     A64_NEXT();
 }
-void a64_op_adds64_reg(A64State *s, const A64Op *op) {
+A64_CC void a64_op_adds64_reg(A64State *s, const A64Op *op) {
     s->x[op->rd] = a64_adds64(s->x[op->rn], a64_shift64_val(s->x[op->rm], op->ra, op->aux), &s->nzcv);
     A64_NEXT();
 }
-void a64_op_sub64_reg(A64State *s, const A64Op *op) {
+A64_CC void a64_op_sub64_reg(A64State *s, const A64Op *op) {
     s->x[op->rd] = s->x[op->rn] - a64_shift64_val(s->x[op->rm], op->ra, op->aux);
     A64_NEXT();
 }
-void a64_op_subs64_reg(A64State *s, const A64Op *op) {
+A64_CC void a64_op_subs64_reg(A64State *s, const A64Op *op) {
     s->x[op->rd] = a64_subs64(s->x[op->rn], a64_shift64_val(s->x[op->rm], op->ra, op->aux), &s->nzcv);
     A64_NEXT();
 }
-void a64_op_add32_reg(A64State *s, const A64Op *op) {
+A64_CC void a64_op_add32_reg(A64State *s, const A64Op *op) {
     s->x[op->rd] = (uint32_t)((uint32_t)s->x[op->rn] + a64_shift32_val((uint32_t)s->x[op->rm], op->ra, op->aux));
     A64_NEXT();
 }
-void a64_op_adds32_reg(A64State *s, const A64Op *op) {
+A64_CC void a64_op_adds32_reg(A64State *s, const A64Op *op) {
     s->x[op->rd] = a64_adds32((uint32_t)s->x[op->rn], a64_shift32_val((uint32_t)s->x[op->rm], op->ra, op->aux), &s->nzcv);
     A64_NEXT();
 }
-void a64_op_sub32_reg(A64State *s, const A64Op *op) {
+A64_CC void a64_op_sub32_reg(A64State *s, const A64Op *op) {
     s->x[op->rd] = (uint32_t)((uint32_t)s->x[op->rn] - a64_shift32_val((uint32_t)s->x[op->rm], op->ra, op->aux));
     A64_NEXT();
 }
-void a64_op_subs32_reg(A64State *s, const A64Op *op) {
+A64_CC void a64_op_subs32_reg(A64State *s, const A64Op *op) {
     s->x[op->rd] = a64_subs32((uint32_t)s->x[op->rn], a64_shift32_val((uint32_t)s->x[op->rm], op->ra, op->aux), &s->nzcv);
     A64_NEXT();
 }
@@ -875,19 +875,19 @@ void a64_op_subs32_reg(A64State *s, const A64Op *op) {
 // Fused CMP + B.cond (see a64_fuse_compare_branch in a64_decode.c): sets NZCV exactly as the compare does, then
 // branches, saving one handler dispatch. rd = condition, imm = taken target; aux holds the compare's immediate or
 // shift amount below the exit count in its top byte.
-void a64_op_cmp64_imm_bcond(A64State *s, const A64Op *op) {
+A64_CC void a64_op_cmp64_imm_bcond(A64State *s, const A64Op *op) {
     (void)a64_subs64(s->x[op->rn], (uint64_t)(op->aux & 0xFFFFFFu), &s->nzcv);
     A64_BRANCH_IF(a64_cond_ok(s->nzcv, op->rd));
 }
-void a64_op_cmp32_imm_bcond(A64State *s, const A64Op *op) {
+A64_CC void a64_op_cmp32_imm_bcond(A64State *s, const A64Op *op) {
     (void)a64_subs32((uint32_t)s->x[op->rn], op->aux & 0xFFFFFFu, &s->nzcv);
     A64_BRANCH_IF(a64_cond_ok(s->nzcv, op->rd));
 }
-void a64_op_cmp64_reg_bcond(A64State *s, const A64Op *op) {
+A64_CC void a64_op_cmp64_reg_bcond(A64State *s, const A64Op *op) {
     (void)a64_subs64(s->x[op->rn], a64_shift64_val(s->x[op->rm], op->ra, op->aux & 63u), &s->nzcv);
     A64_BRANCH_IF(a64_cond_ok(s->nzcv, op->rd));
 }
-void a64_op_cmp32_reg_bcond(A64State *s, const A64Op *op) {
+A64_CC void a64_op_cmp32_reg_bcond(A64State *s, const A64Op *op) {
     (void)a64_subs32((uint32_t)s->x[op->rn], a64_shift32_val((uint32_t)s->x[op->rm], op->ra, op->aux & 63u), &s->nzcv);
     A64_BRANCH_IF(a64_cond_ok(s->nzcv, op->rd));
 }
@@ -907,7 +907,7 @@ static inline uint64_t a64_extend_val(uint64_t v, uint32_t option, uint32_t shif
     return r << shift;
 }
 
-void a64_op_addsub64_ext(A64State *s, const A64Op *op) {
+A64_CC void a64_op_addsub64_ext(A64State *s, const A64Op *op) {
     uint64_t a = s->x[op->rn];
     uint64_t b = a64_extend_val(s->x[op->rm], op->ra & 7u, op->aux);
     bool is_sub = (op->ra & 16u) != 0u;
@@ -917,7 +917,7 @@ void a64_op_addsub64_ext(A64State *s, const A64Op *op) {
     A64_NEXT();
 }
 
-void a64_op_addsub32_ext(A64State *s, const A64Op *op) {
+A64_CC void a64_op_addsub32_ext(A64State *s, const A64Op *op) {
     uint32_t a = (uint32_t)s->x[op->rn];
     uint32_t b = (uint32_t)a64_extend_val(s->x[op->rm], op->ra & 7u, op->aux);
     bool is_sub = (op->ra & 16u) != 0u;
@@ -927,7 +927,7 @@ void a64_op_addsub32_ext(A64State *s, const A64Op *op) {
     A64_NEXT();
 }
 
-void a64_op_adc_sbc(A64State *s, const A64Op *op) {
+A64_CC void a64_op_adc_sbc(A64State *s, const A64Op *op) {
     bool is64 = (op->ra & 4u) != 0u;
     bool is_sub = (op->ra & 2u) != 0u;
     bool S = (op->ra & 1u) != 0u;
@@ -946,26 +946,26 @@ void a64_op_adc_sbc(A64State *s, const A64Op *op) {
 }
 
 // ---- Logical Immediate & Shifted Reg ----
-void a64_op_and64_imm(A64State *s, const A64Op *op) { s->x[op->rd] = s->x[op->rn] & op->imm; A64_NEXT(); }
-void a64_op_orr64_imm(A64State *s, const A64Op *op) { s->x[op->rd] = s->x[op->rn] | op->imm; A64_NEXT(); }
-void a64_op_eor64_imm(A64State *s, const A64Op *op) { s->x[op->rd] = s->x[op->rn] ^ op->imm; A64_NEXT(); }
-void a64_op_ands64_imm(A64State *s, const A64Op *op) {
+A64_CC void a64_op_and64_imm(A64State *s, const A64Op *op) { s->x[op->rd] = s->x[op->rn] & op->imm; A64_NEXT(); }
+A64_CC void a64_op_orr64_imm(A64State *s, const A64Op *op) { s->x[op->rd] = s->x[op->rn] | op->imm; A64_NEXT(); }
+A64_CC void a64_op_eor64_imm(A64State *s, const A64Op *op) { s->x[op->rd] = s->x[op->rn] ^ op->imm; A64_NEXT(); }
+A64_CC void a64_op_ands64_imm(A64State *s, const A64Op *op) {
     uint64_t r = s->x[op->rn] & op->imm;
     s->x[op->rd] = r;
     s->nzcv = a64_flags_nz64(r);
     A64_NEXT();
 }
-void a64_op_and32_imm(A64State *s, const A64Op *op) { s->x[op->rd] = (uint32_t)s->x[op->rn] & (uint32_t)op->imm; A64_NEXT(); }
-void a64_op_orr32_imm(A64State *s, const A64Op *op) { s->x[op->rd] = (uint32_t)s->x[op->rn] | (uint32_t)op->imm; A64_NEXT(); }
-void a64_op_eor32_imm(A64State *s, const A64Op *op) { s->x[op->rd] = (uint32_t)s->x[op->rn] ^ (uint32_t)op->imm; A64_NEXT(); }
-void a64_op_ands32_imm(A64State *s, const A64Op *op) {
+A64_CC void a64_op_and32_imm(A64State *s, const A64Op *op) { s->x[op->rd] = (uint32_t)s->x[op->rn] & (uint32_t)op->imm; A64_NEXT(); }
+A64_CC void a64_op_orr32_imm(A64State *s, const A64Op *op) { s->x[op->rd] = (uint32_t)s->x[op->rn] | (uint32_t)op->imm; A64_NEXT(); }
+A64_CC void a64_op_eor32_imm(A64State *s, const A64Op *op) { s->x[op->rd] = (uint32_t)s->x[op->rn] ^ (uint32_t)op->imm; A64_NEXT(); }
+A64_CC void a64_op_ands32_imm(A64State *s, const A64Op *op) {
     uint32_t r = (uint32_t)s->x[op->rn] & (uint32_t)op->imm;
     s->x[op->rd] = r;
     s->nzcv = a64_flags_nz32(r);
     A64_NEXT();
 }
 
-void a64_op_logic64_reg(A64State *s, const A64Op *op) {
+A64_CC void a64_op_logic64_reg(A64State *s, const A64Op *op) {
     uint64_t a = s->x[op->rn];
     uint64_t b = a64_shift64_val(s->x[op->rm], op->ra & 3u, op->aux);
     if (op->ra & 4u) b = ~b;
@@ -981,7 +981,7 @@ void a64_op_logic64_reg(A64State *s, const A64Op *op) {
     A64_NEXT();
 }
 
-void a64_op_logic32_reg(A64State *s, const A64Op *op) {
+A64_CC void a64_op_logic32_reg(A64State *s, const A64Op *op) {
     uint32_t a = (uint32_t)s->x[op->rn];
     uint32_t b = a64_shift32_val((uint32_t)s->x[op->rm], op->ra & 3u, op->aux);
     if (op->ra & 4u) b = ~b;
@@ -998,7 +998,7 @@ void a64_op_logic32_reg(A64State *s, const A64Op *op) {
 }
 
 // ---- Shifts, Bitfield, Extract, Mul/Div, CSEL, CCMP, Bitops ----
-void a64_op_shift64(A64State *s, const A64Op *op) {
+A64_CC void a64_op_shift64(A64State *s, const A64Op *op) {
     uint64_t a = s->x[op->rn];
     uint32_t amt = (uint32_t)s->x[op->rm] & 63u;
     uint64_t r;
@@ -1016,7 +1016,7 @@ void a64_op_shift64(A64State *s, const A64Op *op) {
 // ra = size (0 B, 1 H, 2 W, 3 X) | Castagnoli << 2.
 #if defined(__aarch64__)
 __attribute__((target("crc")))
-void a64_op_crc32(A64State *s, const A64Op *op) {
+A64_CC void a64_op_crc32(A64State *s, const A64Op *op) {
     uint32_t acc = (uint32_t)s->x[op->rn], r;
     uint64_t v = s->x[op->rm];
     switch (op->ra) {
@@ -1033,7 +1033,7 @@ void a64_op_crc32(A64State *s, const A64Op *op) {
     A64_NEXT();
 }
 #else
-void a64_op_crc32(A64State *s, const A64Op *op) {
+A64_CC void a64_op_crc32(A64State *s, const A64Op *op) {
     uint32_t acc = (uint32_t)s->x[op->rn], poly = (op->ra & 4u) ? 0x82F63B78u : 0xEDB88320u;
     uint64_t v = s->x[op->rm];
     for (uint32_t i = 0; i < (8u << (op->ra & 3u)); i++) {
@@ -1045,7 +1045,7 @@ void a64_op_crc32(A64State *s, const A64Op *op) {
 }
 #endif
 
-void a64_op_shift32(A64State *s, const A64Op *op) {
+A64_CC void a64_op_shift32(A64State *s, const A64Op *op) {
     uint32_t a = (uint32_t)s->x[op->rn];
     uint32_t amt = (uint32_t)s->x[op->rm] & 31u;
     uint32_t r;
@@ -1059,7 +1059,7 @@ void a64_op_shift32(A64State *s, const A64Op *op) {
     A64_NEXT();
 }
 
-void a64_op_bfm64(A64State *s, const A64Op *op) {
+A64_CC void a64_op_bfm64(A64State *s, const A64Op *op) {
     uint64_t src = s->x[op->rn];
     uint32_t immr = op->aux >> 8;
     uint32_t imms = op->aux & 63u;
@@ -1072,7 +1072,7 @@ void a64_op_bfm64(A64State *s, const A64Op *op) {
     A64_NEXT();
 }
 
-void a64_op_bfm32(A64State *s, const A64Op *op) {
+A64_CC void a64_op_bfm32(A64State *s, const A64Op *op) {
     uint32_t src = (uint32_t)s->x[op->rn];
     uint32_t immr = op->aux >> 8;
     uint32_t imms = op->aux & 31u;
@@ -1085,21 +1085,21 @@ void a64_op_bfm32(A64State *s, const A64Op *op) {
     A64_NEXT();
 }
 
-void a64_op_extr64(A64State *s, const A64Op *op) {
+A64_CC void a64_op_extr64(A64State *s, const A64Op *op) {
     uint32_t lsb = op->aux;
     uint64_t hi = s->x[op->rn], lo = s->x[op->rm];
     s->x[op->rd] = lsb ? ((lo >> lsb) | (hi << (64u - lsb))) : lo;
     A64_NEXT();
 }
 
-void a64_op_extr32(A64State *s, const A64Op *op) {
+A64_CC void a64_op_extr32(A64State *s, const A64Op *op) {
     uint32_t lsb = op->aux;
     uint32_t hi = (uint32_t)s->x[op->rn], lo = (uint32_t)s->x[op->rm];
     s->x[op->rd] = lsb ? ((lo >> lsb) | (hi << (32u - lsb))) : lo;
     A64_NEXT();
 }
 
-void a64_op_mul_div(A64State *s, const A64Op *op) {
+A64_CC void a64_op_mul_div(A64State *s, const A64Op *op) {
     bool is64 = (op->ra & 16u) != 0u;
     uint32_t kind = op->ra & 15u;
     uint64_t rn = s->x[op->rn], rm = s->x[op->rm], ra = s->x[op->aux];
@@ -1135,7 +1135,7 @@ void a64_op_mul_div(A64State *s, const A64Op *op) {
     A64_NEXT();
 }
 
-void a64_op_csel64(A64State *s, const A64Op *op) {
+A64_CC void a64_op_csel64(A64State *s, const A64Op *op) {
     if (a64_cond_ok(s->nzcv, op->aux)) {
         s->x[op->rd] = s->x[op->rn];
     } else {
@@ -1148,7 +1148,7 @@ void a64_op_csel64(A64State *s, const A64Op *op) {
     A64_NEXT();
 }
 
-void a64_op_csel32(A64State *s, const A64Op *op) {
+A64_CC void a64_op_csel32(A64State *s, const A64Op *op) {
     if (a64_cond_ok(s->nzcv, op->aux)) {
         s->x[op->rd] = (uint32_t)s->x[op->rn];
     } else {
@@ -1161,7 +1161,7 @@ void a64_op_csel32(A64State *s, const A64Op *op) {
     A64_NEXT();
 }
 
-void a64_op_ccmp(A64State *s, const A64Op *op) {
+A64_CC void a64_op_ccmp(A64State *s, const A64Op *op) {
     uint32_t cond = op->aux >> 4;
     if (a64_cond_ok(s->nzcv, cond)) {
         bool is64 = (op->ra & 8u) != 0u;
@@ -1182,7 +1182,7 @@ void a64_op_ccmp(A64State *s, const A64Op *op) {
     A64_NEXT();
 }
 
-void a64_op_bitops(A64State *s, const A64Op *op) {
+A64_CC void a64_op_bitops(A64State *s, const A64Op *op) {
     bool is64 = (op->ra & 16u) != 0u;
     uint32_t kind = op->ra & 15u;
     uint64_t v = s->x[op->rn];
@@ -1280,7 +1280,7 @@ A64_INLINE bool a64_pred_read_hit(A64State *s, const A64Op *op, uint64_t va, uin
 // are). One record does all four: imm = page (the ADRP's value), rd = A, rm = B, aux = o. If the GOT entry's page
 // isn't in the TLB, the ADRP alone runs and the records after it take over, as if nothing had been fused. The block
 // was charged for all four instructions when it was entered, and the BR ends it, so nothing goes back to the budget.
-void a64_op_plt_stub(A64State *s, const A64Op *op) {
+A64_CC void a64_op_plt_stub(A64State *s, const A64Op *op) {
     uint64_t got = op->imm + op->aux;
     const uint8_t *p;
     if (__builtin_expect(!a64_pred_read_hit(s, op, got, 8, &p), 0)) A64_MUSTTAIL return a64_op_movi64(s, op);
@@ -1294,13 +1294,13 @@ void a64_op_plt_stub(A64State *s, const A64Op *op) {
 // LDR/LDUR and STR/STUR of X, W and B registers with an immediate offset. EXPR turns the loaded value v into the
 // register value.
 #define A64_GPR_LOAD_OP(NAME, TYPE, EXPR) \
-A64_NOINLINE static void a64_slow_##NAME(A64State *s, const A64Op *op) { \
+A64_NOINLINE static A64_CC void a64_slow_##NAME(A64State *s, const A64Op *op) { \
     TYPE v = 0; \
     if (!a64_read_slow(s, s->x[op->rn] + op->imm, &v, sizeof(TYPE))) { s->pc = op->imm2; return; } \
     s->x[op->rd] = (EXPR); \
     A64_NEXT(); \
 } \
-void a64_op_##NAME(A64State *s, const A64Op *op) { \
+A64_CC void a64_op_##NAME(A64State *s, const A64Op *op) { \
     const uint8_t *p; \
     if (A64_UNLIKELY(!a64_pred_read_hit(s, op, s->x[op->rn] + op->imm, sizeof(TYPE), &p))) A64_GO_SLOW(a64_slow_##NAME); \
     TYPE v; \
@@ -1309,12 +1309,12 @@ void a64_op_##NAME(A64State *s, const A64Op *op) { \
     A64_NEXT(); \
 }
 #define A64_GPR_STORE_OP(NAME, TYPE) \
-A64_NOINLINE static void a64_slow_##NAME(A64State *s, const A64Op *op) { \
+A64_NOINLINE static A64_CC void a64_slow_##NAME(A64State *s, const A64Op *op) { \
     TYPE v = (TYPE)s->x[op->rd]; \
     if (!a64_write_slow(s, s->x[op->rn] + op->imm, &v, sizeof(TYPE))) { s->pc = op->imm2; return; } \
     A64_NEXT(); \
 } \
-void a64_op_##NAME(A64State *s, const A64Op *op) { \
+A64_CC void a64_op_##NAME(A64State *s, const A64Op *op) { \
     uint8_t *p; \
     if (A64_UNLIKELY(!a64_tlb_write_hit(s, s->x[op->rn] + op->imm, sizeof(TYPE), &p))) A64_GO_SLOW(a64_slow_##NAME); \
     TYPE v = (TYPE)s->x[op->rd]; \
@@ -1379,7 +1379,7 @@ A64_INLINE void a64_ldst_gpr_direct(A64State *s, uint8_t *p, uint8_t rd, uint32_
     s->x[rd] = res;
 }
 
-A64_NOINLINE static void a64_slow_ldst_gpr(A64State *s, const A64Op *op) {
+A64_NOINLINE static A64_CC void a64_slow_ldst_gpr(A64State *s, const A64Op *op) {
     uint32_t size = (op->ra >> 4) & 3u;
     uint32_t opc = (op->ra >> 2) & 3u;
     uint32_t mode = op->ra & 3u; // 0=off, 1=post, 2=pre
@@ -1389,7 +1389,7 @@ A64_NOINLINE static void a64_slow_ldst_gpr(A64State *s, const A64Op *op) {
     if (mode != 0u) s->x[op->rn] = base + op->imm;
     A64_NEXT();
 }
-void a64_op_ldst_gpr(A64State *s, const A64Op *op) {
+A64_CC void a64_op_ldst_gpr(A64State *s, const A64Op *op) {
     uint32_t size = (op->ra >> 4) & 3u;
     uint32_t opc = (op->ra >> 2) & 3u;
     uint32_t mode = op->ra & 3u; // 0=off, 1=post, 2=pre
@@ -1402,7 +1402,7 @@ void a64_op_ldst_gpr(A64State *s, const A64Op *op) {
     A64_NEXT();
 }
 
-A64_NOINLINE static void a64_slow_ldst_gpr_reg(A64State *s, const A64Op *op) {
+A64_NOINLINE static A64_CC void a64_slow_ldst_gpr_reg(A64State *s, const A64Op *op) {
     uint32_t size = (op->ra >> 4) & 3u;
     uint32_t opc = (op->ra >> 2) & 3u;
     uint32_t option = op->aux >> 1;
@@ -1411,7 +1411,7 @@ A64_NOINLINE static void a64_slow_ldst_gpr_reg(A64State *s, const A64Op *op) {
     if (__builtin_expect(!a64_do_ldst_gpr(s, va, op->rd, size, opc), 0)) { s->pc = op->imm2; return; }
     A64_NEXT();
 }
-void a64_op_ldst_gpr_reg(A64State *s, const A64Op *op) {
+A64_CC void a64_op_ldst_gpr_reg(A64State *s, const A64Op *op) {
     uint32_t size = (op->ra >> 4) & 3u;
     uint32_t opc = (op->ra >> 2) & 3u;
     uint32_t option = op->aux >> 1;
@@ -1423,7 +1423,7 @@ void a64_op_ldst_gpr_reg(A64State *s, const A64Op *op) {
     A64_NEXT();
 }
 
-A64_NOINLINE static void a64_slow_ldp64(A64State *s, const A64Op *op) {
+A64_NOINLINE static A64_CC void a64_slow_ldp64(A64State *s, const A64Op *op) {
     uint32_t mode = op->ra & 3u; // 0=nt, 1=post, 2=off, 3=pre
     uint64_t base = s->x[op->rn];
     uint64_t va = (mode == 1u) ? base : (base + op->imm);
@@ -1434,7 +1434,7 @@ A64_NOINLINE static void a64_slow_ldp64(A64State *s, const A64Op *op) {
     s->x[op->rm] = pair.hi;
     A64_NEXT();
 }
-void a64_op_ldp64(A64State *s, const A64Op *op) {
+A64_CC void a64_op_ldp64(A64State *s, const A64Op *op) {
     uint32_t mode = op->ra & 3u; // 0=nt, 1=post, 2=off, 3=pre
     uint64_t base = s->x[op->rn];
     uint64_t va = (mode == 1u) ? base : (base + op->imm);
@@ -1448,7 +1448,7 @@ void a64_op_ldp64(A64State *s, const A64Op *op) {
     A64_NEXT();
 }
 
-A64_NOINLINE static void a64_slow_stp64(A64State *s, const A64Op *op) {
+A64_NOINLINE static A64_CC void a64_slow_stp64(A64State *s, const A64Op *op) {
     uint32_t mode = op->ra & 3u;
     uint64_t base = s->x[op->rn];
     uint64_t va = (mode == 1u) ? base : (base + op->imm);
@@ -1457,7 +1457,7 @@ A64_NOINLINE static void a64_slow_stp64(A64State *s, const A64Op *op) {
     if (mode == 1u || mode == 3u) s->x[op->rn] = base + op->imm;
     A64_NEXT();
 }
-void a64_op_stp64(A64State *s, const A64Op *op) {
+A64_CC void a64_op_stp64(A64State *s, const A64Op *op) {
     uint32_t mode = op->ra & 3u;
     uint64_t base = s->x[op->rn];
     uint64_t va = (mode == 1u) ? base : (base + op->imm);
@@ -1470,7 +1470,7 @@ void a64_op_stp64(A64State *s, const A64Op *op) {
 }
 
 // LDP/STP of W registers and LDPSW. The slow function accesses the two words one after the other.
-A64_NOINLINE static void a64_slow_ldst_pair(A64State *s, const A64Op *op) {
+A64_NOINLINE static A64_CC void a64_slow_ldst_pair(A64State *s, const A64Op *op) {
     uint32_t opc = (op->ra >> 3) & 3u; // 0=32u, 1=32s
     uint32_t L = (op->ra >> 2) & 1u;
     uint32_t mode = op->ra & 3u;
@@ -1488,7 +1488,7 @@ A64_NOINLINE static void a64_slow_ldst_pair(A64State *s, const A64Op *op) {
     }
     A64_NEXT();
 }
-void a64_op_ldst_pair(A64State *s, const A64Op *op) {
+A64_CC void a64_op_ldst_pair(A64State *s, const A64Op *op) {
     uint32_t opc = (op->ra >> 3) & 3u; // 0=32u, 1=32s
     uint32_t L = (op->ra >> 2) & 1u;
     uint32_t mode = op->ra & 3u;
@@ -1512,7 +1512,7 @@ void a64_op_ldst_pair(A64State *s, const A64Op *op) {
     A64_NEXT();
 }
 
-A64_NOINLINE static void a64_slow_ldr_lit(A64State *s, const A64Op *op) {
+A64_NOINLINE static A64_CC void a64_slow_ldr_lit(A64State *s, const A64Op *op) {
     if (op->ra == 1u) {
         uint64_t v = 0;
         if (!a64_load64(s, op->imm, &v)) { s->pc = op->imm2; return; }
@@ -1524,7 +1524,7 @@ A64_NOINLINE static void a64_slow_ldr_lit(A64State *s, const A64Op *op) {
     }
     A64_NEXT();
 }
-void a64_op_ldr_lit(A64State *s, const A64Op *op) {
+A64_CC void a64_op_ldr_lit(A64State *s, const A64Op *op) {
     const uint8_t *p;
     if (A64_UNLIKELY(!a64_pred_read_hit(s, op, op->imm, op->ra == 1u ? 8u : 4u, &p))) A64_GO_SLOW(a64_slow_ldr_lit);
     if (op->ra == 1u) {
@@ -1542,13 +1542,13 @@ void a64_op_ldr_lit(A64State *s, const A64Op *op) {
 // ---- Loads & Stores (FP/SIMD) ----
 // BYTES is 4 (S), 8 (D) or 16 (Q). A load zeroes the rest of the register.
 #define A64_VEC_LOAD_OP(NAME, BYTES, ADDR) \
-A64_NOINLINE static void a64_slow_##NAME(A64State *s, const A64Op *op) { \
+A64_NOINLINE static A64_CC void a64_slow_##NAME(A64State *s, const A64Op *op) { \
     A64Vec tmp = {0, 0}; \
     if (!a64_read_slow(s, (ADDR), &tmp, BYTES)) { s->pc = op->imm2; return; } \
     s->v[op->rd] = tmp; \
     A64_NEXT(); \
 } \
-void a64_op_##NAME(A64State *s, const A64Op *op) { \
+A64_CC void a64_op_##NAME(A64State *s, const A64Op *op) { \
     const uint8_t *p; \
     if (A64_UNLIKELY(!a64_pred_read_hit(s, op, (ADDR), BYTES, &p))) A64_GO_SLOW(a64_slow_##NAME); \
     A64Vec tmp = {0, 0}; \
@@ -1557,11 +1557,11 @@ void a64_op_##NAME(A64State *s, const A64Op *op) { \
     A64_NEXT(); \
 }
 #define A64_VEC_STORE_OP(NAME, BYTES, ADDR) \
-A64_NOINLINE static void a64_slow_##NAME(A64State *s, const A64Op *op) { \
+A64_NOINLINE static A64_CC void a64_slow_##NAME(A64State *s, const A64Op *op) { \
     if (!a64_write_slow(s, (ADDR), &s->v[op->rd], BYTES)) { s->pc = op->imm2; return; } \
     A64_NEXT(); \
 } \
-void a64_op_##NAME(A64State *s, const A64Op *op) { \
+A64_CC void a64_op_##NAME(A64State *s, const A64Op *op) { \
     uint8_t *p; \
     if (A64_UNLIKELY(!a64_tlb_write_hit(s, (ADDR), BYTES, &p))) A64_GO_SLOW(a64_slow_##NAME); \
     memcpy(p, &s->v[op->rd], BYTES); \
@@ -1628,7 +1628,7 @@ A64_INLINE void a64_ldst_vec_direct(A64State *s, uint8_t *p, uint8_t rt, uint32_
     }
 }
 
-A64_NOINLINE static void a64_slow_ldst_vec(A64State *s, const A64Op *op) {
+A64_NOINLINE static A64_CC void a64_slow_ldst_vec(A64State *s, const A64Op *op) {
     uint32_t scale = (op->ra >> 3) & 7u;
     bool is_load = ((op->ra >> 2) & 1u) != 0u;
     uint32_t mode = op->ra & 3u;
@@ -1638,7 +1638,7 @@ A64_NOINLINE static void a64_slow_ldst_vec(A64State *s, const A64Op *op) {
     if (mode != 0u) s->x[op->rn] = base + op->imm;
     A64_NEXT();
 }
-void a64_op_ldst_vec(A64State *s, const A64Op *op) {
+A64_CC void a64_op_ldst_vec(A64State *s, const A64Op *op) {
     uint32_t scale = (op->ra >> 3) & 7u;
     bool is_load = ((op->ra >> 2) & 1u) != 0u;
     uint32_t mode = op->ra & 3u;
@@ -1651,7 +1651,7 @@ void a64_op_ldst_vec(A64State *s, const A64Op *op) {
     A64_NEXT();
 }
 
-A64_NOINLINE static void a64_slow_ldst_vec_reg(A64State *s, const A64Op *op) {
+A64_NOINLINE static A64_CC void a64_slow_ldst_vec_reg(A64State *s, const A64Op *op) {
     uint32_t scale = (op->ra >> 3) & 7u;
     bool is_load = ((op->ra >> 2) & 1u) != 0u;
     uint32_t option = op->aux >> 1;
@@ -1660,7 +1660,7 @@ A64_NOINLINE static void a64_slow_ldst_vec_reg(A64State *s, const A64Op *op) {
     if (__builtin_expect(!a64_do_ldst_vec(s, va, op->rd, scale, is_load), 0)) { s->pc = op->imm2; return; }
     A64_NEXT();
 }
-void a64_op_ldst_vec_reg(A64State *s, const A64Op *op) {
+A64_CC void a64_op_ldst_vec_reg(A64State *s, const A64Op *op) {
     uint32_t scale = (op->ra >> 3) & 7u;
     bool is_load = ((op->ra >> 2) & 1u) != 0u;
     uint32_t option = op->aux >> 1;
@@ -1673,7 +1673,7 @@ void a64_op_ldst_vec_reg(A64State *s, const A64Op *op) {
 }
 
 // LDP/STP of S, D or Q registers. The slow function accesses the two registers one after the other.
-A64_NOINLINE static void a64_slow_ldst_vec_pair(A64State *s, const A64Op *op) {
+A64_NOINLINE static A64_CC void a64_slow_ldst_vec_pair(A64State *s, const A64Op *op) {
     uint32_t size = (op->ra >> 3) & 3u; // 0=S(4), 1=D(8), 2=Q(16)
     bool is_load = ((op->ra >> 2) & 1u) != 0u;
     uint32_t mode = op->ra & 3u;
@@ -1689,7 +1689,7 @@ A64_NOINLINE static void a64_slow_ldst_vec_pair(A64State *s, const A64Op *op) {
     if (mode == 1u || mode == 3u) s->x[op->rn] = base + op->imm;
     A64_NEXT();
 }
-void a64_op_ldst_vec_pair(A64State *s, const A64Op *op) {
+A64_CC void a64_op_ldst_vec_pair(A64State *s, const A64Op *op) {
     uint32_t size = (op->ra >> 3) & 3u; // 0=S(4), 1=D(8), 2=Q(16)
     bool is_load = ((op->ra >> 2) & 1u) != 0u;
     uint32_t mode = op->ra & 3u;
@@ -1705,11 +1705,11 @@ void a64_op_ldst_vec_pair(A64State *s, const A64Op *op) {
     A64_NEXT();
 }
 
-A64_NOINLINE static void a64_slow_ldr_vec_lit(A64State *s, const A64Op *op) {
+A64_NOINLINE static A64_CC void a64_slow_ldr_vec_lit(A64State *s, const A64Op *op) {
     if (!a64_do_ldst_vec(s, op->imm, op->rd, 2u + op->ra, true)) { s->pc = op->imm2; return; }
     A64_NEXT();
 }
-void a64_op_ldr_vec_lit(A64State *s, const A64Op *op) {
+A64_CC void a64_op_ldr_vec_lit(A64State *s, const A64Op *op) {
     uint8_t *p;
     if (A64_UNLIKELY(!a64_tlb_hit(s, op->imm, UINT64_C(4) << op->ra, false, &p))) A64_GO_SLOW(a64_slow_ldr_vec_lit);
     a64_ldst_vec_direct(s, p, op->rd, 2u + op->ra, true);
@@ -1837,14 +1837,14 @@ A64_INLINE bool a64_atomic_excl_at(A64State *s, const A64Op *op, void *hp) {
     }
     return true;
 }
-A64_NOINLINE static void a64_slow_atomic_excl(A64State *s, const A64Op *op) {
+A64_NOINLINE static A64_CC void a64_slow_atomic_excl(A64State *s, const A64Op *op) {
     bool is_load = ((op->aux >> 2) & 1u) != 0u;
     void *hp = NULL;
     if (!a64_translate_atomic(s, s->x[op->rn], !is_load, &hp)) { s->pc = op->imm2; return; }
     if (!a64_atomic_excl_at(s, op, hp)) return;
     A64_NEXT();
 }
-void a64_op_atomic_excl(A64State *s, const A64Op *op) {
+A64_CC void a64_op_atomic_excl(A64State *s, const A64Op *op) {
     bool is_load = ((op->aux >> 2) & 1u) != 0u;
     uint8_t *hp;
     if (A64_UNLIKELY(!a64_tlb_hit(s, s->x[op->rn], 1, !is_load, &hp))) A64_GO_SLOW(a64_slow_atomic_excl);
@@ -1873,13 +1873,13 @@ A64_INLINE bool a64_atomic_ord_at(A64State *s, const A64Op *op, void *hp) {
     }
     return true;
 }
-A64_NOINLINE static void a64_slow_atomic_ord(A64State *s, const A64Op *op) {
+A64_NOINLINE static A64_CC void a64_slow_atomic_ord(A64State *s, const A64Op *op) {
     void *hp = NULL;
     if (!a64_translate_atomic(s, s->x[op->rn], (op->aux & 1u) == 0u, &hp)) { s->pc = op->imm2; return; }
     if (!a64_atomic_ord_at(s, op, hp)) return;
     A64_NEXT();
 }
-void a64_op_atomic_ord(A64State *s, const A64Op *op) {
+A64_CC void a64_op_atomic_ord(A64State *s, const A64Op *op) {
     uint8_t *hp;
     if (A64_UNLIKELY(!a64_tlb_hit(s, s->x[op->rn], 1, (op->aux & 1u) == 0u, &hp))) A64_GO_SLOW(a64_slow_atomic_ord);
     if (A64_UNLIKELY(!a64_atomic_ord_at(s, op, hp))) return;
@@ -1924,20 +1924,20 @@ A64_INLINE bool a64_atomic_lse_at(A64State *s, const A64Op *op, void *hp) {
     s->x[op->rd] = old;
     return true;
 }
-A64_NOINLINE static void a64_slow_atomic_lse(A64State *s, const A64Op *op) {
+A64_NOINLINE static A64_CC void a64_slow_atomic_lse(A64State *s, const A64Op *op) {
     void *hp = NULL;
     if (!a64_translate_atomic(s, s->x[op->rn], true, &hp)) { s->pc = op->imm2; return; }
     if (!a64_atomic_lse_at(s, op, hp)) return;
     A64_NEXT();
 }
-void a64_op_atomic_lse(A64State *s, const A64Op *op) {
+A64_CC void a64_op_atomic_lse(A64State *s, const A64Op *op) {
     uint8_t *hp;
     if (A64_UNLIKELY(!a64_tlb_hit(s, s->x[op->rn], 1, true, &hp))) A64_GO_SLOW(a64_slow_atomic_lse);
     if (A64_UNLIKELY(!a64_atomic_lse_at(s, op, hp))) return;
     A64_NEXT();
 }
 
-void a64_op_barrier(A64State *s, const A64Op *op) {
+A64_CC void a64_op_barrier(A64State *s, const A64Op *op) {
     if (op->ra == 2u) s->excl_size = 0; // CLREX
     else __atomic_thread_fence(__ATOMIC_SEQ_CST);
     A64_NEXT();
@@ -1946,7 +1946,7 @@ void a64_op_barrier(A64State *s, const A64Op *op) {
 // ---- System ----
 // The counter registers call back into the kernel, so they have their own function: reading TPIDR_EL0 (thread-local
 // storage, by far the most frequent MRS) then needs no stack frame.
-A64_NOINLINE static void a64_slow_mrs(A64State *s, const A64Op *op) {
+A64_NOINLINE static A64_CC void a64_slow_mrs(A64State *s, const A64Op *op) {
     uint64_t v = 0;
     switch (op->aux) {
     case 0xDE82u: v = s->tpidr_el0; break;
@@ -1963,13 +1963,13 @@ A64_NOINLINE static void a64_slow_mrs(A64State *s, const A64Op *op) {
     s->x[op->rd] = v;
     A64_NEXT();
 }
-void a64_op_mrs(A64State *s, const A64Op *op) {
+A64_CC void a64_op_mrs(A64State *s, const A64Op *op) {
     if (A64_UNLIKELY(op->aux != 0xDE82u && op->aux != 0xDE83u)) A64_GO_SLOW(a64_slow_mrs);
     s->x[op->rd] = (op->aux == 0xDE82u) ? s->tpidr_el0 : s->tpidrro_el0;
     A64_NEXT();
 }
 
-void a64_op_msr(A64State *s, const A64Op *op) {
+A64_CC void a64_op_msr(A64State *s, const A64Op *op) {
     uint64_t v = s->x[op->rn];
     switch (op->aux) {
     case 0xDE82u: s->tpidr_el0 = v; break;
@@ -1980,7 +1980,7 @@ void a64_op_msr(A64State *s, const A64Op *op) {
     A64_NEXT();
 }
 
-void a64_op_dczva(A64State *s, const A64Op *op) {
+A64_CC void a64_op_dczva(A64State *s, const A64Op *op) {
     uint64_t va = s->x[op->rn] & ~63ULL;
     static const uint8_t zeros[64] = {0};
     if (!a64_write_slow(s, va, zeros, 64)) { s->pc = op->imm2; return; }
@@ -2001,24 +2001,24 @@ static inline void a64_set_d(A64State *s, uint8_t r, double d) {
     memcpy(&s->v[r].lo, &d, 8); s->v[r].hi = 0;
 }
 
-void a64_op_fadd_s(A64State *s, const A64Op *op) {
+A64_CC void a64_op_fadd_s(A64State *s, const A64Op *op) {
     a64_set_s(s, op->rd, a64_get_s(s, op->rn) + a64_get_s(s, op->rm));
     A64_NEXT();
 }
-void a64_op_fsub_s(A64State *s, const A64Op *op) {
+A64_CC void a64_op_fsub_s(A64State *s, const A64Op *op) {
     a64_set_s(s, op->rd, a64_get_s(s, op->rn) - a64_get_s(s, op->rm));
     A64_NEXT();
 }
-void a64_op_fmul_s(A64State *s, const A64Op *op) {
+A64_CC void a64_op_fmul_s(A64State *s, const A64Op *op) {
     a64_set_s(s, op->rd, a64_get_s(s, op->rn) * a64_get_s(s, op->rm));
     A64_NEXT();
 }
-void a64_op_fdiv_s(A64State *s, const A64Op *op) {
+A64_CC void a64_op_fdiv_s(A64State *s, const A64Op *op) {
     a64_set_s(s, op->rd, a64_get_s(s, op->rn) / a64_get_s(s, op->rm));
     A64_NEXT();
 }
 
-void a64_op_fp_arith_s(A64State *s, const A64Op *op) {
+A64_CC void a64_op_fp_arith_s(A64State *s, const A64Op *op) {
     float a = a64_get_s(s, op->rn), b = a64_get_s(s, op->rm), r = 0.0f;
     switch (op->ra) {
     case 0u: r = a * b; break;
@@ -2042,7 +2042,7 @@ void a64_op_fp_arith_s(A64State *s, const A64Op *op) {
     A64_NEXT();
 }
 
-void a64_op_fp_arith_d(A64State *s, const A64Op *op) {
+A64_CC void a64_op_fp_arith_d(A64State *s, const A64Op *op) {
     double a = a64_get_d(s, op->rn), b = a64_get_d(s, op->rm), r = 0.0;
     switch (op->ra) {
     case 0u: r = a * b; break;
@@ -2066,7 +2066,7 @@ void a64_op_fp_arith_d(A64State *s, const A64Op *op) {
     A64_NEXT();
 }
 
-void a64_op_fp_fma_s(A64State *s, const A64Op *op) {
+A64_CC void a64_op_fp_fma_s(A64State *s, const A64Op *op) {
     float n = a64_get_s(s, op->rn), m = a64_get_s(s, op->rm), a = a64_get_s(s, op->ra), r = 0.0f;
     switch (op->aux) {
     case 0u: r = fmaf(n, m, a); break;
@@ -2078,7 +2078,7 @@ void a64_op_fp_fma_s(A64State *s, const A64Op *op) {
     A64_NEXT();
 }
 
-void a64_op_fp_fma_d(A64State *s, const A64Op *op) {
+A64_CC void a64_op_fp_fma_d(A64State *s, const A64Op *op) {
     double n = a64_get_d(s, op->rn), m = a64_get_d(s, op->rm), a = a64_get_d(s, op->ra), r = 0.0;
     switch (op->aux) {
     case 0u: r = fma(n, m, a); break;
@@ -2105,19 +2105,19 @@ static inline __attribute__((always_inline)) uint32_t a64_fcmp_nzcv(const A64Sta
     return a < b ? 0x80000000u : 0x20000000u;
 }
 
-void a64_op_fp_cmp(A64State *s, const A64Op *op) {
+A64_CC void a64_op_fp_cmp(A64State *s, const A64Op *op) {
     s->nzcv = a64_fcmp_nzcv(s, op);
     A64_NEXT();
 }
 
 // FCMP/FCMPE; B.cond in one handler (a64_fuse_compare_branch). Audio mixers (FMOD) branch on float compares.
-void a64_op_fp_cmp_bcond(A64State *s, const A64Op *op) {
+A64_CC void a64_op_fp_cmp_bcond(A64State *s, const A64Op *op) {
     uint32_t nzcv = a64_fcmp_nzcv(s, op);
     s->nzcv = nzcv;
     A64_BRANCH_IF(a64_cond_ok(nzcv, op->rd));
 }
 
-void a64_op_fp_csel(A64State *s, const A64Op *op) {
+A64_CC void a64_op_fp_csel(A64State *s, const A64Op *op) {
     uint8_t src = a64_cond_ok(s->nzcv, op->aux) ? op->rn : op->rm;
     if (op->ra == 0u) s->v[op->rd].lo = (uint32_t)s->v[src].lo;
     else              s->v[op->rd].lo = s->v[src].lo;
@@ -2125,13 +2125,13 @@ void a64_op_fp_csel(A64State *s, const A64Op *op) {
     A64_NEXT();
 }
 
-void a64_op_fp_mov_imm(A64State *s, const A64Op *op) {
+A64_CC void a64_op_fp_mov_imm(A64State *s, const A64Op *op) {
     s->v[op->rd].lo = op->imm;
     s->v[op->rd].hi = 0;
     A64_NEXT();
 }
 
-void a64_op_fp_cvt(A64State *s, const A64Op *op) {
+A64_CC void a64_op_fp_cvt(A64State *s, const A64Op *op) {
     bool is_d = (op->ra >> 6) != 0u;
     uint32_t opc = op->ra & 0x3Fu;
     if (!is_d) {
@@ -2190,7 +2190,7 @@ void a64_op_fp_cvt(A64State *s, const A64Op *op) {
     A64_NEXT();
 }
 
-void a64_op_fp_gpr(A64State *s, const A64Op *op) {
+A64_CC void a64_op_fp_gpr(A64State *s, const A64Op *op) {
     bool is64 = (op->ra >> 5) != 0u;
     uint32_t ftype = (op->ra >> 3) & 3u;
     uint32_t opcode = op->ra & 7u;
@@ -2306,13 +2306,13 @@ void a64_op_fp_gpr(A64State *s, const A64Op *op) {
 A64_INLINE uint64_t a64_set_nz64(A64State *s, uint64_t r) { s->nzcv = a64_flags_nz64(r); return r; }
 A64_INLINE uint32_t a64_set_nz32(A64State *s, uint32_t r) { s->nzcv = a64_flags_nz32(r); return r; }
 #define A64_RR64(NAME, EXPR) \
-void a64_op_##NAME(A64State *s, const A64Op *op) { \
+A64_CC void a64_op_##NAME(A64State *s, const A64Op *op) { \
     uint64_t a = s->x[op->rn], b = s->x[op->rm]; \
     s->x[op->rd] = (EXPR); \
     A64_NEXT(); \
 }
 #define A64_RR32(NAME, EXPR) \
-void a64_op_##NAME(A64State *s, const A64Op *op) { \
+A64_CC void a64_op_##NAME(A64State *s, const A64Op *op) { \
     uint32_t a = (uint32_t)s->x[op->rn], b = (uint32_t)s->x[op->rm]; \
     s->x[op->rd] = (uint32_t)(EXPR); \
     A64_NEXT(); \
@@ -2343,31 +2343,31 @@ A64_RR32(ands32_rr, a64_set_nz32(s, a & b))
 A64_RR32(bics32_rr, a64_set_nz32(s, a & ~b))
 
 // CMP Xn, Xm ; B.cond (fused, like a64_op_cmp64_reg_bcond, for the unshifted compare).
-void a64_op_cmp64_rr_bcond(A64State *s, const A64Op *op) {
+A64_CC void a64_op_cmp64_rr_bcond(A64State *s, const A64Op *op) {
     (void)a64_subs64(s->x[op->rn], s->x[op->rm], &s->nzcv);
     A64_BRANCH_IF(a64_cond_ok(s->nzcv, op->rd));
 }
-void a64_op_cmp32_rr_bcond(A64State *s, const A64Op *op) {
+A64_CC void a64_op_cmp32_rr_bcond(A64State *s, const A64Op *op) {
     (void)a64_subs32((uint32_t)s->x[op->rn], (uint32_t)s->x[op->rm], &s->nzcv);
     A64_BRANCH_IF(a64_cond_ok(s->nzcv, op->rd));
 }
 
 // UBFM and SBFM (LSL, LSR, ASR, UBFX, SBFX, UBFIZ, SBFIZ, UXTB, SXTW, ...) are all "shift left by rm, then right by
 // ra", logically or arithmetically: the left shift puts the field's top bit at the register's top bit.
-void a64_op_ubfm64(A64State *s, const A64Op *op) {
+A64_CC void a64_op_ubfm64(A64State *s, const A64Op *op) {
     s->x[op->rd] = (s->x[op->rn] << op->rm) >> op->ra;
     A64_NEXT();
 }
-void a64_op_sbfm64(A64State *s, const A64Op *op) {
+A64_CC void a64_op_sbfm64(A64State *s, const A64Op *op) {
     s->x[op->rd] = (uint64_t)((int64_t)(s->x[op->rn] << op->rm) >> op->ra);
     A64_NEXT();
 }
-void a64_op_ubfm32(A64State *s, const A64Op *op) {
+A64_CC void a64_op_ubfm32(A64State *s, const A64Op *op) {
     uint32_t v = (uint32_t)s->x[op->rn];
     s->x[op->rd] = (uint32_t)(v << op->rm) >> op->ra;
     A64_NEXT();
 }
-void a64_op_sbfm32(A64State *s, const A64Op *op) {
+A64_CC void a64_op_sbfm32(A64State *s, const A64Op *op) {
     uint32_t v = (uint32_t)s->x[op->rn];
     s->x[op->rd] = (uint32_t)((int32_t)(v << op->rm) >> op->ra);
     A64_NEXT();
@@ -2375,7 +2375,7 @@ void a64_op_sbfm32(A64State *s, const A64Op *op) {
 
 // CSEL, CSINC, CSINV, CSNEG: both values are computed and one is selected, without a branch on the guest's flags.
 #define A64_CSEL(NAME, TYPE, OTHERWISE) \
-void a64_op_##NAME(A64State *s, const A64Op *op) { \
+A64_CC void a64_op_##NAME(A64State *s, const A64Op *op) { \
     TYPE a = (TYPE)s->x[op->rn], b = (TYPE)s->x[op->rm]; \
     TYPE otherwise = (TYPE)(OTHERWISE); \
     s->x[op->rd] = a64_cond_ok(s->nzcv, op->aux) ? a : otherwise; \
@@ -2404,7 +2404,7 @@ A64_INLINE uint64_t a64_sdiv32(uint64_t n, uint64_t m) {
     return (uint32_t)(a / b);
 }
 #define A64_MUL(NAME, EXPR) \
-void a64_op_##NAME(A64State *s, const A64Op *op) { \
+A64_CC void a64_op_##NAME(A64State *s, const A64Op *op) { \
     uint64_t rn = s->x[op->rn], rm = s->x[op->rm], ra = s->x[op->aux]; \
     (void)ra; \
     s->x[op->rd] = (EXPR); \
@@ -2427,7 +2427,7 @@ A64_MUL(sdiv32, a64_sdiv32(rn, rm))
 
 // Scalar FP: fused multiply-add by kind, double-precision arithmetic and FNMUL by operation.
 #define A64_FMA(NAME, TYPE, GET, SET, EXPR) \
-void a64_op_##NAME(A64State *s, const A64Op *op) { \
+A64_CC void a64_op_##NAME(A64State *s, const A64Op *op) { \
     TYPE n = GET(s, op->rn), m = GET(s, op->rm), a = GET(s, op->ra); \
     SET(s, op->rd, (EXPR)); \
     A64_NEXT(); \
@@ -2441,7 +2441,7 @@ A64_FMA(fmsub_d, double, a64_get_d, a64_set_d, fma(-n, m, a))
 A64_FMA(fnmadd_d, double, a64_get_d, a64_set_d, fma(-n, m, -a))
 A64_FMA(fnmsub_d, double, a64_get_d, a64_set_d, fma(n, m, -a))
 #define A64_FP2(NAME, TYPE, GET, SET, EXPR) \
-void a64_op_##NAME(A64State *s, const A64Op *op) { \
+A64_CC void a64_op_##NAME(A64State *s, const A64Op *op) { \
     TYPE a = GET(s, op->rn), b = GET(s, op->rm); \
     SET(s, op->rd, (EXPR)); \
     A64_NEXT(); \
@@ -2454,13 +2454,13 @@ A64_FP2(fsub_d, double, a64_get_d, a64_set_d, a - b)
 A64_FP2(fnmul_d, double, a64_get_d, a64_set_d, -(a * b))
 
 // FCSEL by size.
-void a64_op_fcsel_s(A64State *s, const A64Op *op) {
+A64_CC void a64_op_fcsel_s(A64State *s, const A64Op *op) {
     uint32_t a = (uint32_t)s->v[op->rn].lo, b = (uint32_t)s->v[op->rm].lo;
     s->v[op->rd].lo = a64_cond_ok(s->nzcv, op->aux) ? a : b;
     s->v[op->rd].hi = 0;
     A64_NEXT();
 }
-void a64_op_fcsel_d(A64State *s, const A64Op *op) {
+A64_CC void a64_op_fcsel_d(A64State *s, const A64Op *op) {
     uint64_t a = s->v[op->rn].lo, b = s->v[op->rm].lo;
     s->v[op->rd].lo = a64_cond_ok(s->nzcv, op->aux) ? a : b;
     s->v[op->rd].hi = 0;
@@ -2468,28 +2468,28 @@ void a64_op_fcsel_d(A64State *s, const A64Op *op) {
 }
 
 // One-operand scalar FP, by operation. FMOV, FABS and FNEG work on the bits, as the general handler does.
-void a64_op_fmov_s(A64State *s, const A64Op *op) { s->v[op->rd].lo = (uint32_t)s->v[op->rn].lo; s->v[op->rd].hi = 0; A64_NEXT(); }
-void a64_op_fabs_s(A64State *s, const A64Op *op) { s->v[op->rd].lo = (uint32_t)s->v[op->rn].lo & 0x7FFFFFFFu; s->v[op->rd].hi = 0; A64_NEXT(); }
-void a64_op_fneg_s(A64State *s, const A64Op *op) { s->v[op->rd].lo = (uint32_t)s->v[op->rn].lo ^ 0x80000000u; s->v[op->rd].hi = 0; A64_NEXT(); }
-void a64_op_fmov_d(A64State *s, const A64Op *op) { s->v[op->rd].lo = s->v[op->rn].lo; s->v[op->rd].hi = 0; A64_NEXT(); }
-void a64_op_fabs_d(A64State *s, const A64Op *op) { s->v[op->rd].lo = s->v[op->rn].lo & UINT64_C(0x7FFFFFFFFFFFFFFF); s->v[op->rd].hi = 0; A64_NEXT(); }
-void a64_op_fneg_d(A64State *s, const A64Op *op) { s->v[op->rd].lo = s->v[op->rn].lo ^ UINT64_C(0x8000000000000000); s->v[op->rd].hi = 0; A64_NEXT(); }
-void a64_op_fcvt_s_to_d(A64State *s, const A64Op *op) { a64_set_d(s, op->rd, (double)a64_get_s(s, op->rn)); A64_NEXT(); }
-void a64_op_fcvt_d_to_s(A64State *s, const A64Op *op) { a64_set_s(s, op->rd, (float)a64_get_d(s, op->rn)); A64_NEXT(); }
+A64_CC void a64_op_fmov_s(A64State *s, const A64Op *op) { s->v[op->rd].lo = (uint32_t)s->v[op->rn].lo; s->v[op->rd].hi = 0; A64_NEXT(); }
+A64_CC void a64_op_fabs_s(A64State *s, const A64Op *op) { s->v[op->rd].lo = (uint32_t)s->v[op->rn].lo & 0x7FFFFFFFu; s->v[op->rd].hi = 0; A64_NEXT(); }
+A64_CC void a64_op_fneg_s(A64State *s, const A64Op *op) { s->v[op->rd].lo = (uint32_t)s->v[op->rn].lo ^ 0x80000000u; s->v[op->rd].hi = 0; A64_NEXT(); }
+A64_CC void a64_op_fmov_d(A64State *s, const A64Op *op) { s->v[op->rd].lo = s->v[op->rn].lo; s->v[op->rd].hi = 0; A64_NEXT(); }
+A64_CC void a64_op_fabs_d(A64State *s, const A64Op *op) { s->v[op->rd].lo = s->v[op->rn].lo & UINT64_C(0x7FFFFFFFFFFFFFFF); s->v[op->rd].hi = 0; A64_NEXT(); }
+A64_CC void a64_op_fneg_d(A64State *s, const A64Op *op) { s->v[op->rd].lo = s->v[op->rn].lo ^ UINT64_C(0x8000000000000000); s->v[op->rd].hi = 0; A64_NEXT(); }
+A64_CC void a64_op_fcvt_s_to_d(A64State *s, const A64Op *op) { a64_set_d(s, op->rd, (double)a64_get_s(s, op->rn)); A64_NEXT(); }
+A64_CC void a64_op_fcvt_d_to_s(A64State *s, const A64Op *op) { a64_set_s(s, op->rd, (float)a64_get_d(s, op->rn)); A64_NEXT(); }
 
 // FMOV between a general and an FP register, and integer to FP conversion. rd/rn already name the x[] slots.
-void a64_op_fmov_w_to_s(A64State *s, const A64Op *op) { s->v[op->rd].lo = (uint32_t)s->x[op->rn]; s->v[op->rd].hi = 0; A64_NEXT(); }
-void a64_op_fmov_x_to_d(A64State *s, const A64Op *op) { s->v[op->rd].lo = s->x[op->rn]; s->v[op->rd].hi = 0; A64_NEXT(); }
-void a64_op_fmov_s_to_w(A64State *s, const A64Op *op) { s->x[op->rd] = (uint32_t)s->v[op->rn].lo; A64_NEXT(); }
-void a64_op_fmov_d_to_x(A64State *s, const A64Op *op) { s->x[op->rd] = s->v[op->rn].lo; A64_NEXT(); }
-void a64_op_scvtf_s_w(A64State *s, const A64Op *op) { a64_set_s(s, op->rd, (float)(int32_t)s->x[op->rn]); A64_NEXT(); }
-void a64_op_scvtf_s_x(A64State *s, const A64Op *op) { a64_set_s(s, op->rd, (float)(int64_t)s->x[op->rn]); A64_NEXT(); }
-void a64_op_scvtf_d_w(A64State *s, const A64Op *op) { a64_set_d(s, op->rd, (double)(int32_t)s->x[op->rn]); A64_NEXT(); }
-void a64_op_scvtf_d_x(A64State *s, const A64Op *op) { a64_set_d(s, op->rd, (double)(int64_t)s->x[op->rn]); A64_NEXT(); }
-void a64_op_ucvtf_s_w(A64State *s, const A64Op *op) { a64_set_s(s, op->rd, (float)(uint32_t)s->x[op->rn]); A64_NEXT(); }
-void a64_op_ucvtf_s_x(A64State *s, const A64Op *op) { a64_set_s(s, op->rd, (float)s->x[op->rn]); A64_NEXT(); }
-void a64_op_ucvtf_d_w(A64State *s, const A64Op *op) { a64_set_d(s, op->rd, (double)(uint32_t)s->x[op->rn]); A64_NEXT(); }
-void a64_op_ucvtf_d_x(A64State *s, const A64Op *op) { a64_set_d(s, op->rd, (double)s->x[op->rn]); A64_NEXT(); }
+A64_CC void a64_op_fmov_w_to_s(A64State *s, const A64Op *op) { s->v[op->rd].lo = (uint32_t)s->x[op->rn]; s->v[op->rd].hi = 0; A64_NEXT(); }
+A64_CC void a64_op_fmov_x_to_d(A64State *s, const A64Op *op) { s->v[op->rd].lo = s->x[op->rn]; s->v[op->rd].hi = 0; A64_NEXT(); }
+A64_CC void a64_op_fmov_s_to_w(A64State *s, const A64Op *op) { s->x[op->rd] = (uint32_t)s->v[op->rn].lo; A64_NEXT(); }
+A64_CC void a64_op_fmov_d_to_x(A64State *s, const A64Op *op) { s->x[op->rd] = s->v[op->rn].lo; A64_NEXT(); }
+A64_CC void a64_op_scvtf_s_w(A64State *s, const A64Op *op) { a64_set_s(s, op->rd, (float)(int32_t)s->x[op->rn]); A64_NEXT(); }
+A64_CC void a64_op_scvtf_s_x(A64State *s, const A64Op *op) { a64_set_s(s, op->rd, (float)(int64_t)s->x[op->rn]); A64_NEXT(); }
+A64_CC void a64_op_scvtf_d_w(A64State *s, const A64Op *op) { a64_set_d(s, op->rd, (double)(int32_t)s->x[op->rn]); A64_NEXT(); }
+A64_CC void a64_op_scvtf_d_x(A64State *s, const A64Op *op) { a64_set_d(s, op->rd, (double)(int64_t)s->x[op->rn]); A64_NEXT(); }
+A64_CC void a64_op_ucvtf_s_w(A64State *s, const A64Op *op) { a64_set_s(s, op->rd, (float)(uint32_t)s->x[op->rn]); A64_NEXT(); }
+A64_CC void a64_op_ucvtf_s_x(A64State *s, const A64Op *op) { a64_set_s(s, op->rd, (float)s->x[op->rn]); A64_NEXT(); }
+A64_CC void a64_op_ucvtf_d_w(A64State *s, const A64Op *op) { a64_set_d(s, op->rd, (double)(uint32_t)s->x[op->rn]); A64_NEXT(); }
+A64_CC void a64_op_ucvtf_d_x(A64State *s, const A64Op *op) { a64_set_d(s, op->rd, (double)s->x[op->rn]); A64_NEXT(); }
 
 #if defined(__aarch64__)
 // FCMP and FCVTZS/FCVTZU with the host's own instructions (the flags and the saturation are the guest's).
@@ -2503,13 +2503,13 @@ A64_INLINE uint32_t a64_fcmp_host_d(double a, double b) {
     __asm__("fcmp %d1, %d2\n\tmrs %0, nzcv" : "=r"(f) : "w"(a), "w"(b) : "cc");
     return (uint32_t)f;
 }
-void a64_op_fcmp_s(A64State *s, const A64Op *op) { s->nzcv = a64_fcmp_host_s(a64_get_s(s, op->rn), a64_get_s(s, op->rm)); A64_NEXT(); }
-void a64_op_fcmp_s_zero(A64State *s, const A64Op *op) { s->nzcv = a64_fcmp_host_s(a64_get_s(s, op->rn), 0.0f); A64_NEXT(); }
-void a64_op_fcmp_d(A64State *s, const A64Op *op) { s->nzcv = a64_fcmp_host_d(a64_get_d(s, op->rn), a64_get_d(s, op->rm)); A64_NEXT(); }
-void a64_op_fcmp_d_zero(A64State *s, const A64Op *op) { s->nzcv = a64_fcmp_host_d(a64_get_d(s, op->rn), 0.0); A64_NEXT(); }
+A64_CC void a64_op_fcmp_s(A64State *s, const A64Op *op) { s->nzcv = a64_fcmp_host_s(a64_get_s(s, op->rn), a64_get_s(s, op->rm)); A64_NEXT(); }
+A64_CC void a64_op_fcmp_s_zero(A64State *s, const A64Op *op) { s->nzcv = a64_fcmp_host_s(a64_get_s(s, op->rn), 0.0f); A64_NEXT(); }
+A64_CC void a64_op_fcmp_d(A64State *s, const A64Op *op) { s->nzcv = a64_fcmp_host_d(a64_get_d(s, op->rn), a64_get_d(s, op->rm)); A64_NEXT(); }
+A64_CC void a64_op_fcmp_d_zero(A64State *s, const A64Op *op) { s->nzcv = a64_fcmp_host_d(a64_get_d(s, op->rn), 0.0); A64_NEXT(); }
 // ... followed by B.cond (rd = condition, like a64_op_fp_cmp_bcond).
 #define A64_FCMP_BCOND(NAME, EXPR) \
-void a64_op_##NAME(A64State *s, const A64Op *op) { \
+A64_CC void a64_op_##NAME(A64State *s, const A64Op *op) { \
     uint32_t nzcv = (EXPR); \
     s->nzcv = nzcv; \
     A64_BRANCH_IF(a64_cond_ok(nzcv, op->rd)); \
@@ -2520,7 +2520,7 @@ A64_FCMP_BCOND(fcmp_d_bcond, a64_fcmp_host_d(a64_get_d(s, op->rn), a64_get_d(s, 
 A64_FCMP_BCOND(fcmp_d_zero_bcond, a64_fcmp_host_d(a64_get_d(s, op->rn), 0.0))
 
 #define A64_FCVTZ(NAME, INSN, RESULT_TYPE, GET, FP_TYPE) \
-void a64_op_##NAME(A64State *s, const A64Op *op) { \
+A64_CC void a64_op_##NAME(A64State *s, const A64Op *op) { \
     FP_TYPE a = GET(s, op->rn); \
     RESULT_TYPE r; \
     __asm__(INSN : "=r"(r) : "w"(a)); \
@@ -2543,7 +2543,7 @@ A64_GPR_STORE_OP(strh_uimm, uint16_t)
 
 // Pre- and post-indexed loads and stores of one size (record as a64_op_ldst_gpr: mode 1 = post, 2 = pre).
 #define A64_GPR_INDEXED_LOAD(NAME, TYPE) \
-void a64_op_##NAME(A64State *s, const A64Op *op) { \
+A64_CC void a64_op_##NAME(A64State *s, const A64Op *op) { \
     uint64_t base = s->x[op->rn]; \
     uint64_t va = ((op->ra & 3u) == 1u) ? base : (base + op->imm); \
     const uint8_t *p; \
@@ -2555,7 +2555,7 @@ void a64_op_##NAME(A64State *s, const A64Op *op) { \
     A64_NEXT(); \
 }
 #define A64_GPR_INDEXED_STORE(NAME, TYPE) \
-void a64_op_##NAME(A64State *s, const A64Op *op) { \
+A64_CC void a64_op_##NAME(A64State *s, const A64Op *op) { \
     uint64_t base = s->x[op->rn]; \
     uint64_t va = ((op->ra & 3u) == 1u) ? base : (base + op->imm); \
     uint8_t *p; \
@@ -2577,7 +2577,7 @@ A64_GPR_INDEXED_STORE(strb_idx, uint8_t)
 // Register-offset loads and stores of one size and one kind of index (record as a64_op_ldst_gpr_reg, plus
 // imm = the index's left shift): _x = 64-bit index (LSL/SXTX), _sw = sign-extended W, _uw = zero-extended W.
 #define A64_GPR_REG_LOAD(NAME, TYPE, EXPR, INDEX) \
-void a64_op_##NAME(A64State *s, const A64Op *op) { \
+A64_CC void a64_op_##NAME(A64State *s, const A64Op *op) { \
     uint64_t va = s->x[op->rn] + ((uint64_t)(INDEX) << op->imm); \
     const uint8_t *p; \
     if (A64_UNLIKELY(!a64_pred_read_hit(s, op, va, sizeof(TYPE), &p))) A64_GO_SLOW(a64_slow_ldst_gpr_reg); \
@@ -2587,7 +2587,7 @@ void a64_op_##NAME(A64State *s, const A64Op *op) { \
     A64_NEXT(); \
 }
 #define A64_GPR_REG_STORE(NAME, TYPE, INDEX) \
-void a64_op_##NAME(A64State *s, const A64Op *op) { \
+A64_CC void a64_op_##NAME(A64State *s, const A64Op *op) { \
     uint64_t va = s->x[op->rn] + ((uint64_t)(INDEX) << op->imm); \
     uint8_t *p; \
     if (A64_UNLIKELY(!a64_tlb_write_hit(s, va, sizeof(TYPE), &p))) A64_GO_SLOW(a64_slow_ldst_gpr_reg); \
@@ -2612,7 +2612,7 @@ A64_GPR_REG_OPS(uw, (uint32_t)s->x[op->rm])
 // LDP/STP of S, D or Q registers (record as a64_op_ldst_vec_pair) and pre/post-indexed LDR/STR of one of them
 // (record as a64_op_ldst_vec).
 #define A64_VEC_PAIR_OPS(SUFFIX, BYTES) \
-void a64_op_ldp_##SUFFIX(A64State *s, const A64Op *op) { \
+A64_CC void a64_op_ldp_##SUFFIX(A64State *s, const A64Op *op) { \
     uint32_t mode = op->ra & 3u; \
     uint64_t base = s->x[op->rn]; \
     uint64_t va = (mode == 1u) ? base : (base + op->imm); \
@@ -2626,7 +2626,7 @@ void a64_op_ldp_##SUFFIX(A64State *s, const A64Op *op) { \
     if (mode == 1u || mode == 3u) s->x[op->rn] = base + op->imm; \
     A64_NEXT(); \
 } \
-void a64_op_stp_##SUFFIX(A64State *s, const A64Op *op) { \
+A64_CC void a64_op_stp_##SUFFIX(A64State *s, const A64Op *op) { \
     uint32_t mode = op->ra & 3u; \
     uint64_t base = s->x[op->rn]; \
     uint64_t va = (mode == 1u) ? base : (base + op->imm); \
@@ -2637,7 +2637,7 @@ void a64_op_stp_##SUFFIX(A64State *s, const A64Op *op) { \
     if (mode == 1u || mode == 3u) s->x[op->rn] = base + op->imm; \
     A64_NEXT(); \
 } \
-void a64_op_ldr_##SUFFIX##_idx(A64State *s, const A64Op *op) { \
+A64_CC void a64_op_ldr_##SUFFIX##_idx(A64State *s, const A64Op *op) { \
     uint64_t base = s->x[op->rn]; \
     uint64_t va = ((op->ra & 3u) == 1u) ? base : (base + op->imm); \
     const uint8_t *p; \
@@ -2648,7 +2648,7 @@ void a64_op_ldr_##SUFFIX##_idx(A64State *s, const A64Op *op) { \
     s->x[op->rn] = base + op->imm; \
     A64_NEXT(); \
 } \
-void a64_op_str_##SUFFIX##_idx(A64State *s, const A64Op *op) { \
+A64_CC void a64_op_str_##SUFFIX##_idx(A64State *s, const A64Op *op) { \
     uint64_t base = s->x[op->rn]; \
     uint64_t va = ((op->ra & 3u) == 1u) ? base : (base + op->imm); \
     uint8_t *p; \
@@ -2811,7 +2811,7 @@ A64_VEC_PAIR_OPS(q, 16)
 #define A64_DO_ldrsw_uimm A64_DO_GPR_LOAD(uint32_t, (uint64_t)(int64_t)(int32_t)v, a64_slow_ldrsw_uimm)
 
 #define A64_DEFINE_PAIR(first, second) \
-void a64_op_##first##_then_##second(A64State *s, const A64Op *op) { \
+A64_CC void a64_op_##first##_then_##second(A64State *s, const A64Op *op) { \
     A64_DO_##first \
     op++; \
     A64_PROF_OP(op); \
@@ -2823,7 +2823,7 @@ A64_FUSED_PAIRS(A64_DEFINE_PAIR)
 // Three in a row. As with pairs, the second and third records keep their own handlers, so a slow path taken in any
 // part continues from that part's record.
 #define A64_DEFINE_TRIPLE(a, b, c) \
-void a64_op_##a##_then_##b##_then_##c(A64State *s, const A64Op *op) { \
+A64_CC void a64_op_##a##_then_##b##_then_##c(A64State *s, const A64Op *op) { \
     A64_DO_##a \
     op++; \
     A64_PROF_OP(op); \

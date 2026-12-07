@@ -13,6 +13,18 @@
 #define A64_MUSTTAIL
 #endif
 
+// Handlers use clang's preserve_none convention where the compiler has it: no register is callee-saved, so a handler
+// that calls out (a slow path, a helper) saves nothing for its caller, and every handler and slow path that is reached
+// by a tail call shares the convention. a64_run and the other ordinary C callers save what they need around the call.
+#if defined(__clang__) && defined(__has_attribute)
+#if __has_attribute(preserve_none) && !defined(A64_NO_PRESERVE_NONE)
+#define A64_CC __attribute__((preserve_none))
+#endif
+#endif
+#ifndef A64_CC
+#define A64_CC
+#endif
+
 // Register index conventions inside A64State.x[34]:
 //   0..30 : X0..X30
 //   31    : XZR (always 0, read-only)
@@ -59,7 +71,8 @@ typedef struct A64Block A64Block;
 typedef struct A64BlockCache A64BlockCache;
 typedef struct A64State A64State;
 
-typedef void (*A64Handler)(A64State *s, const A64Op *op);
+typedef A64_CC void A64HandlerFn(A64State *s, const A64Op *op);
+typedef A64HandlerFn *A64Handler;
 
 // 32-byte pre-decoded instruction record (pure read-write data, zero generated code).
 struct A64Op {
@@ -588,143 +601,143 @@ void a64_dump_fallback_stats(void);
 
 // ---- Handler declarations (implemented in a64_exec.c) ----
 // Control / Block end
-void a64_op_nop(A64State *s, const A64Op *op);
-void a64_op_block_end(A64State *s, const A64Op *op);
-void a64_op_b(A64State *s, const A64Op *op);
-void a64_op_bl(A64State *s, const A64Op *op);
-void a64_op_br(A64State *s, const A64Op *op);
-void a64_op_blr(A64State *s, const A64Op *op);
-void a64_op_ret(A64State *s, const A64Op *op);
-void a64_op_b_cond(A64State *s, const A64Op *op);
-void a64_op_cbz64(A64State *s, const A64Op *op);
-void a64_op_cbnz64(A64State *s, const A64Op *op);
-void a64_op_cbz32(A64State *s, const A64Op *op);
-void a64_op_cbnz32(A64State *s, const A64Op *op);
-void a64_op_tbz(A64State *s, const A64Op *op);
-void a64_op_tbnz(A64State *s, const A64Op *op);
-void a64_op_svc(A64State *s, const A64Op *op);
-void a64_op_fallback(A64State *s, const A64Op *op);
+A64_CC void a64_op_nop(A64State *s, const A64Op *op);
+A64_CC void a64_op_block_end(A64State *s, const A64Op *op);
+A64_CC void a64_op_b(A64State *s, const A64Op *op);
+A64_CC void a64_op_bl(A64State *s, const A64Op *op);
+A64_CC void a64_op_br(A64State *s, const A64Op *op);
+A64_CC void a64_op_blr(A64State *s, const A64Op *op);
+A64_CC void a64_op_ret(A64State *s, const A64Op *op);
+A64_CC void a64_op_b_cond(A64State *s, const A64Op *op);
+A64_CC void a64_op_cbz64(A64State *s, const A64Op *op);
+A64_CC void a64_op_cbnz64(A64State *s, const A64Op *op);
+A64_CC void a64_op_cbz32(A64State *s, const A64Op *op);
+A64_CC void a64_op_cbnz32(A64State *s, const A64Op *op);
+A64_CC void a64_op_tbz(A64State *s, const A64Op *op);
+A64_CC void a64_op_tbnz(A64State *s, const A64Op *op);
+A64_CC void a64_op_svc(A64State *s, const A64Op *op);
+A64_CC void a64_op_fallback(A64State *s, const A64Op *op);
 
 // Moves & PC-relative
-void a64_op_movi64(A64State *s, const A64Op *op); // rd = imm (ADRP, ADR, MOVZ, MOVN, ORR #imm, etc.)
-void a64_op_plt_stub(A64State *s, const A64Op *op); // ADRP; LDR; ADD; BR through a GOT entry (a64_fuse_plt_stubs)
-void a64_op_movk64(A64State *s, const A64Op *op);
-void a64_op_movk32(A64State *s, const A64Op *op);
-void a64_op_mov_reg64(A64State *s, const A64Op *op);
-void a64_op_mov_reg32(A64State *s, const A64Op *op);
+A64_CC void a64_op_movi64(A64State *s, const A64Op *op); // rd = imm (ADRP, ADR, MOVZ, MOVN, ORR #imm, etc.)
+A64_CC void a64_op_plt_stub(A64State *s, const A64Op *op); // ADRP; LDR; ADD; BR through a GOT entry (a64_fuse_plt_stubs)
+A64_CC void a64_op_movk64(A64State *s, const A64Op *op);
+A64_CC void a64_op_movk32(A64State *s, const A64Op *op);
+A64_CC void a64_op_mov_reg64(A64State *s, const A64Op *op);
+A64_CC void a64_op_mov_reg32(A64State *s, const A64Op *op);
 
 // Integer Arithmetic (Immediate)
-void a64_op_add64_imm(A64State *s, const A64Op *op);
-void a64_op_adds64_imm(A64State *s, const A64Op *op);
-void a64_op_sub64_imm(A64State *s, const A64Op *op);
-void a64_op_subs64_imm(A64State *s, const A64Op *op);
-void a64_op_add32_imm(A64State *s, const A64Op *op);
-void a64_op_adds32_imm(A64State *s, const A64Op *op);
-void a64_op_sub32_imm(A64State *s, const A64Op *op);
-void a64_op_subs32_imm(A64State *s, const A64Op *op);
+A64_CC void a64_op_add64_imm(A64State *s, const A64Op *op);
+A64_CC void a64_op_adds64_imm(A64State *s, const A64Op *op);
+A64_CC void a64_op_sub64_imm(A64State *s, const A64Op *op);
+A64_CC void a64_op_subs64_imm(A64State *s, const A64Op *op);
+A64_CC void a64_op_add32_imm(A64State *s, const A64Op *op);
+A64_CC void a64_op_adds32_imm(A64State *s, const A64Op *op);
+A64_CC void a64_op_sub32_imm(A64State *s, const A64Op *op);
+A64_CC void a64_op_subs32_imm(A64State *s, const A64Op *op);
 
 // Integer Arithmetic (Shifted / Extended Register)
-void a64_op_add64_reg(A64State *s, const A64Op *op);
-void a64_op_adds64_reg(A64State *s, const A64Op *op);
-void a64_op_sub64_reg(A64State *s, const A64Op *op);
-void a64_op_subs64_reg(A64State *s, const A64Op *op);
-void a64_op_add32_reg(A64State *s, const A64Op *op);
-void a64_op_adds32_reg(A64State *s, const A64Op *op);
-void a64_op_sub32_reg(A64State *s, const A64Op *op);
-void a64_op_subs32_reg(A64State *s, const A64Op *op);
-void a64_op_cmp64_imm_bcond(A64State *s, const A64Op *op);
-void a64_op_cmp32_imm_bcond(A64State *s, const A64Op *op);
-void a64_op_cmp64_reg_bcond(A64State *s, const A64Op *op);
-void a64_op_cmp32_reg_bcond(A64State *s, const A64Op *op);
-void a64_op_addsub64_ext(A64State *s, const A64Op *op);
-void a64_op_addsub32_ext(A64State *s, const A64Op *op);
-void a64_op_adc_sbc(A64State *s, const A64Op *op);
+A64_CC void a64_op_add64_reg(A64State *s, const A64Op *op);
+A64_CC void a64_op_adds64_reg(A64State *s, const A64Op *op);
+A64_CC void a64_op_sub64_reg(A64State *s, const A64Op *op);
+A64_CC void a64_op_subs64_reg(A64State *s, const A64Op *op);
+A64_CC void a64_op_add32_reg(A64State *s, const A64Op *op);
+A64_CC void a64_op_adds32_reg(A64State *s, const A64Op *op);
+A64_CC void a64_op_sub32_reg(A64State *s, const A64Op *op);
+A64_CC void a64_op_subs32_reg(A64State *s, const A64Op *op);
+A64_CC void a64_op_cmp64_imm_bcond(A64State *s, const A64Op *op);
+A64_CC void a64_op_cmp32_imm_bcond(A64State *s, const A64Op *op);
+A64_CC void a64_op_cmp64_reg_bcond(A64State *s, const A64Op *op);
+A64_CC void a64_op_cmp32_reg_bcond(A64State *s, const A64Op *op);
+A64_CC void a64_op_addsub64_ext(A64State *s, const A64Op *op);
+A64_CC void a64_op_addsub32_ext(A64State *s, const A64Op *op);
+A64_CC void a64_op_adc_sbc(A64State *s, const A64Op *op);
 
 // Logical (Immediate & Shifted Register)
-void a64_op_and64_imm(A64State *s, const A64Op *op);
-void a64_op_ands64_imm(A64State *s, const A64Op *op);
-void a64_op_orr64_imm(A64State *s, const A64Op *op);
-void a64_op_eor64_imm(A64State *s, const A64Op *op);
-void a64_op_and32_imm(A64State *s, const A64Op *op);
-void a64_op_ands32_imm(A64State *s, const A64Op *op);
-void a64_op_orr32_imm(A64State *s, const A64Op *op);
-void a64_op_eor32_imm(A64State *s, const A64Op *op);
-void a64_op_logic64_reg(A64State *s, const A64Op *op);
-void a64_op_logic32_reg(A64State *s, const A64Op *op);
+A64_CC void a64_op_and64_imm(A64State *s, const A64Op *op);
+A64_CC void a64_op_ands64_imm(A64State *s, const A64Op *op);
+A64_CC void a64_op_orr64_imm(A64State *s, const A64Op *op);
+A64_CC void a64_op_eor64_imm(A64State *s, const A64Op *op);
+A64_CC void a64_op_and32_imm(A64State *s, const A64Op *op);
+A64_CC void a64_op_ands32_imm(A64State *s, const A64Op *op);
+A64_CC void a64_op_orr32_imm(A64State *s, const A64Op *op);
+A64_CC void a64_op_eor32_imm(A64State *s, const A64Op *op);
+A64_CC void a64_op_logic64_reg(A64State *s, const A64Op *op);
+A64_CC void a64_op_logic32_reg(A64State *s, const A64Op *op);
 
 // Shifts, Bitfield, Extract, Misc Data Processing
-void a64_op_shift64(A64State *s, const A64Op *op);
-void a64_op_crc32(A64State *s, const A64Op *op);
-void a64_op_shift32(A64State *s, const A64Op *op);
-void a64_op_bfm64(A64State *s, const A64Op *op);
-void a64_op_bfm32(A64State *s, const A64Op *op);
-void a64_op_extr64(A64State *s, const A64Op *op);
-void a64_op_extr32(A64State *s, const A64Op *op);
-void a64_op_mul_div(A64State *s, const A64Op *op);
-void a64_op_csel64(A64State *s, const A64Op *op);
-void a64_op_csel32(A64State *s, const A64Op *op);
-void a64_op_ccmp(A64State *s, const A64Op *op);
-void a64_op_bitops(A64State *s, const A64Op *op);
+A64_CC void a64_op_shift64(A64State *s, const A64Op *op);
+A64_CC void a64_op_crc32(A64State *s, const A64Op *op);
+A64_CC void a64_op_shift32(A64State *s, const A64Op *op);
+A64_CC void a64_op_bfm64(A64State *s, const A64Op *op);
+A64_CC void a64_op_bfm32(A64State *s, const A64Op *op);
+A64_CC void a64_op_extr64(A64State *s, const A64Op *op);
+A64_CC void a64_op_extr32(A64State *s, const A64Op *op);
+A64_CC void a64_op_mul_div(A64State *s, const A64Op *op);
+A64_CC void a64_op_csel64(A64State *s, const A64Op *op);
+A64_CC void a64_op_csel32(A64State *s, const A64Op *op);
+A64_CC void a64_op_ccmp(A64State *s, const A64Op *op);
+A64_CC void a64_op_bitops(A64State *s, const A64Op *op);
 
 // Loads & Stores (GPR)
-void a64_op_ldr64_uimm(A64State *s, const A64Op *op);
-void a64_op_ldr32_uimm(A64State *s, const A64Op *op);
-void a64_op_str64_uimm(A64State *s, const A64Op *op);
-void a64_op_str32_uimm(A64State *s, const A64Op *op);
-void a64_op_ldrb_uimm(A64State *s, const A64Op *op);
-void a64_op_strb_uimm(A64State *s, const A64Op *op);
-void a64_op_ldrsw_uimm(A64State *s, const A64Op *op);
-void a64_op_ldst_gpr(A64State *s, const A64Op *op);
-void a64_op_ldst_gpr_reg(A64State *s, const A64Op *op);
-void a64_op_ldp64(A64State *s, const A64Op *op);
-void a64_op_stp64(A64State *s, const A64Op *op);
-void a64_op_ldst_pair(A64State *s, const A64Op *op);
-void a64_op_ldr_lit(A64State *s, const A64Op *op);
+A64_CC void a64_op_ldr64_uimm(A64State *s, const A64Op *op);
+A64_CC void a64_op_ldr32_uimm(A64State *s, const A64Op *op);
+A64_CC void a64_op_str64_uimm(A64State *s, const A64Op *op);
+A64_CC void a64_op_str32_uimm(A64State *s, const A64Op *op);
+A64_CC void a64_op_ldrb_uimm(A64State *s, const A64Op *op);
+A64_CC void a64_op_strb_uimm(A64State *s, const A64Op *op);
+A64_CC void a64_op_ldrsw_uimm(A64State *s, const A64Op *op);
+A64_CC void a64_op_ldst_gpr(A64State *s, const A64Op *op);
+A64_CC void a64_op_ldst_gpr_reg(A64State *s, const A64Op *op);
+A64_CC void a64_op_ldp64(A64State *s, const A64Op *op);
+A64_CC void a64_op_stp64(A64State *s, const A64Op *op);
+A64_CC void a64_op_ldst_pair(A64State *s, const A64Op *op);
+A64_CC void a64_op_ldr_lit(A64State *s, const A64Op *op);
 
 // Loads & Stores (FP/SIMD)
-void a64_op_ldr_s_uimm(A64State *s, const A64Op *op);
-void a64_op_str_s_uimm(A64State *s, const A64Op *op);
-void a64_op_ldr_d_uimm(A64State *s, const A64Op *op);
-void a64_op_str_d_uimm(A64State *s, const A64Op *op);
-void a64_op_ldr_q_uimm(A64State *s, const A64Op *op);
-void a64_op_str_q_uimm(A64State *s, const A64Op *op);
-void a64_op_ldst_vec(A64State *s, const A64Op *op);
-void a64_op_ldst_vec_reg(A64State *s, const A64Op *op);
-void a64_op_ldr_s_reg(A64State *s, const A64Op *op);
-void a64_op_str_s_reg(A64State *s, const A64Op *op);
-void a64_op_ldr_d_reg(A64State *s, const A64Op *op);
-void a64_op_str_d_reg(A64State *s, const A64Op *op);
-void a64_op_ldr_q_reg(A64State *s, const A64Op *op);
-void a64_op_str_q_reg(A64State *s, const A64Op *op);
-void a64_op_ldst_vec_pair(A64State *s, const A64Op *op);
-void a64_op_ldr_vec_lit(A64State *s, const A64Op *op);
+A64_CC void a64_op_ldr_s_uimm(A64State *s, const A64Op *op);
+A64_CC void a64_op_str_s_uimm(A64State *s, const A64Op *op);
+A64_CC void a64_op_ldr_d_uimm(A64State *s, const A64Op *op);
+A64_CC void a64_op_str_d_uimm(A64State *s, const A64Op *op);
+A64_CC void a64_op_ldr_q_uimm(A64State *s, const A64Op *op);
+A64_CC void a64_op_str_q_uimm(A64State *s, const A64Op *op);
+A64_CC void a64_op_ldst_vec(A64State *s, const A64Op *op);
+A64_CC void a64_op_ldst_vec_reg(A64State *s, const A64Op *op);
+A64_CC void a64_op_ldr_s_reg(A64State *s, const A64Op *op);
+A64_CC void a64_op_str_s_reg(A64State *s, const A64Op *op);
+A64_CC void a64_op_ldr_d_reg(A64State *s, const A64Op *op);
+A64_CC void a64_op_str_d_reg(A64State *s, const A64Op *op);
+A64_CC void a64_op_ldr_q_reg(A64State *s, const A64Op *op);
+A64_CC void a64_op_str_q_reg(A64State *s, const A64Op *op);
+A64_CC void a64_op_ldst_vec_pair(A64State *s, const A64Op *op);
+A64_CC void a64_op_ldr_vec_lit(A64State *s, const A64Op *op);
 
 // Atomics & Barriers
-void a64_op_atomic_excl(A64State *s, const A64Op *op);
-void a64_op_atomic_ord(A64State *s, const A64Op *op);
-void a64_op_atomic_lse(A64State *s, const A64Op *op);
-void a64_op_barrier(A64State *s, const A64Op *op);
+A64_CC void a64_op_atomic_excl(A64State *s, const A64Op *op);
+A64_CC void a64_op_atomic_ord(A64State *s, const A64Op *op);
+A64_CC void a64_op_atomic_lse(A64State *s, const A64Op *op);
+A64_CC void a64_op_barrier(A64State *s, const A64Op *op);
 
 // System
-void a64_op_mrs(A64State *s, const A64Op *op);
-void a64_op_msr(A64State *s, const A64Op *op);
-void a64_op_dczva(A64State *s, const A64Op *op);
+A64_CC void a64_op_mrs(A64State *s, const A64Op *op);
+A64_CC void a64_op_msr(A64State *s, const A64Op *op);
+A64_CC void a64_op_dczva(A64State *s, const A64Op *op);
 
 // Scalar Floating-Point
-void a64_op_fadd_s(A64State *s, const A64Op *op);
-void a64_op_fsub_s(A64State *s, const A64Op *op);
-void a64_op_fmul_s(A64State *s, const A64Op *op);
-void a64_op_fdiv_s(A64State *s, const A64Op *op);
-void a64_op_fp_arith_s(A64State *s, const A64Op *op);
-void a64_op_fp_arith_d(A64State *s, const A64Op *op);
-void a64_op_fp_fma_s(A64State *s, const A64Op *op);
-void a64_op_fp_fma_d(A64State *s, const A64Op *op);
-void a64_op_fp_cmp(A64State *s, const A64Op *op);
-void a64_op_fp_cmp_bcond(A64State *s, const A64Op *op);
-void a64_op_fp_csel(A64State *s, const A64Op *op);
-void a64_op_fp_cvt(A64State *s, const A64Op *op);
-void a64_op_fp_mov_imm(A64State *s, const A64Op *op);
-void a64_op_fp_gpr(A64State *s, const A64Op *op);
+A64_CC void a64_op_fadd_s(A64State *s, const A64Op *op);
+A64_CC void a64_op_fsub_s(A64State *s, const A64Op *op);
+A64_CC void a64_op_fmul_s(A64State *s, const A64Op *op);
+A64_CC void a64_op_fdiv_s(A64State *s, const A64Op *op);
+A64_CC void a64_op_fp_arith_s(A64State *s, const A64Op *op);
+A64_CC void a64_op_fp_arith_d(A64State *s, const A64Op *op);
+A64_CC void a64_op_fp_fma_s(A64State *s, const A64Op *op);
+A64_CC void a64_op_fp_fma_d(A64State *s, const A64Op *op);
+A64_CC void a64_op_fp_cmp(A64State *s, const A64Op *op);
+A64_CC void a64_op_fp_cmp_bcond(A64State *s, const A64Op *op);
+A64_CC void a64_op_fp_csel(A64State *s, const A64Op *op);
+A64_CC void a64_op_fp_cvt(A64State *s, const A64Op *op);
+A64_CC void a64_op_fp_mov_imm(A64State *s, const A64Op *op);
+A64_CC void a64_op_fp_gpr(A64State *s, const A64Op *op);
 
 // Specialised forms (end of a64_exec.c)
 #define A64_SPECIALISED_HANDLERS(X) \
@@ -749,7 +762,7 @@ void a64_op_fp_gpr(A64State *s, const A64Op *op);
     X(ldr64_reg_sw) X(ldr32_reg_sw) X(ldrsw_reg_sw) X(ldrh_reg_sw) X(ldrb_reg_sw) X(str64_reg_sw) X(str32_reg_sw) X(strh_reg_sw) X(strb_reg_sw) \
     X(ldr64_reg_uw) X(ldr32_reg_uw) X(ldrsw_reg_uw) X(ldrh_reg_uw) X(ldrb_reg_uw) X(str64_reg_uw) X(str32_reg_uw) X(strh_reg_uw) X(strb_reg_uw) \
     X(ldp_s) X(stp_s) X(ldr_s_idx) X(str_s_idx) X(ldp_d) X(stp_d) X(ldr_d_idx) X(str_d_idx) X(ldp_q) X(stp_q) X(ldr_q_idx) X(str_q_idx)
-#define A64_DECLARE_HANDLER(name) void a64_op_##name(A64State *s, const A64Op *op);
+#define A64_DECLARE_HANDLER(name) A64_CC void a64_op_##name(A64State *s, const A64Op *op);
 A64_SPECIALISED_HANDLERS(A64_DECLARE_HANDLER)
 
 // Pairs of instructions that run in one handler when they follow each other (end of a64_exec.c). The list comes
@@ -777,14 +790,14 @@ A64_SPECIALISED_HANDLERS(A64_DECLARE_HANDLER)
     X(add64_imm, br) X(ldr64_uimm, blr) X(mov_reg64, mov_reg32) X(add64_imm, add64_rr) \
     X(add64_imm, bl) X(add64_rr, ldr64_uimm) X(ldr64_uimm, ldrsw_uimm) X(ldrsw_uimm, add64_rr) \
     X(add32_imm, cbnz32) X(strb_uimm, ret) X(ldrb_uimm, ldrb_uimm) X(ldrb_uimm, sub32_imm) X(movi64, movk64)
-#define A64_DECLARE_PAIR(first, second) void a64_op_##first##_then_##second(A64State *s, const A64Op *op);
+#define A64_DECLARE_PAIR(first, second) A64_CC void a64_op_##first##_then_##second(A64State *s, const A64Op *op);
 A64_FUSED_PAIRS(A64_DECLARE_PAIR)
 // Runs of three, from Mario Kart 8 Deluxe: tried before pairs at each position (a64_fuse_pairs).
 #define A64_FUSED_TRIPLES(X) \
     X(movi64, ldr64_uimm, ldr64_uimm) X(ldr64_uimm, ldr64_uimm, ldr64_uimm) X(ldp64, ldp64, ldp64) \
     X(stp64, stp64, stp64) X(mov_reg64, mov_reg64, mov_reg64) X(add64_imm, add64_imm, add64_imm) \
     X(stp64, add64_imm, add64_imm) X(and32_imm, ldrb_uimm, cbz32)
-#define A64_DECLARE_TRIPLE(a, b, c) void a64_op_##a##_then_##b##_then_##c(A64State *s, const A64Op *op);
+#define A64_DECLARE_TRIPLE(a, b, c) A64_CC void a64_op_##a##_then_##b##_then_##c(A64State *s, const A64Op *op);
 A64_FUSED_TRIPLES(A64_DECLARE_TRIPLE)
 #endif
 uint64_t a64_fused_pairs(void);
