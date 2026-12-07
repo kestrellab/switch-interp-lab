@@ -131,6 +131,16 @@ jobs:
           echo "Base: \`$(git -C "$RUNNER_TEMP/base" log -1 --format='%h %s')\`" >> "$GITHUB_STEP_SUMMARY"
       - name: Build
         run: lab/build.sh
+      - name: Correctness (Apple Silicon, where the direct memory view is built)
+        run: |
+          set -o pipefail
+          echo "## Correctness on Apple Silicon" >> "$GITHUB_STEP_SUMMARY"
+          lab/out/lab remap --lib lab/out/base.engine --lib lab/out/new.engine | tee -a "$GITHUB_STEP_SUMMARY"
+          for scatter in 0 1; do
+            echo "### Random programs, guest pages scattered in blocks of: ${scatter/#0/none (contiguous)}" >> "$GITHUB_STEP_SUMMARY"
+            lab/out/lab diff --lib lab/out/base.engine --lib lab/out/new.engine --programs 10000 \
+              --seed "${{ github.run_number }}" --scatter "$scatter" | tail -20 | tee -a "$GITHUB_STEP_SUMMARY"
+          done
       - name: Speed (Apple Silicon)
         run: |
           set -o pipefail

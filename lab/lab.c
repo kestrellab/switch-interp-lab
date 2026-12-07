@@ -89,7 +89,8 @@ typedef struct {
 
 static uint64_t g_scatter; // --scatter: pages per contiguous block of the guest-to-host mapping (0 = identity)
 
-static bool track_page(void *owner, uint64_t va, int write) { (void)owner; (void)va; (void)write; return true; }
+static uint64_t g_track_calls;
+static bool track_page(void *owner, uint64_t va, int write) { (void)owner; (void)va; (void)write; g_track_calls++; return true; }
 static uint64_t counter_ticks;
 static uint64_t read_counter(void *owner, int virt) { (void)owner; (void)virt; return counter_ticks += 1000; }
 
@@ -592,6 +593,16 @@ static int remap_run(Machine *m, uint64_t want, const char *step) {
     return x0 == want && !r.err ? 0 : 1;
 }
 
+// Runs the load at CODE_BASE + 8 (ldr x0, [x1]) with x1 = va.
+static int read_run(Machine *m, uint64_t va, uint64_t want, const char *step) {
+    set_x(m, 0, 0);
+    set_x(m, 1, va);
+    RunResult r = run_to_trap(m, CODE_BASE + 8);
+    uint64_t x0 = get_x(m, 0);
+    printf("  %-44s x0=%llu %s\n", step, (unsigned long long)x0, x0 == want && !r.err ? "ok" : "WRONG");
+    return x0 == want && !r.err ? 0 : 1;
+}
+
 static int cmd_remap(void) {
     int failures = 0;
     for (int l = 0; l < g_lib_count; l++) {
@@ -637,6 +648,44 @@ static int cmd_remap(void) {
         changed(data, 4096);
         flushgen(m.cpu, 3, 0);
         failures += remap_run(&m, 2, "after another data change");
+        // (4) loads of a 16 KiB block whose four pages sit in one aligned host block (the direct memory view maps
+        // such blocks): the first read and later ones, a host write, a move of the block, a read-tracked page
+        const uint32_t prog3[2] = { 0xF9400020u, 0xD4000001u }; // ldr x0, [x1]; svc #0
+        memcpy(spare + 16384 + 8, prog3, sizeof(prog3));
+        uint8_t *blocks = NULL;
+        if (posix_memalign((void **)&blocks, 16384, 2 * 16384) != 0) return 2;
+        memset(blocks, 0, 2 * 16384);
+        uint64_t view = UINT64_C(0x1010000), seven = 7, nine = 9, eleven = 11;
+        memcpy(blocks + 8, &seven, 8);
+        for (unsigned i = 0; i < 4u; i++) m.table[(view >> 12) + i] = (uint64_t)(uintptr_t)(blocks + 4096u * i);
+        changed(view, 16384);
+        flushgen(m.cpu, 4, 0);
+        failures += read_run(&m, view + 8, 7, "read of a whole host block");
+        failures += read_run(&m, view + 8, 7, "the same read again");
+        memcpy(blocks + 8, &nine, 8);
+        failures += read_run(&m, view + 8, 9, "after the host memory changed");
+        memcpy(blocks + 16384 + 8, &eleven, 8);
+        for (unsigned i = 0; i < 4u; i++) m.table[(view >> 12) + i] = (uint64_t)(uintptr_t)(blocks + 16384 + 4096u * i);
+        changed(view, 16384);
+        flushgen(m.cpu, 5, 0);
+        failures += read_run(&m, view + 8, 11, "after the block moved");
+        failures += read_run(&m, view + 8, 11, "and again");
+        m.table[view >> 12] |= UINT64_C(1) << 62; // reads of this page are tracked
+        changed(view, 4096);
+        flushgen(m.cpu, 6, 0);
+        uint64_t tracked0 = g_track_calls;
+        failures += read_run(&m, view + 8, 11, "after the page's reads became tracked");
+        {
+            bool ok = g_track_calls > tracked0;
+            printf("  %-44s %s\n", "the tracked read was reported", ok ? "ok" : "WRONG");
+            failures += !ok;
+        }
+        m.table[view >> 12] &= ~(UINT64_C(1) << 62);
+        changed(view, 4096);
+        flushgen(m.cpu, 7, 0);
+        memcpy(blocks + 16384 + 8, &seven, 8);
+        failures += read_run(&m, view + 8, 7, "after tracking ended");
+        failures += read_run(&m, view + 8, 7, "and again");
         lib->destroy(m.cpu);
     }
     printf("remap: %s\n", failures ? "FAILED" : "all ok");
