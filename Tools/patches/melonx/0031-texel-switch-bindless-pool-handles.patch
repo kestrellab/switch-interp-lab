@@ -1,0 +1,180 @@
+diff --git a/src/Ryujinx.Graphics.Shader/Translation/Optimizations/BindlessElimination.cs b/src/Ryujinx.Graphics.Shader/Translation/Optimizations/BindlessElimination.cs
+index c40568a..f7b78bf 100644
+--- a/src/Ryujinx.Graphics.Shader/Translation/Optimizations/BindlessElimination.cs
++++ b/src/Ryujinx.Graphics.Shader/Translation/Optimizations/BindlessElimination.cs
+@@ -42,7 +42,7 @@ namespace Ryujinx.Graphics.Shader.Translation.Optimizations
+                         ? texOp.Type.GetGlslImageTypeName(texOp.Format.GetComponentType())
+                         : texOp.Type.GlslTextureTypeName;
+ 
+-                    gpuAccessor.Log($"Failed to find handle source for bindless access of type \"{typeName}\".");
++                    gpuAccessor.Log($"Failed to find handle source for bindless access of type \"{typeName}\" ({texOp.Inst}). Handle: {DescribeHandle(texOp.GetSource(0), 4)}");
+ 
+                     for (int destIndex = 0; destIndex < texOp.DestsCount; destIndex++)
+                     {
+@@ -70,21 +70,31 @@ namespace Ryujinx.Graphics.Shader.Translation.Optimizations
+ 
+             Operand bindlessHandle = texOp.GetSource(0);
+ 
+-            if (bindlessHandle.AsgOp is PhiNode phi)
++            // Kestrel Lab: a sampled texture (not an image, whose stores would mark the whole pool as written) also
++            // reads the pool by its runtime handle, as the console does, when the handle is built only from loads and
++            // constants (constant buffer, input, storage, local or shared memory) through OR, AND, shifts, shuffles,
++            // copies and phis. Upstream dropped these reads: in Hogwarts Legacy that was 50 shaders, among them the
++            // 3D-texture reads of its fog and clouds, which drew black blocks in caves and the sky.
++            bool poolHandle = !texOp.Inst.IsImage() && IsPoolIndexHandle(bindlessHandle, 0, new HashSet<PhiNode>());
++
++            if (!poolHandle)
+             {
+-                for (int srcIndex = 0; srcIndex < phi.SourcesCount; srcIndex++)
++                if (bindlessHandle.AsgOp is PhiNode phi)
+                 {
+-                    Operand phiSource = phi.GetSource(srcIndex);
+-
+-                    if (phiSource.AsgOp is not PhiNode && !IsBindlessAccessAllowed(phiSource))
++                    for (int srcIndex = 0; srcIndex < phi.SourcesCount; srcIndex++)
+                     {
+-                        return false;
++                        Operand phiSource = phi.GetSource(srcIndex);
++
++                        if (phiSource.AsgOp is not PhiNode && !IsBindlessAccessAllowed(phiSource))
++                        {
++                            return false;
++                        }
+                     }
+                 }
+-            }
+-            else if (!IsBindlessAccessAllowed(bindlessHandle))
+-            {
+-                return false;
++                else if (!IsBindlessAccessAllowed(bindlessHandle))
++                {
++                    return false;
++                }
+             }
+ 
+             Operand textureHandle = OperandHelper.Local();
+@@ -141,6 +151,124 @@ namespace Ryujinx.Graphics.Shader.Translation.Optimizations
+             return true;
+         }
+ 
++        private static bool IsPoolIndexHandle(Operand operand, int depth, HashSet<PhiNode> visited)
++        {
++            if (depth > 12)
++            {
++                return false;
++            }
++
++            switch (operand.Type)
++            {
++                case OperandType.Constant:
++                case OperandType.ConstantBuffer:
++                    return true;
++                case OperandType.LocalVariable:
++                    break;
++                default:
++                    return false;
++            }
++
++            if (operand.AsgOp is PhiNode phi)
++            {
++                if (!visited.Add(phi))
++                {
++                    return true; // a loop back to a phi already being checked adds no new source
++                }
++
++                for (int index = 0; index < phi.SourcesCount; index++)
++                {
++                    if (!IsPoolIndexHandle(phi.GetSource(index), depth + 1, visited))
++                    {
++                        return false;
++                    }
++                }
++
++                return true;
++            }
++
++            if (operand.AsgOp is not Operation operation)
++            {
++                return false;
++            }
++
++            switch (operation.Inst)
++            {
++                case Instruction.Load:
++                    return operation.StorageKind is StorageKind.ConstantBuffer or StorageKind.Input or StorageKind.StorageBuffer
++                        or StorageKind.LocalMemory or StorageKind.SharedMemory;
++                case Instruction.Shuffle:
++                    return IsPoolIndexHandle(operation.GetSource(0), depth + 1, visited);
++                case Instruction.BitwiseOr:
++                case Instruction.BitwiseAnd:
++                case Instruction.ShiftLeft:
++                case Instruction.ShiftRightU32:
++                case Instruction.Copy:
++                    for (int index = 0; index < operation.SourcesCount; index++)
++                    {
++                        if (!IsPoolIndexHandle(operation.GetSource(index), depth + 1, visited))
++                        {
++                            return false;
++                        }
++                    }
++
++                    return true;
++                default:
++                    return false;
++            }
++        }
++
++        // Kestrel Lab: how a handle that could not be bound was built, for the engine log (kestrel-log.txt).
++        private static string DescribeHandle(Operand operand, int depth)
++        {
++            switch (operand.Type)
++            {
++                case OperandType.Constant:
++                    return $"0x{operand.Value:X}";
++                case OperandType.ConstantBuffer:
++                    return $"c{operand.GetCbufSlot()}[0x{operand.GetCbufOffset() * 4:X}]";
++                case OperandType.LocalVariable:
++                    break;
++                default:
++                    return operand.Type.ToString();
++            }
++
++            string name;
++            int count;
++            Func<int, Operand> source;
++
++            if (operand.AsgOp is PhiNode phi)
++            {
++                name = "Phi";
++                count = phi.SourcesCount;
++                source = phi.GetSource;
++            }
++            else if (operand.AsgOp is Operation operation)
++            {
++                name = operation.Inst == Instruction.Load ? $"Load.{operation.StorageKind}" : operation.Inst.ToString();
++                count = operation.SourcesCount;
++                source = operation.GetSource;
++            }
++            else
++            {
++                return "Var";
++            }
++
++            if (depth <= 0 || count == 0)
++            {
++                return name;
++            }
++
++            var parts = new List<string>();
++
++            for (int index = 0; index < count && index < 4; index++)
++            {
++                parts.Add(DescribeHandle(source(index), depth - 1));
++            }
++
++            return $"{name}({string.Join(", ", parts)})";
++        }
++
+         private static bool IsBindlessAccessAllowed(Operand bindlessHandle)
+         {
+             if (bindlessHandle.Type == OperandType.ConstantBuffer)
