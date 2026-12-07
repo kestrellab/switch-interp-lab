@@ -410,6 +410,11 @@ final class SwitchSession {
                 setenv("TEXEL_A64_PROFILE", docs.appendingPathComponent("a64-profile.txt").path, 1)
             }
             #endif
+            // Kestrel Lab: the engine's warnings and errors, each message once with a count (KestrelLogFile.cs), in
+            // Files > On My iPhone > Kestrel Lab. Messages only, no game code or data.
+            if let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first {
+                setenv("TEXEL_LOG_FILE", docs.appendingPathComponent("kestrel-log.txt").path, 1)
+            }
             #if KESTREL_SAMPLE
             // Kestrel Lab's sampling build: where each thread spends its time (host_sampler.c), rewritten every 5 s
             // in Files > On My iPhone > Kestrel Lab. Thread names and code addresses only, no game code or data.
