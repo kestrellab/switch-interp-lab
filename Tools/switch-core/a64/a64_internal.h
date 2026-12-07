@@ -799,6 +799,24 @@ A64_FUSED_PAIRS(A64_DECLARE_PAIR)
     X(stp64, add64_imm, add64_imm) X(and32_imm, ldrb_uimm, cbz32)
 #define A64_DECLARE_TRIPLE(a, b, c) A64_CC void a64_op_##a##_then_##b##_then_##c(A64State *s, const A64Op *op);
 A64_FUSED_TRIPLES(A64_DECLARE_TRIPLE)
+
+// Copies of the commonest one-instruction handlers (a64_exec.c, end). Every handler ends in an indirect jump to the
+// next record's handler, and the CPU guesses that jump's target from the jump's own address and the jumps before it.
+// With a game's amount of code there are far more places than the predictor can tell apart through one jump per
+// handler, and about half of the time goes to wrong guesses. The decoder gives each record one of the copies by its
+// address, so different places in the guest code jump from different host addresses.
+#define A64_REPLICATED_OPS(X) \
+    X(mov_reg64) X(mov_reg32) X(movi64) X(movk32) X(add64_imm) X(sub64_imm) X(add32_imm) X(sub32_imm) \
+    X(subs32_imm) X(add64_rr) X(add32_rr) X(and32_rr) X(ldr64_uimm) X(ldr32_uimm) X(ldrb_uimm) X(str64_uimm) \
+    X(str32_uimm) X(strb_uimm) X(ldp64) X(stp64) X(ldr_s_uimm) X(str_s_uimm) X(ldp_s) X(ldr_s_idx) X(str_s_idx) \
+    X(fmul_s) X(fadd_s) X(fsub_s) X(fmadd_s) X(fcmp_s) X(fcmp_s_zero) X(fcsel_s) X(fmov_w_to_s) X(cbz64) X(cbz32) \
+    X(b_cond) X(cmp64_rr_bcond) X(and32_imm) X(cbnz32) X(cmp32_imm_bcond) X(cmp32_rr_bcond) X(movk64) X(madd64) \
+    X(ubfm32) X(bl) X(ret) X(blr) X(br) X(ldrsw_uimm)
+#define A64_DECLARE_REPLICAS(name) \
+    A64_CC void a64_op_##name##__r1(A64State *s, const A64Op *op); \
+    A64_CC void a64_op_##name##__r2(A64State *s, const A64Op *op); \
+    A64_CC void a64_op_##name##__r3(A64State *s, const A64Op *op);
+A64_REPLICATED_OPS(A64_DECLARE_REPLICAS)
 #endif
 uint64_t a64_fused_pairs(void);
 

@@ -1407,6 +1407,49 @@ static void a64_fuse_pairs(A64Op *ops, uint32_t count) {
 #endif
 }
 
+// Gives each record of a finished block one of its handler's copies (A64_REPLICATED_OPS), chosen by the record's
+// guest address. Runs after fusion, which matches on the original handlers. Profile builds keep the originals so the
+// counts stay by name.
+#if defined(__aarch64__) && !defined(A64_PROFILE) && !defined(A64_NO_REPLICAS)
+typedef struct { A64Handler orig, copy[4]; } A64ReplicaRow;
+static A64ReplicaRow g_replica_hash[A64_PAIR_HASH_SIZE];
+static pthread_once_t g_replica_hash_once = PTHREAD_ONCE_INIT;
+
+static void a64_replica_hash_build(void) {
+    static const A64ReplicaRow rows[] = {
+#define A64_REPLICA_ROW(n) { a64_op_##n, { a64_op_##n, a64_op_##n##__r1, a64_op_##n##__r2, a64_op_##n##__r3 } },
+        A64_REPLICATED_OPS(A64_REPLICA_ROW)
+#undef A64_REPLICA_ROW
+    };
+    _Static_assert(sizeof(rows) / sizeof(rows[0]) * 4u <= A64_PAIR_HASH_SIZE, "replica hash table too small");
+    for (uint32_t k = 0; k < sizeof(rows) / sizeof(rows[0]); k++) {
+        uint32_t i = a64_pair_slot(rows[k].orig, rows[k].orig);
+        while (g_replica_hash[i].orig) i = (i + 1u) & (A64_PAIR_HASH_SIZE - 1u);
+        g_replica_hash[i] = rows[k];
+    }
+}
+
+static void a64_assign_replicas(A64Op *ops, uint32_t count, uint64_t block_pc) {
+    pthread_once(&g_replica_hash_once, a64_replica_hash_build);
+    for (uint32_t i = 0; i < count; i++) {
+        A64Handler h = ops[i].handler;
+        for (uint32_t j = a64_pair_slot(h, h);; j = (j + 1u) & (A64_PAIR_HASH_SIZE - 1u)) {
+            const A64ReplicaRow *row = &g_replica_hash[j];
+            if (!row->orig) break;
+            if (row->orig == h) {
+                uint64_t key = (block_pc >> 2) + i;
+                ops[i].handler = row->copy[(key ^ (key >> 2) ^ (key >> 5)) & 3u];
+                break;
+            }
+        }
+    }
+}
+#else
+static void a64_assign_replicas(A64Op *ops, uint32_t count, uint64_t block_pc) {
+    (void)ops; (void)count; (void)block_pc;
+}
+#endif
+
 static bool a64_is_branch_record(A64Handler h) {
     return a64_is_cond_branch(h) || h == a64_op_cmp64_imm_bcond || h == a64_op_cmp32_imm_bcond ||
            h == a64_op_cmp64_reg_bcond || h == a64_op_cmp32_reg_bcond || h == a64_op_fp_cmp_bcond ||
@@ -1504,6 +1547,7 @@ retry:;
         tmp_ops[total_ops].imm = cur_pc;
         total_ops++;
     }
+    a64_assign_replicas(tmp_ops, total_ops, pc);
 
     // Release reader count BEFORE taking cache->lock so a concurrent cache reset
     // waiting for active_readers == 0 can never deadlock against a cache miss.

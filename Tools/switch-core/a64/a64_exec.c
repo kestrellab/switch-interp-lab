@@ -2834,4 +2834,13 @@ A64_CC void a64_op_##a##_then_##b##_then_##c(A64State *s, const A64Op *op) { \
     A64_NEXT(); \
 }
 A64_FUSED_TRIPLES(A64_DEFINE_TRIPLE)
+
+// Copies of single-instruction handlers (A64_REPLICATED_OPS): the same body at another address.
+#define A64_DEFINE_REPLICA(name, k) \
+A64_CC void a64_op_##name##__r##k(A64State *s, const A64Op *op) { \
+    A64_DO_##name \
+    A64_NEXT(); \
+}
+#define A64_DEFINE_REPLICAS(name) A64_DEFINE_REPLICA(name, 1) A64_DEFINE_REPLICA(name, 2) A64_DEFINE_REPLICA(name, 3)
+A64_REPLICATED_OPS(A64_DEFINE_REPLICAS)
 #endif
