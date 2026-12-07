@@ -88,6 +88,7 @@ static void a64_watch_note(uint64_t va, unsigned size) {
 }
 
 bool a64_read_slow(A64State *s, uint64_t va, void *out, unsigned size) {
+    if (__builtin_expect(s->fm_fault_op != NULL, 0)) a64_fm_note(s, va, size);
     uint8_t *dst = (uint8_t *)out;
     unsigned off = (unsigned)(va & 4095u);
     if (off + size <= 4096u) {

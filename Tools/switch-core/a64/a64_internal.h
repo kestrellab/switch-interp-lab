@@ -175,6 +175,8 @@ struct A64State {
     const uint8_t *fm_base;
     uint64_t fm_limit;
     uint32_t fm_demoted; // load records sent back to the TLB path since this thread last cleared its guesses
+    const A64Op *fm_fault_op; // the load that last faulted in the view, until a64_read_slow hands it to a64_fm_note
+    uint64_t fm_fault_va;
 
     // 128-bit SIMD/FP registers (16-byte aligned)
     _Alignas(16) A64Vec v[32];
@@ -540,6 +542,7 @@ int a64_cache_format_counts(char *buf, int cap);
 void a64_fm_attach(A64State *s);
 void a64_fm_detach(A64State *s);
 void a64_fm_changed(uint64_t first_page, uint64_t page_count);
+void a64_fm_note(A64State *s, uint64_t va, unsigned size);
 int a64_fm_format(char *buf, int cap);
 uint64_t a64_single_steps(void);
 void a64_memory_sync(A64State *s, uint32_t epoch);

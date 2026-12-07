@@ -6,12 +6,12 @@
 // in one aligned 16 KiB run of host memory and none of them wants to know about reads (read tracking). Everything
 // else stays unmapped. A load that hits an unmapped part of the view faults; the signal handler finds the faulting
 // instruction in a table each such load adds to (section __DATA,__kl_fastmem: fault address, resume address) and
-// resumes at the load's fallback, which maps the area if it can (a64_fm_fault) and does this access through the TLB.
+// resumes at the load's fallback, which hands the access to its slow handler; that maps the area if it can (a64_fm_note).
 // A load whose memory can't be mapped switches its guess slot to the TLB path, so it faults at most once.
 //
 // The view is filled lazily, 2 MiB of guest addresses at a time, on the first fault there. The memory manager reports
 // every map, unmap and retag (a64_memory_changed, after it changed the page table); each mapped block in the range is
-// checked again and unmapped unless it still qualifies with the same host memory. Mapping (a64_fm_fault) and checking
+// checked again and unmapped unless it still qualifies with the same host memory. Mapping (a64_fm_note) and checking
 // take one lock and read the page table under it, so a block is never mapped from a page table older than the last
 // report. Only reads use the view, and the view is read-only; stores go through the TLB as before.
 //
@@ -181,9 +181,14 @@ static void a64_fm_fill_granule_locked(uint64_t va) {
     }
 }
 
-// The load record op faulted at va: maps its area if it can. When the block was mapped already, or can't be, the
-// record's guess slot sends it to the TLB path from now on.
-A64_NOINLINE static void a64_fm_fault(A64State *s, const A64Op *op, uint64_t va, unsigned size) {
+// A load faulted in the view (a64_read_hit): its record's guess slot already sends it to the TLB path, and it went to
+// its slow handler, whose a64_read_slow calls this with the same address. Maps the area if it can and, when that
+// made the access possible, lets the record use the view again. (Kept out of the load handlers, so their fast path
+// makes no call and needs no stack frame.)
+void a64_fm_note(A64State *s, uint64_t va, unsigned size) {
+    const A64Op *op = s->fm_fault_op;
+    s->fm_fault_op = NULL;
+    if (va != s->fm_fault_va) return;
     bool mapped_now = false;
     pthread_mutex_lock(&g_fm_lock);
     g_fm_faults++;
@@ -207,12 +212,11 @@ A64_NOINLINE static void a64_fm_fault(A64State *s, const A64Op *op, uint64_t va,
     }
     if (!mapped_now) g_fm_demotions++;
     pthread_mutex_unlock(&g_fm_lock);
-    if (!mapped_now) {
-        s->pred[((uintptr_t)op >> 5) & A64_PRED_MASK] = 3u; // any guess but 0: the TLB path corrects it
-        if (++s->fm_demoted >= 2048u) { // clear now and then, so slots shared with other records come back
-            memset(s->pred, 0, sizeof(s->pred));
-            s->fm_demoted = 0;
-        }
+    if (mapped_now) {
+        s->pred[((uintptr_t)op >> 5) & A64_PRED_MASK] = 0;
+    } else if (++s->fm_demoted >= 2048u) { // clear now and then, so slots shared with other records come back
+        memset(s->pred, 0, sizeof(s->pred));
+        s->fm_demoted = 0;
     }
 }
 
@@ -392,7 +396,11 @@ A64_INLINE bool a64_read_hit(A64State *s, const A64Op *op, uint64_t va, unsigned
     }
     if (0) {
     fault:
-        a64_fm_fault(s, op, va, size);
+        // Off the view from now on unless a64_fm_note maps the area; the slow handler takes this access.
+        s->pred[((uintptr_t)op >> 5) & A64_PRED_MASK] = 3u; // any guess but 0: the TLB path corrects it
+        s->fm_fault_op = op;
+        s->fm_fault_va = va;
+        return false;
     }
     const uint8_t *p;
     if (!a64_pred_read_hit(s, op, va, size, &p)) return false;
@@ -404,6 +412,7 @@ A64_INLINE bool a64_read_hit(A64State *s, const A64Op *op, uint64_t va, unsigned
 
 void a64_fm_attach(A64State *s) { s->fm_base = NULL; s->fm_limit = 0; }
 void a64_fm_detach(A64State *s) { (void)s; }
+void a64_fm_note(A64State *s, uint64_t va, unsigned size) { (void)va; (void)size; s->fm_fault_op = NULL; }
 void a64_fm_changed(uint64_t first_page, uint64_t page_count) { (void)first_page; (void)page_count; }
 int a64_fm_format(char *buf, int cap) { return snprintf(buf, (size_t)cap, "direct memory view: not built"); }
 
