@@ -82,6 +82,14 @@ static void hs_dump(void) {
         fprintf(f, "# single-instruction steps: %llu\n", (unsigned long long)a64_single_steps());
         a64_format_stats(line, (int)sizeof(line));
         fprintf(f, "# %s\n", line);
+        task_vm_info_data_t vm;
+        mach_msg_type_number_t vn = TASK_VM_INFO_COUNT;
+        if (task_info(mach_task_self(), TASK_VM_INFO, (task_info_t)&vm, &vn) == KERN_SUCCESS) {
+            // iOS closes the app when the footprint reaches its limit; peak and limit come with iOS 16's info.
+            fprintf(f, "# app memory: footprint %llu MiB, peak %llu MiB, limit %llu MiB\n",
+                    (unsigned long long)(vm.phys_footprint >> 20), (unsigned long long)(vm.ledger_phys_footprint_peak >> 20),
+                    (unsigned long long)((vm.phys_footprint + (uint64_t)vm.limit_bytes_remaining) >> 20));
+        }
     }
     fprintf(f, "\n[threads by running time: %% of the ticks it existed, guest = runs Switch code]\n");
     HsRow *rows = malloc(sizeof(HsRow) * (HS_PCS > HS_THREADS ? HS_PCS : HS_THREADS));
