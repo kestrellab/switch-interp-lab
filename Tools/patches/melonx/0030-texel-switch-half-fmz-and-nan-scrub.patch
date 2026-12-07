@@ -1,0 +1,162 @@
+diff --git a/src/Ryujinx.Graphics.Shader/CodeGen/Spirv/Instructions.cs b/src/Ryujinx.Graphics.Shader/CodeGen/Spirv/Instructions.cs
+index 60133b2..d079b57 100644
+--- a/src/Ryujinx.Graphics.Shader/CodeGen/Spirv/Instructions.cs
++++ b/src/Ryujinx.Graphics.Shader/CodeGen/Spirv/Instructions.cs
+@@ -784,6 +784,14 @@ namespace Ryujinx.Graphics.Shader.CodeGen.Spirv
+                 if (srcIndex < texOp.SourcesCount)
+                 {
+                     cElems[i] = Src(componentType);
++
++                    // Kestrel Lab: a NaN stored to an image becomes 0. Effects that read last frame's image (volumetric
++                    // clouds and fog, temporal blending) otherwise spread one NaN into growing black squares.
++                    if (componentType == AggregateType.FP32)
++                    {
++                        cElems[i] = context.Select(context.TypeFP32(), context.IsNan(context.TypeBool(), cElems[i]),
++                            context.Constant(context.TypeFP32(), 0f), cElems[i]);
++                    }
+                 }
+                 else
+                 {
+diff --git a/src/Ryujinx.Graphics.Shader/Instructions/InstEmitFloatArithmetic.cs b/src/Ryujinx.Graphics.Shader/Instructions/InstEmitFloatArithmetic.cs
+index c9c7150..5f81174 100644
+--- a/src/Ryujinx.Graphics.Shader/Instructions/InstEmitFloatArithmetic.cs
++++ b/src/Ryujinx.Graphics.Shader/Instructions/InstEmitFloatArithmetic.cs
+@@ -296,7 +296,7 @@ namespace Ryujinx.Graphics.Shader.Instructions
+             Operand[] srcB = GetHalfSrc(context, op.BSwizzle, op.SrcB, op.NegA, false);
+             Operand[] srcC = GetHalfSrc(context, op.CSwizzle, op.SrcC, op.NegC, false);
+ 
+-            EmitHfma2(context, op.OFmt, srcA, srcB, srcC, op.Dest, op.Sat);
++            EmitHfma2(context, op.OFmt, srcA, srcB, srcC, op.Dest, op.Sat, op.Fmz == Fmz.Fmz);
+         }
+ 
+         public static void Hfma2I(EmitterContext context)
+@@ -307,7 +307,7 @@ namespace Ryujinx.Graphics.Shader.Instructions
+             Operand[] srcB = GetHalfSrc(context, op.BimmH0, op.BimmH1);
+             Operand[] srcC = GetHalfSrc(context, op.CSwizzle, op.SrcC, op.NegC, false);
+ 
+-            EmitHfma2(context, op.OFmt, srcA, srcB, srcC, op.Dest, op.Sat);
++            EmitHfma2(context, op.OFmt, srcA, srcB, srcC, op.Dest, op.Sat, op.Fmz == Fmz.Fmz);
+         }
+ 
+         public static void Hfma2C(EmitterContext context)
+@@ -318,7 +318,7 @@ namespace Ryujinx.Graphics.Shader.Instructions
+             Operand[] srcB = GetHalfSrc(context, HalfSwizzle.F32, op.CbufSlot, op.CbufOffset, op.NegA, false);
+             Operand[] srcC = GetHalfSrc(context, op.CSwizzle, op.SrcC, op.NegC, false);
+ 
+-            EmitHfma2(context, op.OFmt, srcA, srcB, srcC, op.Dest, op.Sat);
++            EmitHfma2(context, op.OFmt, srcA, srcB, srcC, op.Dest, op.Sat, op.Fmz == Fmz.Fmz);
+         }
+ 
+         public static void Hfma2Rc(EmitterContext context)
+@@ -329,7 +329,7 @@ namespace Ryujinx.Graphics.Shader.Instructions
+             Operand[] srcB = GetHalfSrc(context, op.CSwizzle, op.SrcC, op.NegA, false);
+             Operand[] srcC = GetHalfSrc(context, HalfSwizzle.F32, op.CbufSlot, op.CbufOffset, op.NegC, false);
+ 
+-            EmitHfma2(context, op.OFmt, srcA, srcB, srcC, op.Dest, op.Sat);
++            EmitHfma2(context, op.OFmt, srcA, srcB, srcC, op.Dest, op.Sat, op.Fmz == Fmz.Fmz);
+         }
+ 
+         public static void Hfma232i(EmitterContext context)
+@@ -340,7 +340,7 @@ namespace Ryujinx.Graphics.Shader.Instructions
+             Operand[] srcB = GetHalfSrc(context, op.Imm);
+             Operand[] srcC = GetHalfSrc(context, HalfSwizzle.F16, op.Dest, op.NegC, false);
+ 
+-            EmitHfma2(context, OFmt.F16, srcA, srcB, srcC, op.Dest, saturate: false);
++            EmitHfma2(context, OFmt.F16, srcA, srcB, srcC, op.Dest, saturate: false, fmz: op.Fmz == Fmz.Fmz);
+         }
+ 
+         public static void Hmul2R(EmitterContext context)
+@@ -350,7 +350,7 @@ namespace Ryujinx.Graphics.Shader.Instructions
+             Operand[] srcA = GetHalfSrc(context, op.ASwizzle, op.SrcA, false, op.AbsA);
+             Operand[] srcB = GetHalfSrc(context, op.BSwizzle, op.SrcB, op.NegA, op.AbsB);
+ 
+-            EmitHadd2Hmul2(context, op.OFmt, srcA, srcB, isAdd: false, op.Dest, op.Sat);
++            EmitHadd2Hmul2(context, op.OFmt, srcA, srcB, isAdd: false, op.Dest, op.Sat, op.Fmz == Fmz.Fmz);
+         }
+ 
+         public static void Hmul2I(EmitterContext context)
+@@ -360,7 +360,7 @@ namespace Ryujinx.Graphics.Shader.Instructions
+             Operand[] srcA = GetHalfSrc(context, op.ASwizzle, op.SrcA, op.NegA, op.AbsA);
+             Operand[] srcB = GetHalfSrc(context, op.BimmH0, op.BimmH1);
+ 
+-            EmitHadd2Hmul2(context, op.OFmt, srcA, srcB, isAdd: false, op.Dest, op.Sat);
++            EmitHadd2Hmul2(context, op.OFmt, srcA, srcB, isAdd: false, op.Dest, op.Sat, op.Fmz == Fmz.Fmz);
+         }
+ 
+         public static void Hmul2C(EmitterContext context)
+@@ -370,7 +370,7 @@ namespace Ryujinx.Graphics.Shader.Instructions
+             Operand[] srcA = GetHalfSrc(context, op.ASwizzle, op.SrcA, false, op.AbsA);
+             Operand[] srcB = GetHalfSrc(context, HalfSwizzle.F32, op.CbufSlot, op.CbufOffset, op.NegA, op.AbsB);
+ 
+-            EmitHadd2Hmul2(context, op.OFmt, srcA, srcB, isAdd: false, op.Dest, op.Sat);
++            EmitHadd2Hmul2(context, op.OFmt, srcA, srcB, isAdd: false, op.Dest, op.Sat, op.Fmz == Fmz.Fmz);
+         }
+ 
+         public static void Hmul232i(EmitterContext context)
+@@ -380,7 +380,7 @@ namespace Ryujinx.Graphics.Shader.Instructions
+             Operand[] srcA = GetHalfSrc(context, op.ASwizzle, op.SrcA, false, false);
+             Operand[] srcB = GetHalfSrc(context, op.Imm32);
+ 
+-            EmitHadd2Hmul2(context, OFmt.F16, srcA, srcB, isAdd: false, op.Dest, op.Sat);
++            EmitHadd2Hmul2(context, OFmt.F16, srcA, srcB, isAdd: false, op.Dest, op.Sat, op.Fmz == Fmz.Fmz);
+         }
+ 
+         private static void EmitFadd(
+@@ -512,7 +512,8 @@ namespace Ryujinx.Graphics.Shader.Instructions
+             Operand[] srcB,
+             bool isAdd,
+             int rd,
+-            bool saturate)
++            bool saturate,
++            bool fmz = false)
+         {
+             Operand[] res = new Operand[2];
+ 
+@@ -524,7 +525,9 @@ namespace Ryujinx.Graphics.Shader.Instructions
+                 }
+                 else
+                 {
+-                    res[index] = context.FPMultiply(srcA[index], srcB[index]);
++                    (Operand a, Operand b) = fmz ? ApplyFmz(context, srcA[index], srcB[index]) : (srcA[index], srcB[index]);
++
++                    res[index] = context.FPMultiply(a, b);
+                 }
+ 
+                 res[index] = context.FPSaturate(res[index], saturate);
+@@ -540,13 +543,16 @@ namespace Ryujinx.Graphics.Shader.Instructions
+             Operand[] srcB,
+             Operand[] srcC,
+             int rd,
+-            bool saturate)
++            bool saturate,
++            bool fmz = false)
+         {
+             Operand[] res = new Operand[2];
+ 
+             for (int index = 0; index < res.Length; index++)
+             {
+-                res[index] = context.FPFusedMultiplyAdd(srcA[index], srcB[index], srcC[index]);
++                (Operand a, Operand b) = fmz ? ApplyFmz(context, srcA[index], srcB[index]) : (srcA[index], srcB[index]);
++
++                res[index] = context.FPFusedMultiplyAdd(a, b, srcC[index]);
+                 res[index] = context.FPSaturate(res[index], saturate);
+             }
+ 
+diff --git a/src/Ryujinx.Graphics.Shader/Translation/EmitterContext.cs b/src/Ryujinx.Graphics.Shader/Translation/EmitterContext.cs
+index 62dd9e2..d58a542 100644
+--- a/src/Ryujinx.Graphics.Shader/Translation/EmitterContext.cs
++++ b/src/Ryujinx.Graphics.Shader/Translation/EmitterContext.cs
+@@ -493,6 +493,13 @@ namespace Ryujinx.Graphics.Shader.Translation
+ 
+                         Operand src = Register(regIndexBase + component, RegisterType.Gpr);
+ 
++                        // Kestrel Lab: a NaN colour written to a float target becomes 0, so frame-to-frame effects can't
++                        // spread it (Hogwarts Legacy's growing black squares in the sky and caves).
++                        if ((TranslatorContext.Definitions.GetFragmentOutputColorType(rtIndex) & AggregateType.ElementTypeMask) == AggregateType.FP32)
++                        {
++                            src = this.ConditionalSelect(this.IsNan(src), ConstF(0), src);
++                        }
++
+                         // Perform B <-> R swap if needed, for BGRA formats (not supported on OpenGL).
+                         if (!supportsBgra && (component == 0 || component == 2))
+                         {
