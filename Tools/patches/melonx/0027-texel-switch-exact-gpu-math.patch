@@ -1,0 +1,15 @@
+diff --git a/src/Ryujinx.Graphics.Vulkan/MoltenVK/MVKInitialization.cs b/src/Ryujinx.Graphics.Vulkan/MoltenVK/MVKInitialization.cs
+index 59a1494..1df2f5c 100644
+--- a/src/Ryujinx.Graphics.Vulkan/MoltenVK/MVKInitialization.cs
++++ b/src/Ryujinx.Graphics.Vulkan/MoltenVK/MVKInitialization.cs
+@@ -27,7 +27,9 @@ namespace Ryujinx.Graphics.Vulkan.MoltenVK
+ 
+             // Handled by Environment Variables.
+             // config.UseMetalArgumentBuffers = true;
+-            config.FastMathEnabled = true;
++            // Kestrel Lab: exact float math. With fast math, Metal may assume no NaN or infinity, and Hogwarts Legacy's
++            // sky (the sun's bright spot) spread black squares through its frame-to-frame effects until the screen went white.
++            config.FastMathEnabled = false;
+ 
+             config.SemaphoreSupportStyle = MVKVkSemaphoreSupportStyle.MVK_CONFIG_VK_SEMAPHORE_SUPPORT_STYLE_SINGLE_QUEUE;
+             config.SynchronousQueueSubmits = false;
