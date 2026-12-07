@@ -96,13 +96,14 @@ struct A64Block {
 
 // ---- Process-shared block cache (a64_decode.c) ----
 // Sized for big games: Hogwarts Legacy filled the old 1M-record arena (about 54,000 blocks) six times a second, and
-// each emptying stops every guest thread and decodes everything again. The arrays are calloc'd, so pages a game
-// never reaches cost no memory.
-#define A64_CACHE_HT_BITS   20u // 1,048,576 block slots (8 MiB hash table)
+// each emptying stops every guest thread and decodes everything again. 4M records brought that to once every 19 s,
+// but Hogwarts then closed after 75 s, possibly at iOS's memory limit (a full arena is resident), so 2M: 64 MiB.
+// The arrays are calloc'd, so pages a game never reaches cost no memory.
+#define A64_CACHE_HT_BITS   19u // 524,288 block slots (4 MiB hash table)
 #define A64_CACHE_HT_SIZE   (1u << A64_CACHE_HT_BITS)
 #define A64_CACHE_HT_MASK   (A64_CACHE_HT_SIZE - 1u)
-#define A64_CACHE_MAX_BLOCKS (1u << 19) // 524,288 blocks (12 MiB)
-#define A64_CACHE_MAX_OPS    (1u << 22) // 4,194,304 ops = 128 MiB
+#define A64_CACHE_MAX_BLOCKS (1u << 18) // 262,144 blocks (6 MiB)
+#define A64_CACHE_MAX_OPS    (1u << 21) // 2,097,152 ops = 64 MiB
 
 struct A64BlockCache {
     const uint64_t *page_table;
