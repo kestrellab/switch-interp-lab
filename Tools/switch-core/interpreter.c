@@ -401,6 +401,15 @@ int nx_cpu_run(switch_cpu *cpu, uint64_t pc, uint32_t limit, uint32_t *trap, uin
         // (nx_cpu_busy_ns). Two clock reads per 32,768-instruction slice.
         struct timespec t0, t1;
         clock_gettime(CLOCK_MONOTONIC, &t0);
+        {
+            // Test build (branch flushtest): empty the decoded-block cache once a second, as the small cache of
+            // builds 27 and before did by filling up. If Hogwarts no longer crashes, some code change is missed
+            // by the cache's invalidation and the large cache let stale blocks live long enough to matter.
+            static int64_t last_flush_s;
+            int64_t now_s = (int64_t)t0.tv_sec, seen = __atomic_load_n(&last_flush_s, __ATOMIC_RELAXED);
+            if (now_s > seen && __atomic_compare_exchange_n(&last_flush_s, &seen, now_s, false, __ATOMIC_ACQ_REL, __ATOMIC_RELAXED))
+                a64_cache_invalidate(cpu->direct.cache);
+        }
         int err = a64_run(&cpu->direct, pc, limit, trap, fault);
         clock_gettime(CLOCK_MONOTONIC, &t1);
         int64_t ns = (int64_t)(t1.tv_sec - t0.tv_sec) * 1000000000 + (t1.tv_nsec - t0.tv_nsec);
