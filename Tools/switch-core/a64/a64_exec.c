@@ -603,6 +603,16 @@ int a64_run(A64State *s, uint64_t pc, uint32_t limit, uint32_t *trap, uint64_t *
 #define A64_GUARD_CHECK(nt, npc, left, where, kind) ((void)0)
 #endif
 
+// Entering another block: its first record is loaded anyway; ask for the next two cache lines of records as well, so
+// a block in memory the CPU hasn't touched lately (a game runs far more code than fits in the data cache) doesn't
+// wait for each line in turn. Records are 32 bytes, two to a line.
+#ifndef A64_NO_BLOCK_PREFETCH
+#define A64_PREFETCH_BLOCK(nt) do { __builtin_prefetch((const char *)(nt) + 64); \
+    __builtin_prefetch((const char *)(nt) + 128); } while (0)
+#else
+#define A64_PREFETCH_BLOCK(nt) ((void)0)
+#endif
+
 // Block-to-block jump: one table load, then the target block's header (its PC and length) and first record, which
 // sit next to each other. Anything else goes back to a64_run's loop, which looks the block up, takes interrupts and
 // drops the TLB after a guest memory change:
@@ -622,6 +632,7 @@ int a64_run(A64State *s, uint64_t pc, uint32_t limit, uint32_t *trap, uint64_t *
     if (__builtin_expect(_budget > 0 && _nt[-1].imm == _npc && \
                          __atomic_load_n(&g_a64_attention, __ATOMIC_RELAXED) == s->attention_seen, 1)) { \
         A64_GUARD_CHECK(_nt, _npc, _budget, "table", A64_EV_BTB); \
+        A64_PREFETCH_BLOCK(_nt); \
         s->budget = _budget - (int32_t)_nt[-1].aux; \
         A64_TRAIL(s, _npc); \
         A64_PROF_OP(_nt); \
@@ -655,6 +666,7 @@ int a64_run(A64State *s, uint64_t pc, uint32_t limit, uint32_t *trap, uint64_t *
     } \
     if (__builtin_expect(_budget > 0 && __atomic_load_n(&g_a64_attention, __ATOMIC_RELAXED) == s->attention_seen, 1)) { \
         A64_GUARD_CHECK(_nt, op->imm, _budget, "link", A64_EV_LINK); \
+        A64_PREFETCH_BLOCK(_nt); \
         s->budget = _budget - (int32_t)_nt[-1].aux; \
         A64_TRAIL(s, op->imm); \
         A64_PROF_OP(_nt); \
