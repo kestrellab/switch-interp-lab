@@ -1,5 +1,5 @@
 diff --git a/src/Ryujinx.Graphics.Shader/Translation/Optimizations/BindlessElimination.cs b/src/Ryujinx.Graphics.Shader/Translation/Optimizations/BindlessElimination.cs
-index c40568a..f7b78bf 100644
+index c40568a..092394f 100644
 --- a/src/Ryujinx.Graphics.Shader/Translation/Optimizations/BindlessElimination.cs
 +++ b/src/Ryujinx.Graphics.Shader/Translation/Optimizations/BindlessElimination.cs
 @@ -42,7 +42,7 @@ namespace Ryujinx.Graphics.Shader.Translation.Optimizations
@@ -16,12 +16,12 @@ index c40568a..f7b78bf 100644
              Operand bindlessHandle = texOp.GetSource(0);
  
 -            if (bindlessHandle.AsgOp is PhiNode phi)
-+            // Kestrel Lab: a sampled texture (not an image, whose stores would mark the whole pool as written) also
-+            // reads the pool by its runtime handle, as the console does, when the handle is built only from loads and
-+            // constants (constant buffer, input, storage, local or shared memory) through OR, AND, shifts, shuffles,
-+            // copies and phis. Upstream dropped these reads: in Hogwarts Legacy that was 50 shaders, among them the
-+            // 3D-texture reads of its fog and clouds, which drew black blocks in caves and the sky.
-+            bool poolHandle = !texOp.Inst.IsImage() && IsPoolIndexHandle(bindlessHandle, 0, new HashSet<PhiNode>());
++            // Kestrel Lab: a sampled 3D texture (not an image, whose stores would mark the whole pool as written) reads
++            // the pool by its runtime handle, whatever the handle is built from, as the console does. Upstream dropped
++            // these reads: in Hogwarts Legacy the 3D-texture reads of its volumetric fog and clouds, whose handles
++            // come from a storage buffer through phis that also merge unrelated values. Only 3D: build 37 bound every
++            // such 2D and cube read to the pool too, and rebinding the whole pool each draw halved the frame rate.
++            bool poolHandle = !texOp.Inst.IsImage() && (texOp.Type & SamplerType.Mask) == SamplerType.Texture3D;
 +
 +            if (!poolHandle)
              {
@@ -53,77 +53,10 @@ index c40568a..f7b78bf 100644
              }
  
              Operand textureHandle = OperandHelper.Local();
-@@ -141,6 +151,124 @@ namespace Ryujinx.Graphics.Shader.Translation.Optimizations
+@@ -141,6 +151,57 @@ namespace Ryujinx.Graphics.Shader.Translation.Optimizations
              return true;
          }
  
-+        private static bool IsPoolIndexHandle(Operand operand, int depth, HashSet<PhiNode> visited)
-+        {
-+            if (depth > 12)
-+            {
-+                return false;
-+            }
-+
-+            switch (operand.Type)
-+            {
-+                case OperandType.Constant:
-+                case OperandType.ConstantBuffer:
-+                    return true;
-+                case OperandType.LocalVariable:
-+                    break;
-+                default:
-+                    return false;
-+            }
-+
-+            if (operand.AsgOp is PhiNode phi)
-+            {
-+                if (!visited.Add(phi))
-+                {
-+                    return true; // a loop back to a phi already being checked adds no new source
-+                }
-+
-+                for (int index = 0; index < phi.SourcesCount; index++)
-+                {
-+                    if (!IsPoolIndexHandle(phi.GetSource(index), depth + 1, visited))
-+                    {
-+                        return false;
-+                    }
-+                }
-+
-+                return true;
-+            }
-+
-+            if (operand.AsgOp is not Operation operation)
-+            {
-+                return false;
-+            }
-+
-+            switch (operation.Inst)
-+            {
-+                case Instruction.Load:
-+                    return operation.StorageKind is StorageKind.ConstantBuffer or StorageKind.Input or StorageKind.StorageBuffer
-+                        or StorageKind.LocalMemory or StorageKind.SharedMemory;
-+                case Instruction.Shuffle:
-+                    return IsPoolIndexHandle(operation.GetSource(0), depth + 1, visited);
-+                case Instruction.BitwiseOr:
-+                case Instruction.BitwiseAnd:
-+                case Instruction.ShiftLeft:
-+                case Instruction.ShiftRightU32:
-+                case Instruction.Copy:
-+                    for (int index = 0; index < operation.SourcesCount; index++)
-+                    {
-+                        if (!IsPoolIndexHandle(operation.GetSource(index), depth + 1, visited))
-+                        {
-+                            return false;
-+                        }
-+                    }
-+
-+                    return true;
-+                default:
-+                    return false;
-+            }
-+        }
-+
 +        // Kestrel Lab: how a handle that could not be bound was built, for the engine log (kestrel-log.txt).
 +        private static string DescribeHandle(Operand operand, int depth)
 +        {
