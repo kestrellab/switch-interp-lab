@@ -1,34 +1,27 @@
-# Texel™
+# Kestrel Lab
 
-Texel is an emulator for iPhone, iPad and Mac: a library and player for games you own, with built-in cores for
-consoles from the NES to the Nintendo Switch. It's on the App Store at https://intrapixel.com/texel.
+Kestrel Lab is a personal, modified build of an open-source emulator for iPhone. It's used for private testing only.
+It isn't on the App Store and isn't offered to the public.
 
-Copyright © 2026 IntraPixel.
+## Based on Texel
 
-## License, in short
+Kestrel Lab is a modified version of Texel, which is free software under the GNU GPL, version 3. Changes from Texel
+are in this repository's history. Kestrel Lab isn't made, endorsed or supported by Texel's authors. It uses its own
+name and icon, and doesn't use Texel's name, logo or artwork.
 
-| Part | License |
-|---|---|
-| Texel's source code | GNU GPL, version 3 (`LICENSE`) |
-| Emulator cores and other third-party code | Each project's own license (`NOTICE`); Texel's changes to them are in `Tools/patches/` |
-| The Texel™ name, logo and app icon | Trademarks of IntraPixel, US registration in progress (`TRADEMARKS.md`) |
-| Texel's artwork | All rights reserved (`ASSETS-LICENSE.md`) |
+## What's in this repository
 
-You're free to study, build, change and share the code under the GPL. If you publish a modified version, give it its
-own name and icon.
-
-## Source releases
-
-This repository holds the source of each released version of Texel, one tag per App Store release. Work in progress
-isn't published until it ships.
+- `main`: the interpreter lab (`lab/`). These are experiments on the speed of the Switch core's CPU interpreter,
+  tested with `.github/workflows/lab.yml`.
+- `app`: the Kestrel Lab app, built by `.github/workflows/app.yml`.
+- `feature/*`, `cores/*` and `lab/*` branches: work in progress.
 
 ## No games or system files
 
-Texel contains no games, BIOS files, firmware or console keys, and this repository never will. Players import their
-own, from consoles and games they own.
+Kestrel Lab contains no games, BIOS files, firmware or console keys, and this repository never will.
 
-## Building
+## License
 
-Texel needs a Mac with Xcode and XcodeGen. The cores are cloned at pinned commits and patched by the scripts in
-`Tools/` (`Tools/build_core_*.sh`); `xcodegen generate` then creates `Texel.xcodeproj`. App Store builds need
-IntraPixel's own signing, StoreKit products and service keys, which aren't part of the source.
+- Source code: GNU GPL, version 3 (`LICENSE`).
+- Emulator cores and other third-party code: each project's own license (`NOTICE`, and the `LICENSE` file inside
+  each core in `Cores/`).
