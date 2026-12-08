@@ -305,12 +305,15 @@ static long k_imports(long n) {
     return (long)acc;
 }
 
+// ---- 12. A game-sized amount of code: thousands of functions in a random order (bigcode.c, gen_bigcode.py) ----
+long k_bigcode(long n);
+
 // ---- Table read by the harness ----
 struct entry { const char *name; kernel_fn fn; };
 static const struct entry entries[] = {
     { "crc32", k_crc }, { "sort", k_sort }, { "hashmap", k_hash }, { "physics", k_physics }, { "neon", k_neon },
     { "vm", k_vm }, { "vcall", k_vcall }, { "memops", k_memops }, { "strings", k_strings }, { "intmath", k_intmath },
-    { "imports", k_imports },
+    { "imports", k_imports }, { "bigcode", k_bigcode },
 };
 extern void lab_return_stub(void);
 extern char __bss_end[];

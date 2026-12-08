@@ -68,7 +68,7 @@ static inline void a64_stq_f64(A64State *s, uint8_t r, float64x2_t v) {
 #endif
 
 // ---- 1. Scalar Fixed-Point FP <-> GPR (SCVTF/UCVTF/FCVTZS/FCVTZU with scale != 0) ----
-void a64_op_fp_fixed_gpr(A64State *s, const A64Op *op) {
+A64_CC void a64_op_fp_fixed_gpr(A64State *s, const A64Op *op) {
     bool is64 = (op->ra >> 5) != 0u;
     bool is_d = ((op->ra >> 3) & 1u) != 0u;
     uint32_t opcode = op->ra & 7u; // 0=FCVTZS, 1=FCVTZU, 2=SCVTF, 3=UCVTF
@@ -135,7 +135,7 @@ void a64_op_fp_fixed_gpr(A64State *s, const A64Op *op) {
 }
 
 // ---- 2. NEON Modified Immediate (MOVI / ORR imm / BIC imm / FMOV imm) ----
-void a64_op_neon_movi(A64State *s, const A64Op *op) {
+A64_CC void a64_op_neon_movi(A64State *s, const A64Op *op) {
     uint32_t kind = op->ra; // 0=MOVI, 1=ORR, 2=BIC
     bool Q = op->aux != 0u;
     uint64_t imm = op->imm;
@@ -153,7 +153,7 @@ void a64_op_neon_movi(A64State *s, const A64Op *op) {
 }
 
 // ---- 3. NEON Copy: DUP (elem/gpr), INS (gpr/elem), UMOV, SMOV ----
-void a64_op_neon_copy(A64State *s, const A64Op *op) {
+A64_CC void a64_op_neon_copy(A64State *s, const A64Op *op) {
     uint32_t kind = op->ra & 7u;  // 0=DUP_EL, 1=DUP_GPR, 2=SMOV, 3=UMOV, 4=INS_GPR, 5=INS_EL
     uint32_t size = (op->ra >> 3) & 3u; // 0=B, 1=H, 2=S, 3=D
     bool Q = (op->ra >> 5) != 0u;
@@ -206,7 +206,7 @@ void a64_op_neon_copy(A64State *s, const A64Op *op) {
 }
 
 // ---- 4. NEON Scalar 2-Reg Misc (SCVTF/UCVTF/FCVTZS/FCVTZU/FCM* #0/FRECPE/FRSQRTE) ----
-void a64_op_neon_scalar_2misc(A64State *s, const A64Op *op) {
+A64_CC void a64_op_neon_scalar_2misc(A64State *s, const A64Op *op) {
     bool is_d = (op->ra >> 6) != 0u;
     uint32_t kind = op->ra & 0x3Fu;
 #if defined(__aarch64__)
@@ -272,17 +272,17 @@ void a64_op_neon_scalar_2misc(A64State *s, const A64Op *op) {
 }
 
 // ---- 5. NEON Vector Bitwise (AND/BIC/ORR/ORN/EOR/BSL/BIT/BIF) ----
-static void a64_op_neon_mov_16b(A64State *s, const A64Op *op) {
+static A64_CC void a64_op_neon_mov_16b(A64State *s, const A64Op *op) {
     s->v[op->rd] = s->v[op->rn];
     A64_NEXT();
 }
-static void a64_op_neon_mov_8b(A64State *s, const A64Op *op) {
+static A64_CC void a64_op_neon_mov_8b(A64State *s, const A64Op *op) {
     s->v[op->rd].lo = s->v[op->rn].lo;
     s->v[op->rd].hi = 0;
     A64_NEXT();
 }
 
-void a64_op_neon_bit(A64State *s, const A64Op *op) {
+A64_CC void a64_op_neon_bit(A64State *s, const A64Op *op) {
     bool Q = (op->ra >> 4) != 0u;
     uint32_t kind = op->ra & 7u;
 #if defined(__aarch64__)
@@ -338,28 +338,28 @@ void a64_op_neon_bit(A64State *s, const A64Op *op) {
 
 // ---- 6. NEON Vector FP 3-Same (.2S / .4S / .2D) ----
 #if defined(__aarch64__)
-static void a64_op_neon_fadd_4s(A64State *s, const A64Op *op) {
+static A64_CC void a64_op_neon_fadd_4s(A64State *s, const A64Op *op) {
     vst1q_f32((float *)&s->v[op->rd], vaddq_f32(a64_ldq_f32(s, op->rn), a64_ldq_f32(s, op->rm)));
     A64_NEXT();
 }
-static void a64_op_neon_fsub_4s(A64State *s, const A64Op *op) {
+static A64_CC void a64_op_neon_fsub_4s(A64State *s, const A64Op *op) {
     vst1q_f32((float *)&s->v[op->rd], vsubq_f32(a64_ldq_f32(s, op->rn), a64_ldq_f32(s, op->rm)));
     A64_NEXT();
 }
-static void a64_op_neon_fmul_4s(A64State *s, const A64Op *op) {
+static A64_CC void a64_op_neon_fmul_4s(A64State *s, const A64Op *op) {
     vst1q_f32((float *)&s->v[op->rd], vmulq_f32(a64_ldq_f32(s, op->rn), a64_ldq_f32(s, op->rm)));
     A64_NEXT();
 }
-static void a64_op_neon_fmla_4s(A64State *s, const A64Op *op) {
+static A64_CC void a64_op_neon_fmla_4s(A64State *s, const A64Op *op) {
     vst1q_f32((float *)&s->v[op->rd], vfmaq_f32(a64_ldq_f32(s, op->rd), a64_ldq_f32(s, op->rn), a64_ldq_f32(s, op->rm)));
     A64_NEXT();
 }
-static void a64_op_neon_fmls_4s(A64State *s, const A64Op *op) {
+static A64_CC void a64_op_neon_fmls_4s(A64State *s, const A64Op *op) {
     vst1q_f32((float *)&s->v[op->rd], vfmsq_f32(a64_ldq_f32(s, op->rd), a64_ldq_f32(s, op->rn), a64_ldq_f32(s, op->rm)));
     A64_NEXT();
 }
 #endif
-void a64_op_neon_fp3(A64State *s, const A64Op *op) {
+A64_CC void a64_op_neon_fp3(A64State *s, const A64Op *op) {
     bool Q = (op->ra >> 6) != 0u;
     bool is_d = ((op->ra >> 5) & 1u) != 0u;
     uint32_t kind = op->ra & 0x1Fu;
@@ -425,19 +425,19 @@ void a64_op_neon_fp3(A64State *s, const A64Op *op) {
 
 // ---- 7. NEON Vector / Scalar FP & Int by Indexed Element ----
 #if defined(__aarch64__)
-static void a64_op_neon_fmul_4s_elem(A64State *s, const A64Op *op) {
+static A64_CC void a64_op_neon_fmul_4s_elem(A64State *s, const A64Op *op) {
     float scalar;
     memcpy(&scalar, ((const uint8_t *)&s->v[op->rm]) + op->aux * 4u, 4);
     vst1q_f32((float *)&s->v[op->rd], vmulq_n_f32(a64_ldq_f32(s, op->rn), scalar));
     A64_NEXT();
 }
-static void a64_op_neon_fmla_4s_elem(A64State *s, const A64Op *op) {
+static A64_CC void a64_op_neon_fmla_4s_elem(A64State *s, const A64Op *op) {
     float scalar;
     memcpy(&scalar, ((const uint8_t *)&s->v[op->rm]) + op->aux * 4u, 4);
     vst1q_f32((float *)&s->v[op->rd], vfmaq_n_f32(a64_ldq_f32(s, op->rd), a64_ldq_f32(s, op->rn), scalar));
     A64_NEXT();
 }
-static void a64_op_neon_fmls_4s_elem(A64State *s, const A64Op *op) {
+static A64_CC void a64_op_neon_fmls_4s_elem(A64State *s, const A64Op *op) {
     float scalar;
     memcpy(&scalar, ((const uint8_t *)&s->v[op->rm]) + op->aux * 4u, 4);
     vst1q_f32((float *)&s->v[op->rd], vfmsq_n_f32(a64_ldq_f32(s, op->rd), a64_ldq_f32(s, op->rn), scalar));
@@ -445,7 +445,7 @@ static void a64_op_neon_fmls_4s_elem(A64State *s, const A64Op *op) {
 }
 #endif
 
-void a64_op_neon_elem(A64State *s, const A64Op *op) {
+A64_CC void a64_op_neon_elem(A64State *s, const A64Op *op) {
     bool Q = (op->ra >> 6) != 0u;
     uint32_t size = (op->ra >> 4) & 3u; // 1=H, 2=S, 3=D
     uint32_t kind = op->ra & 15u; // 0=FMUL,1=FMLA,2=FMLS,3=FMULX,4=MUL,5=MLA,6=MLS,8=SFMUL,9=SFMLA,10=SFMLS
@@ -522,7 +522,7 @@ void a64_op_neon_elem(A64State *s, const A64Op *op) {
 }
 
 // ---- 8. NEON Vector Integer 3-Same (ADD/SUB/MUL/MLA/MLS/CM*/MIN/MAX/SSHL/USHL) ----
-void a64_op_neon_int3(A64State *s, const A64Op *op) {
+A64_CC void a64_op_neon_int3(A64State *s, const A64Op *op) {
     bool Q = (op->ra >> 6) != 0u;
     uint32_t size = (op->ra >> 4) & 3u; // 0=B,1=H,2=S,3=D
     uint32_t kind = op->ra & 15u;
@@ -623,7 +623,7 @@ void a64_op_neon_int3(A64State *s, const A64Op *op) {
 }
 
 // ---- 9. NEON Vector 2-Reg Misc (SCVTF/UCVTF/FCVT*/FABS/FNEG/FSQRT/FCVTL/FCVTN/NOT/NEG/ABS/CNT/REV/CM*#0/XTN) ----
-void a64_op_neon_2misc(A64State *s, const A64Op *op) {
+A64_CC void a64_op_neon_2misc(A64State *s, const A64Op *op) {
     bool Q = (op->ra >> 7) != 0u;
     uint32_t size = (op->ra >> 5) & 3u;
     uint32_t kind = op->ra & 0x1Fu;
@@ -807,7 +807,7 @@ void a64_op_neon_2misc(A64State *s, const A64Op *op) {
 }
 
 // ---- 10. NEON Shift by Immediate (SHL/SSHR/USHR/SSHLL/USHLL/SHRN/SLI/SRI) ----
-void a64_op_neon_shift_imm(A64State *s, const A64Op *op) {
+A64_CC void a64_op_neon_shift_imm(A64State *s, const A64Op *op) {
     bool Q = (op->ra >> 6) != 0u;
     uint32_t size = (op->ra >> 4) & 3u; // 0=B,1=H,2=S,3=D
     uint32_t kind = op->ra & 15u;       // 0=SHL, 1=SSHR, 2=USHR, 3=SSHLL, 4=USHLL, 5=SHRN, 6=SLI, 7=SRI, 8=SSRA, 9=USRA
@@ -942,7 +942,7 @@ void a64_op_neon_shift_imm(A64State *s, const A64Op *op) {
 }
 
 // ---- 11. NEON Permute (UZP1/UZP2, TRN1/TRN2, ZIP1/ZIP2) & EXT ----
-void a64_op_neon_perm(A64State *s, const A64Op *op) {
+A64_CC void a64_op_neon_perm(A64State *s, const A64Op *op) {
     bool Q = (op->ra >> 6) != 0u;
     uint32_t size = (op->ra >> 4) & 3u;
     uint32_t kind = op->ra & 7u; // 1=UZP1, 2=TRN1, 3=ZIP1, 5=UZP2, 6=TRN2, 7=ZIP2, 0=EXT
@@ -1054,7 +1054,7 @@ void a64_op_neon_perm(A64State *s, const A64Op *op) {
 }
 
 // ---- 12. FCCMP / FCCMPE ----
-static void a64_op_fp_ccmp(A64State *s, const A64Op *op) {
+static A64_CC void a64_op_fp_ccmp(A64State *s, const A64Op *op) {
     bool is_d = (op->ra >> 4) != 0u;
     uint32_t nzcv_imm = (op->ra & 15u) << 28;
     if (!a64_cond_ok(s->nzcv, op->aux)) {
@@ -1084,14 +1084,14 @@ static void a64_op_fp_ccmp(A64State *s, const A64Op *op) {
 }
 
 // ---- 13. NEON Scalar DUP (MOV Bd/Hd/Sd/Dd, Vn.T[idx]) ----
-static void a64_op_neon_scalar_dup(A64State *s, const A64Op *op) {
+static A64_CC void a64_op_neon_scalar_dup(A64State *s, const A64Op *op) {
     s->v[op->rd].lo = a64_el_u(&s->v[op->rn], op->ra, op->aux);
     s->v[op->rd].hi = 0;
     A64_NEXT();
 }
 
 // ---- 14. NEON Pairwise (ADDP / SMAXP / SMINP / UMAXP / UMINP / FMAXP / FMINP / FMAXNMP / FMINNMP) ----
-static void a64_op_neon_pairwise(A64State *s, const A64Op *op) {
+static A64_CC void a64_op_neon_pairwise(A64State *s, const A64Op *op) {
     bool Q = (op->ra >> 6) != 0u;
     uint32_t size = (op->ra >> 4) & 3u;
     uint32_t kind = op->ra & 15u; // 0=ADDP, 1=SMAXP, 2=SMINP, 3=UMAXP, 4=UMINP, 5=FMAXP, 6=FMINP, 7=FMAXNMP, 8=FMINNMP
@@ -1200,7 +1200,7 @@ static void a64_op_neon_pairwise(A64State *s, const A64Op *op) {
 }
 
 // ---- 15. NEON TBL / TBX ----
-static void a64_op_neon_tbl(A64State *s, const A64Op *op) {
+static A64_CC void a64_op_neon_tbl(A64State *s, const A64Op *op) {
     bool Q = (op->ra >> 4) != 0u;
     bool is_tbx = ((op->ra >> 3) & 1u) != 0u;
     uint32_t nregs = (op->ra & 3u) + 1u;
@@ -1263,7 +1263,7 @@ static inline bool a64_mem_write_n(A64State *s, uint64_t va, const void *in, uin
     return a64_write_slow(s, va, in, n);
 }
 
-static void a64_op_neon_ldst_multi(A64State *s, const A64Op *op) {
+static A64_CC void a64_op_neon_ldst_multi(A64State *s, const A64Op *op) {
     // ra: bit7=L(1=load), bit6=Q, bits[5:4]=size, bits[3:2]=selem-1(0..3), bits[1:0]=rpt-1(0..3)
     // aux: bit7=post_idx, bit6=is_reg_off, bits[5:0]=imm_off (when !is_reg_off)
     bool is_load = (op->ra >> 7) != 0u;
@@ -1333,7 +1333,7 @@ static void a64_op_neon_ldst_multi(A64State *s, const A64Op *op) {
 }
 
 // ---- 17. NEON Load/Store Single-Lane & Replicate (LD1/ST1..4 single, LD1R..LD4R) ----
-static void a64_op_neon_ldst_single(A64State *s, const A64Op *op) {
+static A64_CC void a64_op_neon_ldst_single(A64State *s, const A64Op *op) {
     // ra: bit7=L(1=load), bit6=replicate, bits[5:4]=size, bits[3:2]=selem-1, bit1=Q(for replicate), bit0=post_idx
     // aux: bits[7:4]=idx, bit3=is_reg_off, bits[2:0]=unused (imm off is selem * esize!)
     bool is_load = (op->ra >> 7) != 0u;
@@ -1396,7 +1396,7 @@ static void a64_op_neon_ldst_single(A64State *s, const A64Op *op) {
 }
 
 // ---- 18. NEON Scalar Pairwise (FADDP/FMAXP/FMINP/ADDP) & Scalar FP 3-Same (FABD/FCMEQ/FCMGE/FCMGT) ----
-static void a64_op_neon_scalar_pair(A64State *s, const A64Op *op) {
+static A64_CC void a64_op_neon_scalar_pair(A64State *s, const A64Op *op) {
     bool is_d = (op->ra >> 4) != 0u;
     uint32_t kind = op->ra & 15u; // 0=FADDP, 1=FMAXP, 2=FMINP, 3=FMAXNMP, 4=FMINNMP, 5=ADDP.D
 #if defined(__aarch64__)
@@ -1437,7 +1437,7 @@ static void a64_op_neon_scalar_pair(A64State *s, const A64Op *op) {
     A64_NEXT();
 }
 
-static void a64_op_neon_scalar_fp3(A64State *s, const A64Op *op) {
+static A64_CC void a64_op_neon_scalar_fp3(A64State *s, const A64Op *op) {
     bool is_d = (op->ra >> 4) != 0u;
     uint32_t kind = op->ra & 15u; // 0=FABD, 1=FCMEQ, 2=FCMGE, 3=FCMGT, 4=FACGE, 5=FACGT, 6=FMULX, 7=FRECPS, 8=FRSQRTS
 #if defined(__aarch64__)
@@ -1603,7 +1603,7 @@ static inline uint64_t a64_shift_elem(a64_wide v, int shift, bool rounding, bool
 // Three registers, same element size, vector or scalar: SSHL/USHL, SRSHL/URSHL, SQSHL/UQSHL, SQRSHL/UQRSHL,
 // SQADD/UQADD, SQSUB/UQSUB.
 // ra = size | Q << 2 | scalar << 3; aux = kind | U << 4 (kind: bit 0 rounding, bit 1 saturating; 4 add, 5 subtract)
-static void a64_op_neon_sat3(A64State *s, const A64Op *op) {
+static A64_CC void a64_op_neon_sat3(A64State *s, const A64Op *op) {
     uint32_t size = op->ra & 3u, esize = 8u << size;
     uint32_t n = (op->ra & 8u) ? 1u : ((op->ra & 4u) ? 16u : 8u) >> size;
     uint32_t kind = op->aux & 15u;
@@ -1626,7 +1626,7 @@ static void a64_op_neon_sat3(A64State *s, const A64Op *op) {
 }
 
 // Scalar D three-same: ADD, SUB, CMGT, CMHI, CMGE, CMHS, CMTST, CMEQ. ra = kind.
-static void a64_op_neon_scalar_int3(A64State *s, const A64Op *op) {
+static A64_CC void a64_op_neon_scalar_int3(A64State *s, const A64Op *op) {
     uint64_t a = s->v[op->rn].lo, b = s->v[op->rm].lo, r;
     switch (op->ra) {
     case 0u: r = a + b; break;
@@ -1647,7 +1647,7 @@ static void a64_op_neon_scalar_int3(A64State *s, const A64Op *op) {
 // SQSHL/UQSHL/SQSHLU, and the narrowing RSHRN, SQSHRN/UQSHRN, SQRSHRN/UQRSHRN, SQSHRUN, SQRSHRUN.
 // ra = size of the result element | Q << 2 | scalar << 3; aux = shift (left positive); imm = flags.
 enum { A64_SH_SRC_U = 1u, A64_SH_RES_U = 2u, A64_SH_ROUND = 4u, A64_SH_SAT = 8u, A64_SH_ACC = 16u, A64_SH_NARROW = 32u };
-static void a64_op_neon_shift_imm2(A64State *s, const A64Op *op) {
+static A64_CC void a64_op_neon_shift_imm2(A64State *s, const A64Op *op) {
     uint32_t size = op->ra & 3u, esize = 8u << size, fl = (uint32_t)op->imm;
     bool scalar = (op->ra & 8u) != 0u, Q = (op->ra & 4u) != 0u, sat = false;
     int shift = (int32_t)op->aux;
@@ -1680,7 +1680,7 @@ static void a64_op_neon_shift_imm2(A64State *s, const A64Op *op) {
 // ra = size (2 or 3) | Q << 2 | scalar << 3; rm = kind (0 FCVTZS, 1 FCVTZU, 2 SCVTF, 3 UCVTF);
 // imm = the bits of the double 2^fbits (to integer) or 2^-fbits (to float). Scaling by a power of two is exact, so
 // each result is rounded once.
-static void a64_op_neon_fixed_cvt(A64State *s, const A64Op *op) {
+static A64_CC void a64_op_neon_fixed_cvt(A64State *s, const A64Op *op) {
     uint32_t size = op->ra & 3u, kind = op->rm;
     uint32_t n = (op->ra & 8u) ? 1u : ((op->ra & 4u) ? 16u : 8u) >> size;
     double scale;
@@ -1726,7 +1726,7 @@ static void a64_op_neon_fixed_cvt(A64State *s, const A64Op *op) {
 // ra = size | Q << 2 | scalar << 3; aux = kind | U << 8 | result unsigned << 9 (narrowing).
 enum { A64_M2_ADDLP, A64_M2_ADALP, A64_M2_CLS, A64_M2_CLZ, A64_M2_RBIT, A64_M2_SQABS, A64_M2_SQNEG, A64_M2_NARROW,
        A64_M2_SHLL, A64_M2_CMGT0, A64_M2_CMGE0, A64_M2_CMEQ0, A64_M2_CMLE0, A64_M2_CMLT0, A64_M2_ABS, A64_M2_NEG };
-static void a64_op_neon_2misc_int(A64State *s, const A64Op *op) {
+static A64_CC void a64_op_neon_2misc_int(A64State *s, const A64Op *op) {
     uint32_t size = op->ra & 3u, esize = 8u << size, kind = op->aux & 0xFFu;
     bool scalar = (op->ra & 8u) != 0u, Q = (op->ra & 4u) != 0u, U = ((op->aux >> 8) & 1u) != 0u, sat = false;
     uint32_t n = scalar ? 1u : (Q ? 16u : 8u) >> size;
@@ -1787,7 +1787,7 @@ static void a64_op_neon_2misc_int(A64State *s, const A64Op *op) {
 // Across all lanes to one scalar: SADDLV/UADDLV, SMAXV/UMAXV, SMINV/UMINV, ADDV, FMAXV/FMINV/FMAXNMV/FMINNMV (4S).
 // ra = size | Q << 2; aux = kind | U << 4.
 enum { A64_RD_ADDLV, A64_RD_MAXV, A64_RD_MINV, A64_RD_ADDV, A64_RD_FMAXV, A64_RD_FMINV, A64_RD_FMAXNMV, A64_RD_FMINNMV };
-static void a64_op_neon_reduce(A64State *s, const A64Op *op) {
+static A64_CC void a64_op_neon_reduce(A64State *s, const A64Op *op) {
     uint32_t size = op->ra & 3u, kind = op->aux & 15u;
     uint32_t n = ((op->ra & 4u) ? 16u : 8u) >> size;
     bool U = ((op->aux >> 4) & 1u) != 0u;
@@ -1819,7 +1819,7 @@ static void a64_op_neon_reduce(A64State *s, const A64Op *op) {
 // SADDL/UADDL, SADDW/UADDW, SSUBL/USUBL, SSUBW/USUBW, ADDHN/RADDHN, SABAL/UABAL, SUBHN/RSUBHN, SABDL/UABDL,
 // SMLAL/UMLAL, SMLSL/UMLSL, SMULL/UMULL (and their "2" forms: Q picks the upper half of the narrow operands).
 // ra = size of the narrow elements | Q << 2 | by element << 3; aux = opcode | U << 4 | element index << 8.
-static void a64_op_neon_widen3(A64State *s, const A64Op *op) {
+static A64_CC void a64_op_neon_widen3(A64State *s, const A64Op *op) {
     uint32_t size = op->ra & 3u, esize = 8u << size, wide = size + 1u, kind = op->aux & 15u;
     bool Q = (op->ra & 4u) != 0u, U = ((op->aux >> 4) & 1u) != 0u;
     uint32_t n = 8u >> size, h = Q ? n : 0u;
