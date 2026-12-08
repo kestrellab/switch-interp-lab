@@ -296,55 +296,55 @@
         }
       }
     },
-    "Play the games you own from 18 consoles, from the NES to the Nintendo Switch, with touch controls shaped like each console or any controller you have.": {
+    "Play the games you own from 29 consoles, from the Atari 2600 to the Nintendo Switch, with touch controls shaped like each console or any controller you have.": {
       "extractionState": "manual",
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Spiele deine eigenen Spiele von 18 Konsolen, vom NES bis zur Nintendo Switch, mit Touch-Steuerung in der Form jeder Konsole oder mit jedem Controller, den du hast."
+            "value": "Spiele deine eigenen Spiele von 29 Konsolen, vom Atari 2600 bis zur Nintendo Switch, mit Touch-Steuerung in der Form jeder Konsole oder mit jedem Controller, den du hast."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Juega a los juegos que tienes de 18 consolas, de la NES a la Nintendo Switch, con controles táctiles con la forma de cada consola o con cualquier control que tengas."
+            "value": "Juega a los juegos que tienes de 29 consolas, de la Atari 2600 a la Nintendo Switch, con controles táctiles con la forma de cada consola o con cualquier control que tengas."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Jouez aux jeux que vous possédez sur 18 consoles, de la NES à la Nintendo Switch, avec des commandes tactiles à la forme de chaque console ou n'importe quelle manette."
+            "value": "Jouez aux jeux que vous possédez sur 29 consoles, de l'Atari 2600 à la Nintendo Switch, avec des commandes tactiles à la forme de chaque console ou n'importe quelle manette."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Gioca ai giochi che possiedi di 18 console, dal NES al Nintendo Switch, con controlli touch a forma di ciascuna console o con qualsiasi controller tu abbia."
+            "value": "Gioca ai giochi che possiedi di 29 console, dall'Atari 2600 al Nintendo Switch, con controlli touch a forma di ciascuna console o con qualsiasi controller tu abbia."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "NESからNintendo Switchまで、18機種のゲーム機の持っているゲームを、各機種の形をしたタッチ操作や手持ちのコントローラーで遊べます。"
+            "value": "Atari 2600からNintendo Switchまで、29機種のゲーム機の持っているゲームを、各機種の形をしたタッチ操作や手持ちのコントローラーで遊べます。"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "NES부터 Nintendo Switch까지 18개 콘솔의 보유한 게임을 각 콘솔 모양의 터치 컨트롤이나 가진 컨트롤러로 즐기세요."
+            "value": "Atari 2600부터 Nintendo Switch까지 29개 콘솔의 보유한 게임을 각 콘솔 모양의 터치 컨트롤이나 가진 컨트롤러로 즐기세요."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Jogue os jogos que você tem de 18 consoles, do NES ao Nintendo Switch, com controles de toque no formato de cada console ou com qualquer controle que tiver."
+            "value": "Jogue os jogos que você tem de 29 consoles, do Atari 2600 ao Nintendo Switch, com controles de toque no formato de cada console ou com qualquer controle que tiver."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "畅玩你拥有的 18 款主机游戏，从 NES 到 Nintendo Switch，可使用仿照各主机外形的触控按键，或任意手柄。"
+            "value": "畅玩你拥有的 29 款主机游戏，从 Atari 2600 到 Nintendo Switch，可使用仿照各主机外形的触控按键，或任意手柄。"
           }
         },
         "zh-Hant": {
