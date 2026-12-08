@@ -492,6 +492,15 @@ final class EmulatorSession {
                 let folder = kind == .ngp ? "NeoGeoPocket/" : "Lynx/"
                 gameSaveDirectory = try CoreSaveDirectory(support.appendingPathComponent("MemoryCards/" + folder + game.id.uuidString))
             } else { gameSaveDirectory = nil }
+            if kind == .mame {
+                // MAME finds a clone's parent set, BIOS and device ROMs by name in its ROM folders, while each library game
+                // has a folder of its own: link the library's arcade sets where the core looks (ArcadeSets).
+                ArcadeSets.linkLibrary(gamesFolder: fileURL.deletingLastPathComponent().deletingLastPathComponent())
+                // The on-screen buttons follow the game: as many as it has, lettered A to D on the Neo Geo.
+                let name = fileURL.deletingPathExtension().lastPathComponent
+                PadSpec.arcadeButtons = ArcadeSets.set(named: name)?.buttons ?? 6
+                PadSpec.arcadeNeoGeo = ArcadeSets.runsOnNeoGeo(name)
+            }
             activeSession = self
             gamePreferences = GamePreferences.read(game.id)
             effectSpeedWatch = ScreenEffectSpeedWatch()
@@ -579,6 +588,7 @@ final class EmulatorSession {
             guard loaded else {
                 let detail = kind == .vita ? core.bootError?().map { String(cString: $0) }
                     : kind == .azahar ? ThreeDSLoadProblem.explain(LibretroHost.lastCoreMessage, fileName: fileURL.lastPathComponent)
+                    : kind == .mame ? ArcadeSets.loadProblem(for: fileURL)
                     : nil
                 core.deinitialize()
                 core.setPS2MetalLayer?(nil)

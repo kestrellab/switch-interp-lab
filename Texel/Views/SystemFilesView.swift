@@ -8,6 +8,7 @@ import ZIPFoundation
 enum SystemFile: String, CaseIterable, Identifiable {
     case switchKeys, switchTitleKeys, switchFirmware, wiiuKeys, ps2BIOS, n3dsKeys, n3dsSeeds, dsBIOS, ps1BIOS, saturnBIOS, gbaBIOS, vitaKeys
     case masterSystemBIOS, gameGearBIOS, pceSystemCard, lynxBIOS
+    case arcadeBIOS
 
     var id: String { rawValue }
 
@@ -26,6 +27,7 @@ enum SystemFile: String, CaseIterable, Identifiable {
         case .gameGearBIOS: .gameGear
         case .pceSystemCard: .pcEngine
         case .lynxBIOS: .lynx
+        case .arcadeBIOS: .arcade
         }
     }
 
@@ -47,6 +49,7 @@ enum SystemFile: String, CaseIterable, Identifiable {
         case .gameGearBIOS: "BIOS (bios.gg)"
         case .pceSystemCard: "CD System Card (syscard3.pce)"
         case .lynxBIOS: "Boot ROM (lynxboot.img)"
+        case .arcadeBIOS: "BIOS and device sets"
         }
     }
 
@@ -79,10 +82,11 @@ enum SystemFile: String, CaseIterable, Identifiable {
         case .gameGearBIOS: "Not needed: games start without it. The boot ROM from your own Game Gear shows the Sega logo first."
         case .pceSystemCard: "Only for CD-ROM² games: HuCards run without it. A System Card dumped from your own console; version 3 (syscard3.pce) runs nearly every CD game."
         case .lynxBIOS: "Not needed: Kestrel Lab's engine starts games without it. The boot ROM from your own Lynx runs the console's own start-up first."
+        case .arcadeBIOS: "Only for games that need one: neogeo.zip for Neo Geo games, qsound_hle.zip for CPS2, namco51.zip and others for some classics. MAME 0.289 sets, zipped. Adding them with your games works too."
         }
     }
 
-    var allowsMultiple: Bool { self == .ps2BIOS || self == .dsBIOS || self == .ps1BIOS || self == .saturnBIOS || self == .pceSystemCard || self == .n3dsSeeds }
+    var allowsMultiple: Bool { self == .ps2BIOS || self == .dsBIOS || self == .ps1BIOS || self == .saturnBIOS || self == .pceSystemCard || self == .n3dsSeeds || self == .arcadeBIOS }
     var contentTypes: [UTType] { self == .switchFirmware ? [.folder, .zip] : [.item] }
 
     // MARK: Where each file lives
@@ -134,6 +138,7 @@ enum SystemFile: String, CaseIterable, Identifiable {
         case .gameGearBIOS: return file(Self.system.appending(path: "bios.gg"))
         case .pceSystemCard: return names(Self.system) { name in LibretroCore.Kind.pceSystemCards.contains { $0.file == name } }
         case .lynxBIOS: return file(Self.system.appending(path: "lynxboot.img"))
+        case .arcadeBIOS: return ArcadeSets.installedSupportFiles
         }
     }
 
@@ -258,6 +263,12 @@ enum SystemFile: String, CaseIterable, Identifiable {
                     note = String(format: "Vita keys added, but protected games also need these keys, which the file doesn't have: %@. Add them to vita_keys.txt and import it again.".localized,
                                   missing.joined(separator: ", "))
                 }
+            case .arcadeBIOS:
+                guard ArcadeSets.isSupportFile(url) else {
+                    throw ImportError.wrongFile(String(format: "%@ isn't an arcade BIOS or device set Kestrel Lab knows. Use MAME %@ sets with MAME's names, such as neogeo.zip.".localized,
+                                                       url.lastPathComponent, ArcadeSets.mameVersion))
+                }
+                try ArcadeSets.installSupportFile(url)
             }
         }
         return note
@@ -286,6 +297,7 @@ enum SystemFile: String, CaseIterable, Identifiable {
         case .masterSystemBIOS: try? fm.removeItem(at: Self.system.appending(path: "bios.sms"))
         case .gameGearBIOS: try? fm.removeItem(at: Self.system.appending(path: "bios.gg"))
         case .lynxBIOS: try? fm.removeItem(at: Self.system.appending(path: "lynxboot.img"))
+        case .arcadeBIOS: ArcadeSets.removeSupportFiles()
         }
     }
 
@@ -414,7 +426,7 @@ struct SystemFilesView: View {
     @State private var revision = 0
 
     private let leftSystems: [GameSystem] = [.nintendoSwitch, .wiiu, .ps2]
-    private let rightSystems: [GameSystem] = [.n3ds, .nds, .ps1, .saturn, .gba, .masterSystem, .gameGear, .pcEngine, .lynx]
+    private let rightSystems: [GameSystem] = [.n3ds, .nds, .ps1, .saturn, .gba, .masterSystem, .gameGear, .pcEngine, .lynx, .arcade]
 
     var body: some View {
         AdaptiveForm {

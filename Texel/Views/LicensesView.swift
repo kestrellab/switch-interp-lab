@@ -112,6 +112,8 @@ struct OpenSourceComponent: Identifiable, Hashable {
               sourceURL: "https://github.com/libretro/libretro-handy", frameworkName: "handy_libretro"),
         .init(id: "stella", name: "Stella", role: "Atari 2600 core", license: "GPL-2.0-or-later",
               sourceURL: "https://github.com/stella-emu/stella", frameworkName: "stella_libretro"),
+        .init(id: "mame", name: "MAME", role: "Arcade core (libretro port, chosen drivers)", license: "GPL-2.0-or-later",
+              sourceURL: "https://github.com/libretro/mame", frameworkName: "mame_libretro"),
         .init(id: "melonds", name: "melonDS", role: "Nintendo DS core", license: "GPL-3.0",
               sourceURL: "https://github.com/melonDS-emu/melonDS", frameworkName: "melonds_libretro"),
         .init(id: "mupen64plus", name: "mupen64plus-next", role: "Nintendo 64 core", license: "GPL-2.0-or-later",

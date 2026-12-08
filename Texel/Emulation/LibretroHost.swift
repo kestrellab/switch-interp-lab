@@ -36,7 +36,7 @@ extension LibretroCore.Kind {
 
     /// Cores that open the game file themselves. Their content is too large to load into memory first.
     var needsFullPath: Bool { self == .flycast || self == .vita || self == .mesen || self == .clownmdemu || self == .pceFast || self == .ngp || self == .pcsx || self == .armsx2 || self == .ppsspp || self == .play || self == .dolphin || self == .azahar
-        || self == .beetleSaturn || self == .yabause }
+        || self == .beetleSaturn || self == .yabause || self == .mame }
 
     /// Cores whose console has a touch screen inside the game picture: touches on the picture reach the
     /// core as the libretro pointer device.
@@ -52,7 +52,7 @@ extension LibretroCore.Kind {
 
     /// Cores whose picture is not square-pixelled: the frame is shown at the aspect ratio the core
     /// reports (4:3 or 16:9 for a 640 x 528 Wii frame) instead of at its pixel size.
-    var usesReportedAspect: Bool { [.flycast, .dolphin, .mesen, .mesens, .pcsx, .clownmdemu, .mupen, .beetleSaturn, .yabause, .gearsystem, .pceFast, .ngp, .wswan, .handy, .stella, .vb].contains(self) }
+    var usesReportedAspect: Bool { [.flycast, .dolphin, .mesen, .mesens, .pcsx, .clownmdemu, .mupen, .beetleSaturn, .yabause, .gearsystem, .pceFast, .ngp, .wswan, .handy, .stella, .vb, .mame].contains(self) }
 
     /// The device to plug into port 1 with `retro_set_controller_port_device`, for cores that start with
     /// nothing connected. Nil leaves the core's own default.
@@ -94,6 +94,12 @@ extension LibretroCore.Kind {
             // Interpreters only: iOS doesn't let an app write executable code. The core's JIT options are x86 and
             // Linux/Android only and fall back on their own, but say so rather than rely on it.
             return ["beetle_saturn_jit_scu": "disabled", "beetle_saturn_jit_scsp": "disabled", "beetle_saturn_sh2_jit": "disabled"]
+        case .mame:
+            // MAME turns upright (vertical) games itself, so the picture arrives already standing and the frontend never
+            // has to rotate it. No software lists (arcade only), no mouse (fingers press the on-screen buttons instead),
+            // and the default button order (1 to 6 on B, A, Y, X, L, R), which the on-screen layout labels.
+            return ["mame_rotation_mode": "internal", "mame_softlists_enable": "disabled", "mame_mouse_enable": "disabled",
+                    "mame_buttons_profiles": "disabled", "mame_cheats_enable": "disabled", "mame_boot_to_osd": "disabled"]
         case .yabause:
             // Yabause only runs when System has no Saturn BIOS, and then it starts its built-in stand-in BIOS by itself
             // (libretro.c). Forcing that BIOS is left off, the core's default.

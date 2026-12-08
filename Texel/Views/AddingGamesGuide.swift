@@ -39,6 +39,8 @@ struct AddingGamesGuide: View {
         Console(system: .masterSystem, files: "SMS", needs: "Nothing. A BIOS from your own Master System shows the Sega logo first."),
         Console(system: .gameGear, files: "GG", needs: "Nothing. A BIOS from your own Game Gear shows the Sega logo first."),
         Console(system: .sg1000, files: "SG", needs: "Nothing."),
+        Console(system: .arcade, files: "MAME ROM sets: ZIP or 7z, kept zipped and named as MAME names them (sf2.zip). Sets must match MAME 0.289",
+                needs: "A clone needs its parent set, and some games a BIOS or device set (neogeo.zip, qsound_hle.zip). Add those with the games; they are kept for every arcade game."),
     ]
 
     var body: some View {

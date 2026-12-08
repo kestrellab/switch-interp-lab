@@ -12,6 +12,8 @@ enum RomIdentifier {
 
     static func isRom(_ url: URL) -> Bool {
         let ext = url.pathExtension.lowercased()
+        // An arcade ROM set (a ZIP named and filled the way MAME expects) is opened by the core as it is, never unpacked.
+        if ArcadeSets.extensions.contains(ext) { return ArcadeSets.isArcadeFile(url) }
         return ext == "md" ? isMegaDriveImage(url) : romExtensions.contains(ext)
     }
 
@@ -35,6 +37,7 @@ enum RomIdentifier {
         case "ngp", "ngc", "ngpc", "npc": return .ngp
         case "ws", "wsc", "pc2": return .wonderSwan
         case "vb", "vboy": return .virtualBoy
+        case "zip", "7z": return ArcadeSets.isArcadeFile(url) && ArcadeSets.set(for: url)?.isGame == true ? .arcade : nil
         case "m3u":
             guard let discs = try? DiscFiles.companions(of: url), let first = discs.first else { return nil }
             // Only follow disc images here. A playlist can name itself or another playlist.

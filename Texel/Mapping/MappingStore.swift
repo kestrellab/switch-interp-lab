@@ -145,6 +145,10 @@ extension GameSystem {
         case .wiiu, .nintendoSwitch:
             [(.a, "A"), (.b, "B"), (.x, "X"), (.y, "Y"), (.l, "L"), (.r, "R"), (.l2, "ZL"), (.r2, "ZR"),
              (.l3, "Left stick button"), (.r3, "Right stick button"), (.select, "Minus"), (.start, "Plus")]
+        case .arcade:
+            // MAME's libretro input (input_retro.cpp): buttons 1 to 6 on B, A, Y, X, L, R; Select drops a coin.
+            [(.b, "Button 1"), (.a, "Button 2"), (.y, "Button 3"), (.x, "Button 4"), (.l, "Button 5"), (.r, "Button 6"),
+             (.select, "Coin"), (.start, "Start")]
         }
     }
 

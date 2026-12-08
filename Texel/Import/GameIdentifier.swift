@@ -38,7 +38,8 @@ actor GameIdentifier {
         case .sg1000: ("metadat/no-intro/Sega - SG-1000.dat", .checksum)
         case .masterSystem: ("metadat/no-intro/Sega - Master System - Mark III.dat", .checksum)
         case .gameGear: ("metadat/no-intro/Sega - Game Gear.dat", .checksum)
-        case .wiiu, .n3ds, .vita, .nintendoSwitch: nil
+        // Arcade sets are recognised by name from the core's own list (ArcadeSets) when they are imported.
+        case .wiiu, .n3ds, .vita, .nintendoSwitch, .arcade: nil
         }
     }
 

@@ -421,6 +421,11 @@ final class ImportSession {
                 result.problems.append(source + " · " + error.localizedDescription)
                 continue
             }
+            // An arcade BIOS or device set (neogeo.zip, qsound_hle.zip) isn't a game: it goes where the arcade core looks.
+            if item.root == nil, ArcadeSets.isSupportFile(item.primary) {
+                result.problems.append(ArcadeSets.installNote(for: item.primary))
+                continue
+            }
             guard let system = RomIdentifier.system(for: item.primary) else { continue }
             let size = item.root.map { folderSize($0, system: system) } ?? ([item.primary] + item.extras).reduce(Int64(0)) { total, file in
                 total + Int64((try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
@@ -437,7 +442,9 @@ final class ImportSession {
                 }
             }
             var packageFor: UInt64?
-            var title = vita?.title ?? item.root.map(RomIdentifier.cleanTitle(fromFolder:)) ?? RomIdentifier.cleanTitle(from: item.primary)
+            // Arcade sets are named by MAME's short names ("sf2ce"); the game list has the real title.
+            let arcade = system == .arcade ? ArcadeSets.set(for: item.primary) : nil
+            var title = vita?.title ?? arcade?.title ?? item.root.map(RomIdentifier.cleanTitle(fromFolder:)) ?? RomIdentifier.cleanTitle(from: item.primary)
             if system == .nintendoSwitch, item.root == nil, SwitchPackage.isComplete(item.primary) == false {
                 result.problems.append(String(format: "%@ is incomplete or damaged: it's shorter than its own header says. Copy it again, or dump it again.".localized, source))
                 continue
@@ -464,7 +471,8 @@ final class ImportSession {
             if addOn != nil { title = String(format: "%@ · DLC".localized, title) }
             result.games.append(StagedGame(
                 title: title,
-                originalName: vita?.title ?? item.root?.lastPathComponent ?? item.primary.deletingPathExtension().lastPathComponent,
+                // For arcade games, MAME's title: the cover art database names its pictures that way.
+                originalName: vita?.title ?? arcade?.title ?? item.root?.lastPathComponent ?? item.primary.deletingPathExtension().lastPathComponent,
                 system: system, primary: item.primary, extras: item.extras, root: item.root, sizeBytes: size,
                 source: source, isDuplicate: false, include: true, switchUpdateFor: updateFor, switchAddOn: addOn, n3dsPackageFor: packageFor))
         }
@@ -609,6 +617,8 @@ final class ImportSession {
                 let folder = gamesDirectory.appendingPathComponent(folderName, isDirectory: true)
                 do {
                     var fileName = item.primary.lastPathComponent
+                    // MAME opens a set by its name in lower case (sf2ce.zip), whatever the copy was called.
+                    if item.system == .arcade { fileName = fileName.lowercased() }
                     if let root = item.root {
                         // The game folder becomes the library folder; the file to open may sit deeper inside it.
                         try fm.createDirectory(at: gamesDirectory, withIntermediateDirectories: true)

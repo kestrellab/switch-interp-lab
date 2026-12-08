@@ -174,6 +174,8 @@ actor CoverArt {
         case .sg1000: "Sega_-_SG-1000"
         case .masterSystem: "Sega_-_Master_System_-_Mark_III"
         case .gameGear: "Sega_-_Game_Gear"
+        // Named after MAME's titles ("Street Fighter II_ The World Warrior (World 910522)").
+        case .arcade: "MAME"
         case .gb: "Nintendo_-_Game_Boy"
         case .gbc: "Nintendo_-_Game_Boy_Color"
         case .n64: "Nintendo_-_Nintendo_64"

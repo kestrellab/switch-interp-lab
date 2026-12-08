@@ -4,6 +4,8 @@ import SwiftUI
 enum GameSystem: String, Codable, CaseIterable, Identifiable {
     case atari2600, nes, sg1000, masterSystem, snes, pcEngine, genesis, segaCD, gb, lynx, gameGear, virtualBoy, gbc, ngp, wonderSwan, n64, saturn, ps1, gba, ps2, gamecube, nds, psp, wii, n3ds, vita,
          wiiu, dreamcast, nintendoSwitch
+    /// Arcade boards (MAME). Not a console, so it comes after them.
+    case arcade
 
     var id: String { rawValue }
 
@@ -13,7 +15,7 @@ enum GameSystem: String, Codable, CaseIterable, Identifiable {
         switch self {
         case .wiiu: 5 // One Wii U GamePad and up to four Pro Controllers.
         case .dreamcast, .gamecube, .wii, .n64: 4
-        case .atari2600, .nes, .sg1000, .masterSystem, .snes, .pcEngine, .genesis, .segaCD, .saturn, .ps1, .ps2: 2
+        case .atari2600, .nes, .sg1000, .masterSystem, .snes, .pcEngine, .genesis, .segaCD, .saturn, .ps1, .ps2, .arcade: 2
         default: 1
         }
     }
@@ -51,6 +53,7 @@ enum GameSystem: String, Codable, CaseIterable, Identifiable {
         case .vita: "PlayStation Vita"
         case .wiiu: "Wii U"
         case .nintendoSwitch: "Nintendo Switch"
+        case .arcade: "Arcade"
         }
     }
 
@@ -86,6 +89,7 @@ enum GameSystem: String, Codable, CaseIterable, Identifiable {
         case .vita: "VITA"
         case .wiiu: "WII U"
         case .nintendoSwitch: "SWITCH"
+        case .arcade: "ARCADE"
         }
     }
 
@@ -137,6 +141,8 @@ enum GameSystem: String, Codable, CaseIterable, Identifiable {
         case .lynx, .ngp, .wonderSwan: 0.78
         case .psp, .nintendoSwitch: 0.58
         case .atari2600, .nes, .sg1000, .masterSystem, .gameGear, .virtualBoy, .genesis, .saturn, .ps2, .gamecube, .wii, .vita, .wiiu: 0.71
+        // Arcade art is the game's flyer, upright like a box.
+        case .arcade: 0.71
         }
     }
 
