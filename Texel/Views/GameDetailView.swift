@@ -30,6 +30,9 @@ struct GameDetailView: View {
     @State private var decryption: VitaDecryptionJob?
     @State private var playAfterDecryption = false
     @State private var pickingPS2BIOS = false
+    @State private var pickingSystemCard = false
+    /// Set when a PC Engine CD game is started without a System Card, or adding one failed.
+    @State private var systemCardMessage: String?
     @State private var biosMessage: String?
     @State private var encrypted3DS = false
     @State private var vitaFormatAlert = false
@@ -417,6 +420,29 @@ struct GameDetailView: View {
                     biosMessage = error.localizedDescription
                 }
             }
+        } else if needsSystemCard(game) {
+            // PC Engine CD games boot from the console's System Card; without one the core can't open them.
+            VStack(alignment: .leading, spacing: 10) {
+                Label("PC Engine CD games need a System Card from your own console.", systemImage: "cpu")
+                    .font(.callout.weight(.semibold))
+                Text((systemCardMessage ?? "Dump it from your own System Card (version 3, syscard3.pce, runs nearly every CD game), then add it here or in Settings → System files. HuCard games don't need it.").localized)
+                    .font(.footnote).foregroundStyle(.secondary)
+                Button { pickingSystemCard = true } label: { Label("Add System Card…", systemImage: "plus") }
+                    .buttonStyle(.bordered)
+            }
+            .padding(14)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .glassCard(cornerRadius: 18)
+            .fileImporter(isPresented: $pickingSystemCard, allowedContentTypes: [.item], allowsMultipleSelection: false) { result in
+                guard case .success(let urls) = result, !urls.isEmpty else { return }
+                do {
+                    _ = try SystemFile.pceSystemCard.install(urls)
+                    systemCardMessage = nil
+                    biosRevision += 1
+                } catch {
+                    systemCardMessage = error.localizedDescription
+                }
+            }
         } else if showCoreNotice {
             Text(game.system == .dreamcast
                  ? "Dreamcast support is coming in a Kestrel Lab update. \(game.title) stays in your library and will play once it arrives."
@@ -597,6 +623,13 @@ struct GameDetailView: View {
         }
     }
 
+    /// A PC Engine CD-ROM² game (a disc image, not a HuCard) with no System Card installed.
+    private func needsSystemCard(_ game: Game) -> Bool {
+        guard game.system == .pcEngine,
+              ["cue", "chd", "ccd", "img", "iso", "m3u"].contains(library.fileURL(for: game).pathExtension.lowercased()) else { return false }
+        return SystemFile.pceSystemCard.installed.isEmpty
+    }
+
     private func play() {
         guard let game else { return }
         if ScreenshotMode.isOn {
@@ -613,6 +646,10 @@ struct GameDetailView: View {
         #endif
         if game.system == .ps2, LibretroCore.Kind.playStation2 == .play, !allowsSlowPS2 {
             biosMessage = "Add your PS2 BIOS to play this game. It's a 4 MB .bin file dumped from your own PS2."
+            return
+        }
+        if needsSystemCard(game) {
+            systemCardMessage = "Add your System Card to play this CD game. It's a .pce file dumped from your own System Card (version 3 is best)."
             return
         }
         // Texel's 3DS engine can't open encrypted games: with the player's keys Texel decrypts the game here, once, then
