@@ -802,6 +802,50 @@ A64_FUSED_TRIPLES(A64_DECLARE_TRIPLE)
 #endif
 uint64_t a64_fused_pairs(void);
 
+// ---- 16-byte records (a64_compact_block in a64_decode.c, handlers at the end of a64_exec.c) ----
+// A record whose handler needs only the first half of struct A64Op (handler, rd, rn, rm, ra, aux) is stored in 16
+// bytes instead of 32, so a block's records take fewer cache lines. Each handler knows its own record's size: the
+// 16-byte twins (a64_op_c16_<name>) go on to the record 16 bytes further on, everything else 32 bytes on. Records
+// that another handler reads (the second and third of a fused pair or triple) stay 32 bytes.
+//   PLAIN: the handler uses no imm/imm2: the twin is the same code with the 16-byte step.
+//   IMM:   imm fits a sign-extended 32-bit value, kept in aux.
+//   MEM:   loads and stores: aux = the offset (sign-extended 16 bits) | the instruction's word offset in its 4 KiB
+//          page << 16. The page is the block's (a block never leaves its page), found from the record's address on a
+//          fault (a64_cache_page_of), which is the only use of the instruction's PC.
+//   SAME:  block ends that use only rn and never step to a next record: the same handler, in 16 bytes.
+#if defined(__aarch64__) && !defined(A64_PROFILE) && !defined(A64_NO_COMPACT)
+#define A64_COMPACT 1
+#define A64_C16_PLAIN(X) \
+    X(mov_reg64) X(mov_reg32) \
+    X(add64_rr) X(sub64_rr) X(adds64_rr) X(subs64_rr) X(add32_rr) X(sub32_rr) X(adds32_rr) X(subs32_rr) \
+    X(and64_rr) X(bic64_rr) X(orr64_rr) X(orn64_rr) X(eor64_rr) X(eon64_rr) X(ands64_rr) X(bics64_rr) \
+    X(and32_rr) X(bic32_rr) X(orr32_rr) X(orn32_rr) X(eor32_rr) X(eon32_rr) X(ands32_rr) X(bics32_rr) \
+    X(ubfm64) X(sbfm64) X(ubfm32) X(sbfm32) \
+    X(csel64_plain) X(csinc64) X(csinv64) X(csneg64) X(csel32_plain) X(csinc32) X(csinv32) X(csneg32) \
+    X(madd64) X(msub64) X(madd32) X(msub32) X(smaddl) X(smsubl) X(umaddl) X(umsubl) X(smulh) X(umulh) \
+    X(udiv64) X(udiv32) X(sdiv64) X(sdiv32) \
+    X(fadd_s) X(fsub_s) X(fmul_s) X(fdiv_s) \
+    X(fmadd_s) X(fmsub_s) X(fnmadd_s) X(fnmsub_s) X(fmadd_d) X(fmsub_d) X(fnmadd_d) X(fnmsub_d) \
+    X(fnmul_s) X(fmul_d) X(fdiv_d) X(fadd_d) X(fsub_d) X(fnmul_d) X(fcsel_s) X(fcsel_d) \
+    X(fmov_s) X(fabs_s) X(fneg_s) X(fmov_d) X(fabs_d) X(fneg_d) X(fcvt_s_to_d) X(fcvt_d_to_s) \
+    X(fmov_w_to_s) X(fmov_x_to_d) X(fmov_s_to_w) X(fmov_d_to_x) \
+    X(scvtf_s_w) X(scvtf_s_x) X(scvtf_d_w) X(scvtf_d_x) X(ucvtf_s_w) X(ucvtf_s_x) X(ucvtf_d_w) X(ucvtf_d_x) \
+    X(fcmp_s) X(fcmp_s_zero) X(fcmp_d) X(fcmp_d_zero)
+#define A64_C16_IMM(X) \
+    X(movi64) X(add64_imm) X(adds64_imm) X(sub64_imm) X(subs64_imm) X(add32_imm) X(adds32_imm) X(sub32_imm) \
+    X(subs32_imm) X(and64_imm) X(orr64_imm) X(eor64_imm) X(and32_imm) X(orr32_imm) X(eor32_imm)
+#define A64_C16_MEM(X) \
+    X(ldr64_uimm) X(ldr32_uimm) X(ldrb_uimm) X(ldrsw_uimm) X(ldrh_uimm) \
+    X(str64_uimm) X(str32_uimm) X(strb_uimm) X(strh_uimm) X(ldp64) X(stp64)
+#define A64_C16_SAME(X) X(ret) X(br)
+#define A64_DECLARE_C16(name) A64_CC void a64_op_c16_##name(A64State *s, const A64Op *op);
+A64_C16_PLAIN(A64_DECLARE_C16)
+A64_C16_IMM(A64_DECLARE_C16)
+A64_C16_MEM(A64_DECLARE_C16)
+// The 4 KiB guest page of the block whose records contain op (current epoch; the caller runs guest code).
+uint64_t a64_cache_page_of(A64BlockCache *cache, uint32_t epoch, const A64Op *op);
+#endif
+
 // NEON / Advanced SIMD + fixed-point FP
 bool a64_decode_neon(uint32_t insn, A64Op *op);
 bool a64_decode_neon_ldst(uint64_t pc, uint32_t insn, A64Op *op);

@@ -1252,8 +1252,7 @@ A64_INLINE bool a64_tlb_hit(const A64State *s, uint64_t va, uint64_t size, bool 
 // guest register is known, while the TLB entry is compared with the guess beside it. A wrong guess (another page, a
 // stale slot) only costs the branch: the data is used only when the TLB entry confirms the offset, and the empty asm
 // keeps the compiler from swapping the guess for the TLB's value, which is equal on that path.
-A64_INLINE bool a64_pred_read_hit(A64State *s, const A64Op *op, uint64_t va, uint64_t size, const uint8_t **p) {
-    uintptr_t *slot = &s->pred[((uintptr_t)op >> 5) & A64_PRED_MASK];
+A64_INLINE bool a64_pred_read_hit_in(A64State *s, uintptr_t *slot, uint64_t va, uint64_t size, const uint8_t **p) {
     uintptr_t guess = *slot;
     uintptr_t addr = (uintptr_t)va + guess;
     __asm__("" : "+r"(addr));
@@ -1272,6 +1271,9 @@ A64_INLINE bool a64_pred_read_hit(A64State *s, const A64Op *op, uint64_t va, uin
     *slot = ((guess & ~(uintptr_t)3u) == host && count) ? guess - 1u : (host | 3u);
     *p = (const uint8_t *)(uintptr_t)(va + host);
     return true;
+}
+A64_INLINE bool a64_pred_read_hit(A64State *s, const A64Op *op, uint64_t va, uint64_t size, const uint8_t **p) {
+    return a64_pred_read_hit_in(s, &s->pred[((uintptr_t)op >> 5) & A64_PRED_MASK], va, size, p);
 }
 
 // An import stub, the four instructions a module runs to call a function of another module through its GOT:
@@ -2835,3 +2837,229 @@ A64_CC void a64_op_##a##_then_##b##_then_##c(A64State *s, const A64Op *op) { \
 }
 A64_FUSED_TRIPLES(A64_DEFINE_TRIPLE)
 #endif
+
+// ---- 16-byte records (see A64_C16_PLAIN in a64_internal.h) ----
+// The twins of the handlers whose records can be 16 bytes: the same work, then the record 16 bytes further on.
+#ifdef A64_COMPACT
+#define A64_NEXT16() do { \
+    const A64Op *_n = (const A64Op *)(uintptr_t)((uintptr_t)op + 16u); \
+    A64_MUSTTAIL return _n->handler(s, _n); \
+} while (0)
+
+// PLAIN: the generator macros above expand again with the 16-byte step.
+#undef A64_NEXT
+#define A64_NEXT() A64_NEXT16()
+A64_RR64(c16_add64_rr, a + b)
+A64_RR64(c16_sub64_rr, a - b)
+A64_RR64(c16_adds64_rr, a64_adds64(a, b, &s->nzcv))
+A64_RR64(c16_subs64_rr, a64_subs64(a, b, &s->nzcv))
+A64_RR32(c16_add32_rr, a + b)
+A64_RR32(c16_sub32_rr, a - b)
+A64_RR32(c16_adds32_rr, a64_adds32(a, b, &s->nzcv))
+A64_RR32(c16_subs32_rr, a64_subs32(a, b, &s->nzcv))
+A64_RR64(c16_and64_rr, a & b)
+A64_RR64(c16_bic64_rr, a & ~b)
+A64_RR64(c16_orr64_rr, a | b)
+A64_RR64(c16_orn64_rr, a | ~b)
+A64_RR64(c16_eor64_rr, a ^ b)
+A64_RR64(c16_eon64_rr, a ^ ~b)
+A64_RR64(c16_ands64_rr, a64_set_nz64(s, a & b))
+A64_RR64(c16_bics64_rr, a64_set_nz64(s, a & ~b))
+A64_RR32(c16_and32_rr, a & b)
+A64_RR32(c16_bic32_rr, a & ~b)
+A64_RR32(c16_orr32_rr, a | b)
+A64_RR32(c16_orn32_rr, a | ~b)
+A64_RR32(c16_eor32_rr, a ^ b)
+A64_RR32(c16_eon32_rr, a ^ ~b)
+A64_RR32(c16_ands32_rr, a64_set_nz32(s, a & b))
+A64_RR32(c16_bics32_rr, a64_set_nz32(s, a & ~b))
+A64_CSEL(c16_csel64_plain, uint64_t, b)
+A64_CSEL(c16_csinc64, uint64_t, b + 1u)
+A64_CSEL(c16_csinv64, uint64_t, ~b)
+A64_CSEL(c16_csneg64, uint64_t, 0u - b)
+A64_CSEL(c16_csel32_plain, uint32_t, b)
+A64_CSEL(c16_csinc32, uint32_t, b + 1u)
+A64_CSEL(c16_csinv32, uint32_t, ~b)
+A64_CSEL(c16_csneg32, uint32_t, 0u - b)
+A64_MUL(c16_madd64, ra + rn * rm)
+A64_MUL(c16_msub64, ra - rn * rm)
+A64_MUL(c16_madd32, (uint32_t)((uint32_t)ra + (uint32_t)rn * (uint32_t)rm))
+A64_MUL(c16_msub32, (uint32_t)((uint32_t)ra - (uint32_t)rn * (uint32_t)rm))
+A64_MUL(c16_smaddl, ra + (uint64_t)((int64_t)(int32_t)rn * (int64_t)(int32_t)rm))
+A64_MUL(c16_smsubl, ra - (uint64_t)((int64_t)(int32_t)rn * (int64_t)(int32_t)rm))
+A64_MUL(c16_umaddl, ra + (uint64_t)(uint32_t)rn * (uint64_t)(uint32_t)rm)
+A64_MUL(c16_umsubl, ra - (uint64_t)(uint32_t)rn * (uint64_t)(uint32_t)rm)
+A64_MUL(c16_smulh, (uint64_t)(((__int128)(int64_t)rn * (__int128)(int64_t)rm) >> 64))
+A64_MUL(c16_umulh, (uint64_t)(((__uint128_t)rn * (__uint128_t)rm) >> 64))
+A64_MUL(c16_udiv64, rm ? (rn / rm) : 0u)
+A64_MUL(c16_udiv32, (uint32_t)rm ? (uint64_t)((uint32_t)rn / (uint32_t)rm) : 0u)
+A64_MUL(c16_sdiv64, a64_sdiv64(rn, rm))
+A64_MUL(c16_sdiv32, a64_sdiv32(rn, rm))
+A64_FMA(c16_fmadd_s, float, a64_get_s, a64_set_s, fmaf(n, m, a))
+A64_FMA(c16_fmsub_s, float, a64_get_s, a64_set_s, fmaf(-n, m, a))
+A64_FMA(c16_fnmadd_s, float, a64_get_s, a64_set_s, fmaf(-n, m, -a))
+A64_FMA(c16_fnmsub_s, float, a64_get_s, a64_set_s, fmaf(n, m, -a))
+A64_FMA(c16_fmadd_d, double, a64_get_d, a64_set_d, fma(n, m, a))
+A64_FMA(c16_fmsub_d, double, a64_get_d, a64_set_d, fma(-n, m, a))
+A64_FMA(c16_fnmadd_d, double, a64_get_d, a64_set_d, fma(-n, m, -a))
+A64_FMA(c16_fnmsub_d, double, a64_get_d, a64_set_d, fma(n, m, -a))
+A64_FP2(c16_fnmul_s, float, a64_get_s, a64_set_s, -(a * b))
+A64_FP2(c16_fmul_d, double, a64_get_d, a64_set_d, a * b)
+A64_FP2(c16_fdiv_d, double, a64_get_d, a64_set_d, a / b)
+A64_FP2(c16_fadd_d, double, a64_get_d, a64_set_d, a + b)
+A64_FP2(c16_fsub_d, double, a64_get_d, a64_set_d, a - b)
+A64_FP2(c16_fnmul_d, double, a64_get_d, a64_set_d, -(a * b))
+A64_FP2(c16_fadd_s, float, a64_get_s, a64_set_s, a + b)
+A64_FP2(c16_fsub_s, float, a64_get_s, a64_set_s, a - b)
+A64_FP2(c16_fmul_s, float, a64_get_s, a64_set_s, a * b)
+A64_FP2(c16_fdiv_s, float, a64_get_s, a64_set_s, a / b)
+#undef A64_NEXT
+#define A64_NEXT() do { A64_PROF_OP(op + 1); A64_MUSTTAIL return (op + 1)->handler(s, op + 1); } while (0)
+
+// PLAIN, written out.
+#define A64_C16_OP(NAME, BODY) A64_CC void a64_op_c16_##NAME(A64State *s, const A64Op *op) { BODY A64_NEXT16(); }
+A64_C16_OP(mov_reg64, s->x[op->rd] = s->x[op->rn];)
+A64_C16_OP(mov_reg32, s->x[op->rd] = (uint32_t)s->x[op->rn];)
+A64_C16_OP(ubfm64, s->x[op->rd] = (s->x[op->rn] << op->rm) >> op->ra;)
+A64_C16_OP(sbfm64, s->x[op->rd] = (uint64_t)((int64_t)(s->x[op->rn] << op->rm) >> op->ra);)
+A64_C16_OP(ubfm32, uint32_t v = (uint32_t)s->x[op->rn]; s->x[op->rd] = (uint32_t)(v << op->rm) >> op->ra;)
+A64_C16_OP(sbfm32, uint32_t v = (uint32_t)s->x[op->rn]; s->x[op->rd] = (uint32_t)((int32_t)(v << op->rm) >> op->ra);)
+A64_C16_OP(fcsel_s, uint32_t a = (uint32_t)s->v[op->rn].lo; uint32_t b = (uint32_t)s->v[op->rm].lo;
+           s->v[op->rd].lo = a64_cond_ok(s->nzcv, op->aux) ? a : b; s->v[op->rd].hi = 0;)
+A64_C16_OP(fcsel_d, uint64_t a = s->v[op->rn].lo; uint64_t b = s->v[op->rm].lo;
+           s->v[op->rd].lo = a64_cond_ok(s->nzcv, op->aux) ? a : b; s->v[op->rd].hi = 0;)
+A64_C16_OP(fmov_s, s->v[op->rd].lo = (uint32_t)s->v[op->rn].lo; s->v[op->rd].hi = 0;)
+A64_C16_OP(fabs_s, s->v[op->rd].lo = (uint32_t)s->v[op->rn].lo & 0x7FFFFFFFu; s->v[op->rd].hi = 0;)
+A64_C16_OP(fneg_s, s->v[op->rd].lo = (uint32_t)s->v[op->rn].lo ^ 0x80000000u; s->v[op->rd].hi = 0;)
+A64_C16_OP(fmov_d, s->v[op->rd].lo = s->v[op->rn].lo; s->v[op->rd].hi = 0;)
+A64_C16_OP(fabs_d, s->v[op->rd].lo = s->v[op->rn].lo & UINT64_C(0x7FFFFFFFFFFFFFFF); s->v[op->rd].hi = 0;)
+A64_C16_OP(fneg_d, s->v[op->rd].lo = s->v[op->rn].lo ^ UINT64_C(0x8000000000000000); s->v[op->rd].hi = 0;)
+A64_C16_OP(fcvt_s_to_d, a64_set_d(s, op->rd, (double)a64_get_s(s, op->rn));)
+A64_C16_OP(fcvt_d_to_s, a64_set_s(s, op->rd, (float)a64_get_d(s, op->rn));)
+A64_C16_OP(fmov_w_to_s, s->v[op->rd].lo = (uint32_t)s->x[op->rn]; s->v[op->rd].hi = 0;)
+A64_C16_OP(fmov_x_to_d, s->v[op->rd].lo = s->x[op->rn]; s->v[op->rd].hi = 0;)
+A64_C16_OP(fmov_s_to_w, s->x[op->rd] = (uint32_t)s->v[op->rn].lo;)
+A64_C16_OP(fmov_d_to_x, s->x[op->rd] = s->v[op->rn].lo;)
+A64_C16_OP(scvtf_s_w, a64_set_s(s, op->rd, (float)(int32_t)s->x[op->rn]);)
+A64_C16_OP(scvtf_s_x, a64_set_s(s, op->rd, (float)(int64_t)s->x[op->rn]);)
+A64_C16_OP(scvtf_d_w, a64_set_d(s, op->rd, (double)(int32_t)s->x[op->rn]);)
+A64_C16_OP(scvtf_d_x, a64_set_d(s, op->rd, (double)(int64_t)s->x[op->rn]);)
+A64_C16_OP(ucvtf_s_w, a64_set_s(s, op->rd, (float)(uint32_t)s->x[op->rn]);)
+A64_C16_OP(ucvtf_s_x, a64_set_s(s, op->rd, (float)s->x[op->rn]);)
+A64_C16_OP(ucvtf_d_w, a64_set_d(s, op->rd, (double)(uint32_t)s->x[op->rn]);)
+A64_C16_OP(ucvtf_d_x, a64_set_d(s, op->rd, (double)s->x[op->rn]);)
+A64_C16_OP(fcmp_s, s->nzcv = a64_fcmp_host_s(a64_get_s(s, op->rn), a64_get_s(s, op->rm));)
+A64_C16_OP(fcmp_s_zero, s->nzcv = a64_fcmp_host_s(a64_get_s(s, op->rn), 0.0f);)
+A64_C16_OP(fcmp_d, s->nzcv = a64_fcmp_host_d(a64_get_d(s, op->rn), a64_get_d(s, op->rm));)
+A64_C16_OP(fcmp_d_zero, s->nzcv = a64_fcmp_host_d(a64_get_d(s, op->rn), 0.0);)
+
+// IMM: the immediate is aux, sign-extended.
+#define A64_C16_IMMV ((uint64_t)(int64_t)(int32_t)op->aux)
+A64_C16_OP(movi64, s->x[op->rd] = A64_C16_IMMV;)
+A64_C16_OP(add64_imm, s->x[op->rd] = s->x[op->rn] + A64_C16_IMMV;)
+A64_C16_OP(adds64_imm, s->x[op->rd] = a64_adds64(s->x[op->rn], A64_C16_IMMV, &s->nzcv);)
+A64_C16_OP(sub64_imm, s->x[op->rd] = s->x[op->rn] - A64_C16_IMMV;)
+A64_C16_OP(subs64_imm, s->x[op->rd] = a64_subs64(s->x[op->rn], A64_C16_IMMV, &s->nzcv);)
+A64_C16_OP(add32_imm, s->x[op->rd] = (uint32_t)((uint32_t)s->x[op->rn] + op->aux);)
+A64_C16_OP(adds32_imm, s->x[op->rd] = a64_adds32((uint32_t)s->x[op->rn], op->aux, &s->nzcv);)
+A64_C16_OP(sub32_imm, s->x[op->rd] = (uint32_t)((uint32_t)s->x[op->rn] - op->aux);)
+A64_C16_OP(subs32_imm, s->x[op->rd] = a64_subs32((uint32_t)s->x[op->rn], op->aux, &s->nzcv);)
+A64_C16_OP(and64_imm, s->x[op->rd] = s->x[op->rn] & A64_C16_IMMV;)
+A64_C16_OP(orr64_imm, s->x[op->rd] = s->x[op->rn] | A64_C16_IMMV;)
+A64_C16_OP(eor64_imm, s->x[op->rd] = s->x[op->rn] ^ A64_C16_IMMV;)
+A64_C16_OP(and32_imm, s->x[op->rd] = (uint32_t)s->x[op->rn] & op->aux;)
+A64_C16_OP(orr32_imm, s->x[op->rd] = (uint32_t)s->x[op->rn] | op->aux;)
+A64_C16_OP(eor32_imm, s->x[op->rd] = (uint32_t)s->x[op->rn] ^ op->aux;)
+
+// MEM: offset = the low half of aux, sign-extended; the instruction's PC (needed only on a fault) is rebuilt from the
+// block's page and the word offset in the high half.
+#define A64_C16_OFF ((uint64_t)(int64_t)(int16_t)(uint16_t)op->aux)
+A64_NOINLINE static uint64_t a64_c16_pc(A64State *s, const A64Op *op) {
+    return a64_cache_page_of(s->cache, s->cache_epoch, op) | ((uint64_t)(op->aux >> 16) << 2);
+}
+A64_INLINE bool a64_c16_read_hit(A64State *s, const A64Op *op, uint64_t va, uint64_t size, const uint8_t **p) {
+    return a64_pred_read_hit_in(s, &s->pred[((uintptr_t)op >> 4) & A64_PRED_MASK], va, size, p);
+}
+#define A64_C16_LOAD(NAME, TYPE, EXPR) \
+A64_NOINLINE static A64_CC void a64_slow_c16_##NAME(A64State *s, const A64Op *op) { \
+    TYPE v = 0; \
+    if (!a64_read_slow(s, s->x[op->rn] + A64_C16_OFF, &v, sizeof(TYPE))) { s->pc = a64_c16_pc(s, op); return; } \
+    s->x[op->rd] = (EXPR); \
+    A64_NEXT16(); \
+} \
+A64_CC void a64_op_c16_##NAME(A64State *s, const A64Op *op) { \
+    const uint8_t *p; \
+    if (A64_UNLIKELY(!a64_c16_read_hit(s, op, s->x[op->rn] + A64_C16_OFF, sizeof(TYPE), &p))) A64_GO_SLOW(a64_slow_c16_##NAME); \
+    TYPE v; \
+    memcpy(&v, p, sizeof(TYPE)); \
+    s->x[op->rd] = (EXPR); \
+    A64_NEXT16(); \
+}
+#define A64_C16_STORE(NAME, TYPE) \
+A64_NOINLINE static A64_CC void a64_slow_c16_##NAME(A64State *s, const A64Op *op) { \
+    TYPE v = (TYPE)s->x[op->rd]; \
+    if (!a64_write_slow(s, s->x[op->rn] + A64_C16_OFF, &v, sizeof(TYPE))) { s->pc = a64_c16_pc(s, op); return; } \
+    A64_NEXT16(); \
+} \
+A64_CC void a64_op_c16_##NAME(A64State *s, const A64Op *op) { \
+    uint8_t *p; \
+    if (A64_UNLIKELY(!a64_tlb_write_hit(s, s->x[op->rn] + A64_C16_OFF, sizeof(TYPE), &p))) A64_GO_SLOW(a64_slow_c16_##NAME); \
+    TYPE v = (TYPE)s->x[op->rd]; \
+    memcpy(p, &v, sizeof(TYPE)); \
+    A64_NEXT16(); \
+}
+A64_C16_LOAD(ldr64_uimm, uint64_t, v)
+A64_C16_LOAD(ldr32_uimm, uint32_t, (uint64_t)v)
+A64_C16_LOAD(ldrb_uimm, uint8_t, (uint64_t)v)
+A64_C16_LOAD(ldrsw_uimm, uint32_t, (uint64_t)(int64_t)(int32_t)v)
+A64_C16_LOAD(ldrh_uimm, uint16_t, (uint64_t)v)
+A64_C16_STORE(str64_uimm, uint64_t)
+A64_C16_STORE(str32_uimm, uint32_t)
+A64_C16_STORE(strb_uimm, uint8_t)
+A64_C16_STORE(strh_uimm, uint16_t)
+
+A64_NOINLINE static A64_CC void a64_slow_c16_ldp64(A64State *s, const A64Op *op) {
+    uint32_t mode = op->ra & 3u;
+    uint64_t base = s->x[op->rn];
+    uint64_t va = (mode == 1u) ? base : (base + A64_C16_OFF);
+    A64Vec pair;
+    if (!a64_read_slow(s, va, &pair, 16)) { s->pc = a64_c16_pc(s, op); return; }
+    if (mode == 1u || mode == 3u) s->x[op->rn] = base + A64_C16_OFF;
+    s->x[op->rd] = pair.lo;
+    s->x[op->rm] = pair.hi;
+    A64_NEXT16();
+}
+A64_CC void a64_op_c16_ldp64(A64State *s, const A64Op *op) {
+    uint32_t mode = op->ra & 3u;
+    uint64_t base = s->x[op->rn];
+    uint64_t va = (mode == 1u) ? base : (base + A64_C16_OFF);
+    const uint8_t *p;
+    if (A64_UNLIKELY(!a64_c16_read_hit(s, op, va, 16, &p))) A64_GO_SLOW(a64_slow_c16_ldp64);
+    A64Vec pair;
+    memcpy(&pair, p, 16);
+    if (mode == 1u || mode == 3u) s->x[op->rn] = base + A64_C16_OFF;
+    s->x[op->rd] = pair.lo;
+    s->x[op->rm] = pair.hi;
+    A64_NEXT16();
+}
+A64_NOINLINE static A64_CC void a64_slow_c16_stp64(A64State *s, const A64Op *op) {
+    uint32_t mode = op->ra & 3u;
+    uint64_t base = s->x[op->rn];
+    uint64_t va = (mode == 1u) ? base : (base + A64_C16_OFF);
+    A64Vec pair = { s->x[op->rd], s->x[op->rm] };
+    if (!a64_write_slow(s, va, &pair, 16)) { s->pc = a64_c16_pc(s, op); return; }
+    if (mode == 1u || mode == 3u) s->x[op->rn] = base + A64_C16_OFF;
+    A64_NEXT16();
+}
+A64_CC void a64_op_c16_stp64(A64State *s, const A64Op *op) {
+    uint32_t mode = op->ra & 3u;
+    uint64_t base = s->x[op->rn];
+    uint64_t va = (mode == 1u) ? base : (base + A64_C16_OFF);
+    uint8_t *p;
+    if (A64_UNLIKELY(!a64_tlb_write_hit(s, va, 16, &p))) A64_GO_SLOW(a64_slow_c16_stp64);
+    A64Vec pair = { s->x[op->rd], s->x[op->rm] };
+    memcpy(p, &pair, 16);
+    if (mode == 1u || mode == 3u) s->x[op->rn] = base + A64_C16_OFF;
+    A64_NEXT16();
+}
+#endif // A64_COMPACT
