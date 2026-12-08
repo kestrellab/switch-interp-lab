@@ -553,7 +553,9 @@ final class EmulatorSession {
                 }
             }
             guard loaded else {
-                let detail = kind == .vita ? core.bootError?().map { String(cString: $0) } : nil
+                let detail = kind == .vita ? core.bootError?().map { String(cString: $0) }
+                    : kind == .azahar ? ThreeDSLoadProblem.explain(LibretroHost.lastCoreMessage, fileName: fileURL.lastPathComponent)
+                    : nil
                 core.deinitialize()
                 core.setPS2MetalLayer?(nil)
                 activeSession = nil

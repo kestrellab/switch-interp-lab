@@ -183,13 +183,13 @@ final class CemuCore {
     /// What a `CemuBridgeStatus` other than 0 means, in words for the player.
     static func describe(bootStatus: Int32) -> String {
         switch bootStatus {
-        case 1: "This file isn't a Wii U program the core can run."
-        case 2: "The core couldn't open this game's files."
-        case 3: "This disc image is encrypted and no key for it was found."
-        case 4, 8, 9: "This game is encrypted and its ticket or key is missing."
+        case 1: "This file isn't a Wii U program the core can run. Wii U games come as a WUA file, a WUD or WUX disc image, or an installed game folder (with code, content and meta inside)."
+        case 2: "The core couldn't open this game's files. If the game is in a ZIP or folder, check that the whole game was copied, then add it again."
+        case 3: "This disc image is encrypted and no key for it was found. Add your console's disc keys (keys.txt) in Settings › System files, then start the game again."
+        case 4, 8, 9: "This game is encrypted and its ticket or key is missing. An installed game folder needs its title.tik and title.tmd files; a disc image needs your keys.txt in Settings › System files."
         case 5: "This file isn't a Wii U game."
-        case 6: "This is an update or add-on. Its base game isn't installed."
-        case 7, 10: "This game's files are incomplete."
+        case 6: "This is an update or DLC, not a game. Add the base game first."
+        case 7, 10: "This game's files are incomplete. Copy the whole game from your console again, then add it again."
         default: String(format: "The Wii U core couldn't start this game (status %d).".localized, bootStatus)
         }
     }

@@ -295,6 +295,9 @@ enum LibretroHost {
     private(set) static var options = CoreOptions()
     private static var kind: LibretroCore.Kind?
     private(set) static var discs: retro_disk_control_callback?
+    /// The last on-screen message the core asked for (RETRO_ENVIRONMENT_SET_MESSAGE). The 3DS core says this way why a
+    /// game didn't load; `ThreeDSLoadProblem` turns it into plain words for the problem screen.
+    private(set) static var lastCoreMessage: String?
 
     /// The Vulkan driver shipped in the app, loaded the first time a core needs it.
     private static let vulkanPath = (Bundle.main.privateFrameworksPath ?? "") + "/MoltenVK.framework/MoltenVK"
@@ -304,6 +307,7 @@ enum LibretroHost {
         options = CoreOptions(presets: kind.optionDefaults.merging(overrides) { _, chosen in chosen })
         self.kind = kind
         discs = nil
+        lastCoreMessage = nil
         // Some cores need support files (fonts, compatibility lists) in the system directory.
         if let assets = kind.bundledAssets {
             let fm = FileManager.default
@@ -384,6 +388,9 @@ enum LibretroHost {
             return true
         case RetroEnv.setGeometry where kind == .azahar:
             // The core announces its two-screen layout this way. The size itself arrives with each frame.
+            return true
+        case 6 where kind == .azahar: // RETRO_ENVIRONMENT_SET_MESSAGE: { const char *msg; unsigned frames; }
+            if let text = data?.load(as: UnsafePointer<CChar>?.self) { lastCoreMessage = String(cString: text) }
             return true
         default:
             guard let data else { return nil }
