@@ -48,6 +48,8 @@ build_slice() {
       file="$slice/source/mednafen_saturn_libretro_ios.dylib"
       license=COPYING ;;
     yabause)
+      # Its bundled zlib 1.2.11 redefines fdopen on Apple systems, which current SDK headers reject. Drop that line.
+      find "$slice/source" -path '*zlib*' -name zutil.h -exec sed -i '' '/define fdopen(fd,mode) NULL/d' {} +
       make -C "$slice/source/yabause/src/libretro" -j"$jobs" platform=ios-arm64 HAVE_SSE=0 "CC_AS=$cc" "${args[@]}"
       file="$slice/source/yabause/src/libretro/yabause_libretro_ios.dylib"
       license=yabause/COPYING ;;
