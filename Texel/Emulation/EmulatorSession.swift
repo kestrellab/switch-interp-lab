@@ -482,6 +482,15 @@ final class EmulatorSession {
                 // The Saturn cores name their own save files after the game file (Yabause's backup RAM, Beetle's cartridge
                 // memory and clock), so each game gets its own folder.
                 gameSaveDirectory = try CoreSaveDirectory(support.appendingPathComponent("MemoryCards/Saturn/" + game.id.uuidString))
+            } else if kind == .clownmdemu && game.system == .segaCD {
+                // clownmdemu keeps the Mega CD's backup RAM as its own .brm files in the save directory, so each game
+                // gets its own folder, as on the Saturn. Genesis cartridges keep using the app's battery saves.
+                gameSaveDirectory = try CoreSaveDirectory(support.appendingPathComponent("MemoryCards/SegaCD/" + game.id.uuidString))
+            } else if kind == .ngp || kind == .handy {
+                // Beetle NeoPop writes the cartridge's flash memory (.flash) and Handy the cartridge's EEPROM (.eeprom) to
+                // the save directory under the game's name, so each game gets its own folder.
+                let folder = kind == .ngp ? "NeoGeoPocket/" : "Lynx/"
+                gameSaveDirectory = try CoreSaveDirectory(support.appendingPathComponent("MemoryCards/" + folder + game.id.uuidString))
             } else { gameSaveDirectory = nil }
             activeSession = self
             gamePreferences = GamePreferences.read(game.id)
@@ -489,7 +498,8 @@ final class EmulatorSession {
             setScreenEffect(gamePreferences.screenEffect(for: game.system), for: game.system,
                             keepWhenSlow: gamePreferences.keepsScreenEffectWhenSlow == true)
             dsTopScreenOnTV = game.system == .nds && gamePreferences.dsTopScreenOnTV == true
-            LibretroHost.prepare(for: kind, overrides: gamePreferences.launchOptions(for: game.system, kind: kind))
+            LibretroHost.prepare(for: kind, overrides: kind.optionDefaults(for: game.system, file: fileURL)
+                .merging(gamePreferences.launchOptions(for: game.system, kind: kind)) { _, chosen in chosen })
             // Engines that take the game language from the environment (the Vita's) read it when the game loads.
             if let language = GameLanguage.environment(for: game.system, language: gamePreferences.language(for: game.system)) {
                 setenv(language.name, language.value, 1)

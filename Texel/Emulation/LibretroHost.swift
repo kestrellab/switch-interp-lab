@@ -35,7 +35,7 @@ extension LibretroCore.Kind {
     var usesHardwareRender: Bool { self == .armsx2 || self == .ppsspp || self == .dolphin || self == .azahar }
 
     /// Cores that open the game file themselves. Their content is too large to load into memory first.
-    var needsFullPath: Bool { self == .flycast || self == .vita || self == .mesen || self == .clownmdemu || self == .pcsx || self == .armsx2 || self == .ppsspp || self == .play || self == .dolphin || self == .azahar
+    var needsFullPath: Bool { self == .flycast || self == .vita || self == .mesen || self == .clownmdemu || self == .pceFast || self == .ngp || self == .pcsx || self == .armsx2 || self == .ppsspp || self == .play || self == .dolphin || self == .azahar
         || self == .beetleSaturn || self == .yabause }
 
     /// Cores whose console has a touch screen inside the game picture: touches on the picture reach the
@@ -52,7 +52,7 @@ extension LibretroCore.Kind {
 
     /// Cores whose picture is not square-pixelled: the frame is shown at the aspect ratio the core
     /// reports (4:3 or 16:9 for a 640 x 528 Wii frame) instead of at its pixel size.
-    var usesReportedAspect: Bool { [.flycast, .dolphin, .mesen, .mesens, .pcsx, .clownmdemu, .mupen, .beetleSaturn, .yabause].contains(self) }
+    var usesReportedAspect: Bool { [.flycast, .dolphin, .mesen, .mesens, .pcsx, .clownmdemu, .mupen, .beetleSaturn, .yabause, .gearsystem, .pceFast, .ngp, .wswan, .handy, .stella, .vb].contains(self) }
 
     /// The device to plug into port 1 with `retro_set_controller_port_device`, for cores that start with
     /// nothing connected. Nil leaves the core's own default.
@@ -165,6 +165,54 @@ extension LibretroCore.Kind {
             return [:]
         }
     }
+
+    /// Option values that depend on the console as well as the core, for cores that run more than one console. `file` is
+    /// the game about to start. Empty for every other core.
+    func optionDefaults(for system: GameSystem, file: URL) -> [String: String] {
+        switch self {
+        case .gearsystem:
+            // Gearsystem tells the consoles apart by file extension (.gg, .sg) and its own list of games. A game the
+            // player filed under another console, or a plain .bin, runs as the console it is filed under.
+            let ext = file.pathExtension.lowercased()
+            var options: [String: String] = [:]
+            switch system {
+            case .gameGear where ext != "gg": options["gearsystem_system"] = "Game Gear (2 ASIC)"
+            case .sg1000 where !["sg", "mv"].contains(ext): options["gearsystem_system"] = "SG-1000 / Multivision"
+            case .masterSystem where ["gg", "sg", "mv"].contains(ext): options["gearsystem_system"] = "Master System / Mark III"
+            default: break
+            }
+            // A TV picture is 4:3; the Game Gear's screen has square pixels (the core's default, 1:1).
+            if system != .gameGear { options["gearsystem_aspect_ratio"] = "4:3 DAR" }
+            // The boot ROM runs when the player added theirs in System files (bios.sms, bios.gg); the core leaves it off.
+            let folder = URL.applicationSupportDirectory.appending(path: "System", directoryHint: .isDirectory)
+            let fm = FileManager.default
+            if system == .masterSystem, fm.fileExists(atPath: folder.appending(path: "bios.sms").path) { options["gearsystem_bios_sms"] = "Enabled" }
+            if system == .gameGear, fm.fileExists(atPath: folder.appending(path: "bios.gg").path) { options["gearsystem_bios_gg"] = "Enabled" }
+            return options
+        case .pceFast:
+            // CD games boot through a System Card from the player's own console. Use whichever one is in System files,
+            // the later cards first (version 3 runs nearly every CD game). Without one the core runs HuCards only.
+            let folder = URL.applicationSupportDirectory.appending(path: "System", directoryHint: .isDirectory)
+            guard let card = Self.pceSystemCards.first(where: { FileManager.default.fileExists(atPath: folder.appending(path: $0.file).path) })
+            else { return [:] }
+            return ["pce_fast_cdbios": card.option]
+        case .vb:
+            // One picture, not two: the left eye's, flat, in the console's own red on black. Beetle VB's default is
+            // side-by-side for a headset; its "anaglyph" mode with no colour preset gives the single eye.
+            // Its VR option (on by default) would hand both eyes to a frontend that shows stereo; this one doesn't.
+            return ["vb_3dmode": "anaglyph", "vb_anaglyph_preset": "disabled", "vb_color_mode": "black & red",
+                    "vb_vr": "disabled", "vb_right_analog_to_digital": "enabled"]
+        default:
+            return [:]
+        }
+    }
+
+    /// The System Cards Beetle PCE Fast opens from the system folder, with the value of its pce_fast_cdbios option, best
+    /// first (mednafen's pce_fast/pce.cpp and libretro.cpp).
+    static let pceSystemCards: [(file: String, option: String)] = [
+        ("syscard3.pce", "System Card 3"), ("syscard3u.pce", "System Card 3 US"), ("syscard2.pce", "System Card 2"),
+        ("syscard2u.pce", "System Card 2 US"), ("syscard1.pce", "System Card 1"), ("gexpress.pce", "Games Express"),
+    ]
 
     /// Shrinks a save state to the bytes that matter. ARMSX2 reports a fixed 68 MB buffer and writes the
     /// real length in the first eight bytes; the core accepts the shortened block back.

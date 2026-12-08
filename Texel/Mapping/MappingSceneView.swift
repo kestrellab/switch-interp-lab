@@ -176,14 +176,14 @@ struct MappingSceneView: UIViewRepresentable {
         private func shape(for system: GameSystem) -> Shape {
             switch system {
             case .ps1, .ps2: .playStation
-            case .snes: .superNintendo
+            case .snes, .virtualBoy: .superNintendo
             case .nintendoSwitch: .handheld
-            case .nes: .nintendo
+            case .atari2600, .nes, .sg1000, .masterSystem, .pcEngine: .nintendo
             case .n64: .nintendo64
             case .gamecube, .dreamcast: .gameCube
             case .wii, .wiiu: .wiiRemote
-            case .genesis, .saturn: .genesis
-            case .gb, .gbc, .gba, .nds, .n3ds, .psp, .vita: .handheld
+            case .genesis, .segaCD, .saturn: .genesis
+            case .gb, .gbc, .gba, .nds, .n3ds, .psp, .vita, .gameGear, .lynx, .ngp, .wonderSwan: .handheld
             }
         }
 

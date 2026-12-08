@@ -29,6 +29,16 @@ struct AddingGamesGuide: View {
         Console(system: .snes, files: "SFC, SMC", needs: "Nothing."),
         Console(system: .nes, files: "NES, FDS", needs: "Nothing."),
         Console(system: .genesis, files: "MD, GEN, SMD", needs: "Nothing."),
+        Console(system: .ngp, files: "NGP, NGC", needs: "Nothing."),
+        Console(system: .wonderSwan, files: "WS, WSC", needs: "Nothing."),
+        Console(system: .virtualBoy, files: "VB, VBOY", needs: "Nothing. Games show flat, one eye's picture, in the console's red."),
+        Console(system: .lynx, files: "LNX, LYX", needs: "Nothing. A boot ROM from your own Lynx (lynxboot.img) is used when you add it."),
+        Console(system: .atari2600, files: "A26 (a .bin can be moved here with Change system)", needs: "Nothing."),
+        Console(system: .pcEngine, files: "PCE; BIN/CUE, CHD, CCD/IMG for CD-ROM² games", needs: "Nothing for HuCards. CD-ROM² games need a System Card from your own console (syscard3.pce)."),
+        Console(system: .segaCD, files: "BIN/CUE, CHD, ISO", needs: "Nothing: the engine has its own stand-in BIOS. Its Sega CD support is still incomplete, so some games may not work."),
+        Console(system: .masterSystem, files: "SMS", needs: "Nothing. A BIOS from your own Master System shows the Sega logo first."),
+        Console(system: .gameGear, files: "GG", needs: "Nothing. A BIOS from your own Game Gear shows the Sega logo first."),
+        Console(system: .sg1000, files: "SG", needs: "Nothing."),
     ]
 
     var body: some View {

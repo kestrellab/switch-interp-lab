@@ -98,6 +98,20 @@ final class LibretroCore {
         /// Sega Saturn: Beetle Saturn (Mednafen), which needs the player's own BIOS, and Yabause, which has a built-in one.
         case beetleSaturn = "mednafen_saturn_libretro"
         case yabause = "yabause_libretro"
+        /// PC Engine / TurboGrafx-16 and its CD-ROM², which needs the player's System Card.
+        case pceFast = "mednafen_pce_fast_libretro"
+        /// Neo Geo Pocket and Color: Beetle NeoPop.
+        case ngp = "mednafen_ngp_libretro"
+        /// WonderSwan and Color: Beetle WonderSwan.
+        case wswan = "mednafen_wswan_libretro"
+        /// Atari Lynx: Handy.
+        case handy = "handy_libretro"
+        /// Atari 2600: Stella.
+        case stella = "stella_libretro"
+        /// Virtual Boy: Beetle VB.
+        case vb = "mednafen_vb_libretro"
+        /// SG-1000, Master System and Game Gear.
+        case gearsystem = "gearsystem_libretro"
 
         /// PlayStation 2 has two cores. ARMSX2 is the more compatible one but needs a BIOS file from the
         /// player's own console in System/pcsx2/bios; Play! needs none, so it runs when there is no BIOS.
@@ -141,6 +155,15 @@ final class LibretroCore {
             case .gba, .gb, .gbc: .mgba
             case .ps2: playStation2
             case .saturn: saturn(for: file)
+            // clownmdemu runs Mega CD games with its own stand-in BIOS.
+            case .segaCD: .clownmdemu
+            case .pcEngine: .pceFast
+            case .ngp: .ngp
+            case .wonderSwan: .wswan
+            case .lynx: .handy
+            case .atari2600: .stella
+            case .virtualBoy: .vb
+            case .sg1000, .masterSystem, .gameGear: .gearsystem
             case .psp: .ppsspp
             case .vita: .vita
             case .gamecube, .wii: .dolphin

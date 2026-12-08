@@ -70,9 +70,9 @@ struct GameCompatibility: Decodable, Equatable {
     /// The game's own IDs, the way the list writes them. Reads the file, so call it off the main thread.
     static func ids(of file: URL, system: GameSystem) -> [String] {
         switch system {
-        case .nes, .snes, .genesis, .gb, .gbc, .gba, .n64, .nds:
+        case .nes, .snes, .genesis, .gb, .gbc, .gba, .n64, .nds, .sg1000, .masterSystem, .gameGear, .pcEngine, .atari2600, .lynx, .ngp, .wonderSwan, .virtualBoy:
             return GameIdentifier.checksums(of: file, system: system)
-        case .ps1, .ps2, .psp, .dreamcast, .saturn:
+        case .ps1, .ps2, .psp, .dreamcast, .saturn, .segaCD:
             return GameIdentifier.serial(primary: file, extras: [], system: system).map { [GameIdentifier.normalizedSerial($0)] } ?? []
         case .gamecube, .wii:
             // The six-character disc ID; the list keeps its first three (the game, any region).

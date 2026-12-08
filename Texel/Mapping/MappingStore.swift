@@ -64,7 +64,7 @@ enum PadSource: String, CaseIterable, Codable, Identifiable {
             default: break
             }
         }
-        let extended = system.hasExtendedPad
+        let extended = system.keepsTriggersApart
         return switch self {
         case .south: .b
         case .east: .a
@@ -93,8 +93,37 @@ extension GameSystem {
             [(.a, "A"), (.b, "B"), (.x, "X"), (.y, "Y"), (.l, "L"), (.r, "R"), (.select, "Select"), (.start, "Start")]
         case .n3ds:
             [(.a, "A"), (.b, "B"), (.x, "X"), (.y, "Y"), (.l, "L"), (.r, "R"), (.l2, "ZL"), (.r2, "ZR"), (.select, "Select"), (.start, "Start")]
-        case .genesis:
+        case .genesis, .segaCD:
             [(.y, "A"), (.b, "B"), (.a, "C"), (.l, "X"), (.x, "Y"), (.r, "Z"), (.select, "Mode"), (.start, "Start")]
+        // Gearsystem: button 1 is libretro B, 2 is A; Start is the console's Pause button and Select its Reset.
+        case .sg1000:
+            [(.b, "1"), (.a, "2"), (.start, "Pause")]
+        case .masterSystem:
+            [(.b, "1"), (.a, "2"), (.start, "Pause"), (.select, "Reset")]
+        case .gameGear:
+            [(.b, "1"), (.a, "2"), (.start, "Start")]
+        // Beetle PCE Fast: button I is libretro A, II is B, and Start is RUN.
+        case .pcEngine:
+            [(.a, "I"), (.b, "II"), (.select, "Select"), (.start, "Run")]
+        // Stella: the joystick's button, the console's switches (difficulty A and B for each player, colour and B&W).
+        case .atari2600:
+            [(.b, "Fire"), (.select, "Select"), (.start, "Reset"), (.l, "Left difficulty A"), (.l2, "Left difficulty B"),
+             (.r, "Right difficulty A"), (.r2, "Right difficulty B"), (.l3, "Color"), (.r3, "Black and white")]
+        // Beetle VB: A, B, L, R, Select, Start, and the right-hand d-pad on L2 (up), R3 (right), L3 (down) and R2 (left).
+        case .virtualBoy:
+            [(.a, "A"), (.b, "B"), (.l, "L"), (.r, "R"), (.select, "Select"), (.start, "Start"),
+             (.l2, "Right pad up"), (.r3, "Right pad right"), (.l3, "Right pad down"), (.r2, "Right pad left")]
+        // Handy: A, B, the two option buttons on L and R, Start is Pause.
+        case .lynx:
+            [(.a, "A"), (.b, "B"), (.l, "Option 1"), (.r, "Option 2"), (.start, "Pause")]
+        // Beetle NeoPop: libretro B is the console's A, A its B, Start its Option.
+        case .ngp:
+            [(.b, "A"), (.a, "B"), (.start, "Option")]
+        // Beetle WonderSwan: the d-pad is the X pad, the Y pad is on L (left), R2 (up), R (right) and L2 (down); Select
+        // turns the picture for games played upright.
+        case .wonderSwan:
+            [(.a, "A"), (.b, "B"), (.start, "Start"), (.r2, "Y1 (up)"), (.r, "Y2 (right)"), (.l2, "Y3 (down)"), (.l, "Y4 (left)"),
+             (.select, "Rotate")]
         case .n64:
             [(.b, "A"), (.y, "B"), (.l2, "Z"), (.select, "L"), (.r2, "R"), (.start, "Start"),
              (.x, "C up"), (.a, "C down"), (.l, "C left"), (.r, "C right")]
@@ -137,6 +166,10 @@ extension GameSystem {
         default: false
         }
     }
+
+    /// Consoles without sticks whose cores still need L2, R2, L3 and R3 apart from L and R (the 2600's switches, the
+    /// WonderSwan's Y pad, the Virtual Boy's right-hand d-pad). The left stick keeps working as the d-pad on them.
+    var keepsTriggersApart: Bool { hasExtendedPad || [.atari2600, .wonderSwan, .virtualBoy].contains(self) }
 
     func padButtonName(_ button: RetroPad?) -> String {
         guard let button else { return "Nothing" }

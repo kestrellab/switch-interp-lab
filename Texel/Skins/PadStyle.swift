@@ -108,6 +108,46 @@ struct PadStyle: Identifiable, Equatable {
             return make(shell: [0xD4D4D8, 0xB2B2B8], corner: 48, dpad: 0x86878E, face: 0x1C5FD6, key: 0xC8232B, label: 0x55555C, stick: 0xE6E7EC)
         case .dreamcast, .ps1:
             return make(shell: [0xC6C7CD, 0xA4A6AE], corner: 50, dpad: 0x2B2C31, face: 0x2B2C31, key: 0x2B2C31, label: 0x4A4C55)
+        case .masterSystem:
+            // The Master System Control Pad: black, with a black square d-pad, black 1 and 2 buttons with white numbers and
+            // red print.
+            return make(shell: [0x29292D, 0x111113], corner: 24, dpad: 0x1C1C1F, face: 0x1C1C1F, faceText: 0xEDEDF0,
+                        key: 0x3A3A3F, label: 0xD8392F)
+        case .sg1000:
+            // The SG-1000 II pad: dark grey with red buttons.
+            return make(shell: [0x4C4D53, 0x2E2F34], corner: 20, dpad: 0x1E1F22, face: 0xC8312B, key: 0x2A2B2F, label: 0xE7E7EA)
+        case .gameGear:
+            // The black Game Gear: dark buttons with pale blue numbers and a blue START.
+            return make(shell: [0x2C2C31, 0x111114], corner: 44, dpad: 0x1E1E22, face: 0x25263A, faceText: 0xC9D3F2,
+                        key: 0x2F57B8, label: 0x8FA6E0)
+        case .atari2600:
+            // The CX40 joystick and the wood-grain console: black, with the red fire button and silver switches.
+            return make(shell: [0x2A2522, 0x13100E], corner: 20, dpad: 0x1C1C1E, face: 0xC8312B, key: 0x8E8F95, keyText: 0x1E1E22,
+                        label: 0xE0B77A)
+        case .virtualBoy:
+            // The Virtual Boy pad: dark grey, black d-pads, grey A and B, red print.
+            return make(shell: [0x35363B, 0x18191C], corner: 40, dpad: 0x17171A, face: 0x55565C, faceText: 0xEDEDF0, key: 0x232327,
+                        keyText: 0xD5D6DA, label: 0xD8392F)
+        case .lynx:
+            // The Lynx II: dark grey, a black d-pad, grey A and B, black option buttons.
+            return make(shell: [0x3A3B40, 0x1E1F23], corner: 40, dpad: 0x17171A, face: 0x6A6C73, faceText: 0xEDEDF0, key: 0x1C1C20,
+                        keyText: 0xD5D6DA, label: 0xE7A33B)
+        case .ngp:
+            // The Neo Geo Pocket Color in Carbon Black: a silver clicky stick, white A and B.
+            return make(shell: [0x2E2F34, 0x141518], corner: 48, dpad: 0xB9BBC2, face: 0xE9E9EC, faceText: 0x24252A, key: 0x55565C,
+                        label: 0xC9CACF)
+        case .wonderSwan:
+            // The WonderSwan Color in pearl white: pale grey X and Y pads, blue-grey A and B.
+            return make(shell: [0xEDEDEF, 0xCFD0D5], corner: 36, dpad: 0xA9ABB3, face: 0x7E8798, faceText: 0xFFFFFF, key: 0xA9ABB3,
+                        keyText: 0x2B2D33, label: 0x4B5568)
+        case .pcEngine:
+            // The PC Engine pad: white plastic, a dark d-pad, black I and II buttons, dark SELECT and RUN.
+            return make(shell: [0xE6E6E3, 0xC9C9C5], corner: 22, dpad: 0x26262A, face: 0x1E1E21, faceText: 0xEDEDF0,
+                        key: 0x4A4B51, label: 0x2A2A2E)
+        case .segaCD:
+            // The black six-button Genesis pad sold alongside the Sega CD: dark caps with red letters, a grey START.
+            return make(shell: [0x2A2A2D, 0x121213], corner: 52, dpad: 0x2B2B2E, face: 0x2A2A2D, faceText: 0xE2403A,
+                        key: 0x9C9DA3, keyText: 0x202024, label: 0xC9CACF)
         case .saturn:
             // The black Saturn pad: dark grey caps with pale letters, a grey START.
             return make(shell: [0x2E2E33, 0x151517], corner: 52, dpad: 0x2B2B2F, face: 0x3A3A40, faceText: 0xD9DADF,
@@ -154,7 +194,14 @@ struct PadStyle: Identifiable, Equatable {
         case .dreamcast, .gb, .ps1, .n64: "Classic Gray"
         case .gba: "Indigo"
         case .gbc: "Grape"
-        case .genesis, .saturn, .ps2: "Carbon Black"
+        case .genesis, .segaCD, .saturn, .ps2, .masterSystem, .gameGear: "Carbon Black"
+        case .sg1000: "Classic Gray"
+        case .pcEngine: "Classic White"
+        case .atari2600: "Wood Grain"
+        case .lynx: "Carbon Black"
+        case .virtualBoy: "Carbon Black"
+        case .ngp: "Carbon Black"
+        case .wonderSwan: "Pearl White"
         case .wii: "Porcelain White"
         case .nes: "Classic Two-Tone"
         case .snes: "Lavender"
@@ -442,6 +489,70 @@ struct PadSpec {
                 ],
                 leftShoulders: [Key(label: "L", pad: .select), Key(label: "Z", pad: .l2)], rightShoulders: [Key(label: "R", pad: .r2)],
                 keys: [Key(label: "Start", pad: .start)], leftStick: true)
+        case .sg1000:
+            return PadSpec(
+                faces: [Face(label: "1", pad: .b, x: -38, y: 0, size: 60), Face(label: "2", pad: .a, x: 38, y: 0, size: 60)],
+                keys: [Key(label: "Pause", pad: .start)])
+        case .masterSystem:
+            // Pause and Reset are on the console, not the pad; they sit between the grips here.
+            return PadSpec(
+                faces: [Face(label: "1", pad: .b, x: -38, y: 0, size: 60), Face(label: "2", pad: .a, x: 38, y: 0, size: 60)],
+                keys: [Key(label: "Reset", pad: .select), Key(label: "Pause", pad: .start)])
+        case .gameGear:
+            return PadSpec(
+                faces: [Face(label: "1", pad: .b, x: -38, y: 14, size: 58), Face(label: "2", pad: .a, x: 38, y: -14, size: 58)],
+                keys: [Key(label: "Start", pad: .start)])
+        case .atari2600:
+            // One fire button; the console's switches as keys, and its difficulty switches on the shoulders.
+            return PadSpec(
+                faces: [Face(label: "Fire", pad: .b, x: 0, y: 0, size: 72)],
+                leftShoulders: [Key(label: "Diff A", pad: .l), Key(label: "Diff B", pad: .l2)],
+                rightShoulders: [Key(label: "Diff B", pad: .r2), Key(label: "Diff A", pad: .r)],
+                keys: [Key(label: "Select", pad: .select), Key(label: "Reset", pad: .start)])
+        case .virtualBoy:
+            // B and A low on the right; the right-hand d-pad above them, as four small arrows.
+            return PadSpec(
+                faces: [
+                    Face(label: "B", pad: .b, x: -34, y: 34, size: 52), Face(label: "A", pad: .a, x: 34, y: 14, size: 52),
+                    Face(label: "Right pad up", pad: .l2, x: 0, y: -74, size: 32, symbol: "arrowtriangle.up.fill"),
+                    Face(label: "Right pad left", pad: .r2, x: -32, y: -44, size: 32, symbol: "arrowtriangle.left.fill"),
+                    Face(label: "Right pad right", pad: .r3, x: 32, y: -44, size: 32, symbol: "arrowtriangle.right.fill"),
+                    Face(label: "Right pad down", pad: .l3, x: 0, y: -14, size: 32, symbol: "arrowtriangle.down.fill"),
+                ],
+                leftShoulders: [Key(label: "L", pad: .l)], rightShoulders: [Key(label: "R", pad: .r)],
+                keys: [Key(label: "Select", pad: .select), Key(label: "Start", pad: .start)])
+        case .lynx:
+            return PadSpec(
+                faces: [Face(label: "B", pad: .b, x: -34, y: 18, size: 56), Face(label: "A", pad: .a, x: 34, y: -18, size: 56)],
+                leftShoulders: [Key(label: "Opt 1", pad: .l)], rightShoulders: [Key(label: "Opt 2", pad: .r)],
+                keys: [Key(label: "Pause", pad: .start)])
+        case .ngp:
+            return PadSpec(
+                faces: [Face(label: "A", pad: .b, x: -34, y: 18, size: 56), Face(label: "B", pad: .a, x: 34, y: -18, size: 56)],
+                keys: [Key(label: "Option", pad: .start)])
+        case .wonderSwan:
+            // A and B on the right; the Y pad, which games played upright use as their d-pad, on the shoulders.
+            return PadSpec(
+                faces: [Face(label: "B", pad: .b, x: -34, y: 18, size: 56), Face(label: "A", pad: .a, x: 34, y: -18, size: 56)],
+                leftShoulders: [Key(label: "Y4", pad: .l), Key(label: "Y3", pad: .l2)],
+                rightShoulders: [Key(label: "Y1", pad: .r2), Key(label: "Y2", pad: .r)],
+                keys: [Key(label: "Rotate", pad: .select), Key(label: "Start", pad: .start)])
+        case .pcEngine:
+            // II on the left, I on the right, SELECT and RUN between the grips.
+            return PadSpec(
+                faces: [Face(label: "II", pad: .b, x: -38, y: 0, size: 60), Face(label: "I", pad: .a, x: 38, y: 0, size: 60)],
+                keys: [Key(label: "Select", pad: .select), Key(label: "Run", pad: .start)])
+        case .segaCD:
+            // The six-button pad: A B C along the bottom, the smaller X Y Z above, both rising to the right, MODE beside
+            // START. clownmdemu reads them as on the Genesis.
+            return PadSpec(
+                faces: [
+                    Face(label: "A", pad: .y, x: -54, y: 28, size: 48), Face(label: "B", pad: .b, x: 0, y: 16, size: 48),
+                    Face(label: "C", pad: .a, x: 54, y: 4, size: 48),
+                    Face(label: "X", pad: .l, x: -54, y: -28, size: 38), Face(label: "Y", pad: .x, x: 0, y: -40, size: 38),
+                    Face(label: "Z", pad: .r, x: 54, y: -52, size: 38),
+                ],
+                keys: [Key(label: "Mode", pad: .select), Key(label: "Start", pad: .start)])
         case .saturn:
             // Two rows of three, as on the pad: A B C along the bottom, the smaller X Y Z above, both rising to the right.
             // Both cores take A as libretro B, B as A, C as R, X as Y, Y as X, Z as L, and L and R on the trigger pair.

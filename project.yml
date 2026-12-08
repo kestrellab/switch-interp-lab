@@ -145,6 +145,31 @@ targets:
       - framework: Cores/yabause_libretro.xcframework
         embed: true
         link: false
+      # Master System, Game Gear and SG-1000 (Tools/build_core_extra.sh on cores/extra): Gearsystem.
+      - framework: Cores/gearsystem_libretro.xcframework
+        embed: true
+        link: false
+      # PC Engine / TurboGrafx-16 and its CD-ROM²: Beetle PCE Fast.
+      - framework: Cores/mednafen_pce_fast_libretro.xcframework
+        embed: true
+        link: false
+      # Handhelds and the Atari 2600: Beetle NeoPop, Beetle WonderSwan, Handy, Stella.
+      - framework: Cores/mednafen_ngp_libretro.xcframework
+        embed: true
+        link: false
+      - framework: Cores/mednafen_wswan_libretro.xcframework
+        embed: true
+        link: false
+      - framework: Cores/handy_libretro.xcframework
+        embed: true
+        link: false
+      - framework: Cores/stella_libretro.xcframework
+        embed: true
+        link: false
+      # Virtual Boy: Beetle VB.
+      - framework: Cores/mednafen_vb_libretro.xcframework
+        embed: true
+        link: false
       - framework: Cores/mgba_libretro.xcframework
         embed: true
         link: false

@@ -28,6 +28,16 @@ actor GameIdentifier {
         case .wii: ("dat/Nintendo - Wii.dat", .serial)
         case .dreamcast: ("metadat/redump/Sega - Dreamcast.dat", .serial)
         case .saturn: ("metadat/redump/Sega - Saturn.dat", .serial)
+        case .segaCD: ("metadat/redump/Sega - Mega-CD - Sega CD.dat", .serial)
+        case .pcEngine: ("metadat/no-intro/NEC - PC Engine - TurboGrafx 16.dat", .checksum)
+        case .atari2600: ("metadat/no-intro/Atari - 2600.dat", .checksum)
+        case .lynx: ("metadat/no-intro/Atari - Lynx.dat", .checksum)
+        case .virtualBoy: ("metadat/no-intro/Nintendo - Virtual Boy.dat", .checksum)
+        case .ngp: ("metadat/no-intro/SNK - Neo Geo Pocket Color.dat", .checksum)
+        case .wonderSwan: ("metadat/no-intro/Bandai - WonderSwan Color.dat", .checksum)
+        case .sg1000: ("metadat/no-intro/Sega - SG-1000.dat", .checksum)
+        case .masterSystem: ("metadat/no-intro/Sega - Master System - Mark III.dat", .checksum)
+        case .gameGear: ("metadat/no-intro/Sega - Game Gear.dat", .checksum)
         case .wiiu, .n3ds, .vita, .nintendoSwitch: nil
         }
     }
@@ -44,6 +54,11 @@ actor GameIdentifier {
             if header.region == "U", header.serial.hasPrefix("MK"), !digits.isEmpty, digits.allSatisfy(\.isNumber),
                let match = names[String(digits)], match.contains("(USA)") { return match }
             return nil
+        }
+        if system == .segaCD {
+            guard let serials = Self.segaCDSerials(primary: primary, extras: extras) else { return nil }
+            let names = await index(for: system, path: source.path)
+            return serials.lazy.compactMap { names[$0] }.first
         }
         if system == .saturn {
             guard let header = Self.saturnHeader(primary: primary, extras: extras) else { return nil }
@@ -82,6 +97,8 @@ actor GameIdentifier {
     // MARK: Checksums
 
     static func checksums(of url: URL, system: GameSystem) -> [String] {
+        // The PC Engine list covers HuCards; CD images have no entry there and are far too big to read for nothing.
+        if system == .pcEngine, url.pathExtension.lowercased() != "pce" { return [] }
         guard var data = try? Data(contentsOf: url, options: .mappedIfSafe), !data.isEmpty else { return [] }
         switch system {
         case .nes where data.starts(with: [0x4E, 0x45, 0x53, 0x1A]):
@@ -89,6 +106,9 @@ actor GameIdentifier {
             data = data.dropFirst(16)
         case .snes where data.count % 1024 == 512:
             // Copier header.
+            data = data.dropFirst(512)
+        case .pcEngine where data.count % 8192 == 512:
+            // A copier header, too.
             data = data.dropFirst(512)
         case .n64:
             data = bigEndianN64(Data(data))
@@ -107,6 +127,13 @@ actor GameIdentifier {
             return crc
         }
         var values = [value]
+        // A .lnx file opens with a 64-byte header; the list may name the dump with or without it, so try both.
+        if system == .lynx, data.starts(with: Array("LYNX".utf8)), data.count > 64 {
+            let body = data.dropFirst(64)
+            values.append(body.withUnsafeBytes { buffer in
+                crc32(0, buffer.bindMemory(to: UInt8.self).baseAddress, UInt32(buffer.count))
+            })
+        }
         // A DS trimmer can remove cartridge filler after the game's used data. Try both
         // common fills against the full-dump database while retaining the unmodified CRC first.
         if system == .nds, data.count >= 0x200, data[0x14] <= 12 {
@@ -173,6 +200,9 @@ actor GameIdentifier {
         case .saturn:
             return saturnHeader(primary: primary, extras: extras)?.serial
 
+        case .segaCD:
+            return segaCDSerials(primary: primary, extras: extras)?.first
+
         case .gamecube, .wii:
             // The six-character game ID opens the disc header; container formats keep a copy further in.
             if ext == "m3u", let disc = extras.first(where: { ["iso", "gcm", "rvz", "wia"].contains($0.pathExtension.lowercased()) }) {
@@ -229,6 +259,31 @@ actor GameIdentifier {
 
     /// The Saturn boot header opens the first data sector: "SEGA SEGASATURN ", then the maker at 0x10, the product
     /// number at 0x20 (ten characters, such as "MK-81088  " or "T-4305G   ") and the area codes (J, T, U, E...) at 0x40.
+    /// The Sega CD's boot sector repeats a Mega Drive cartridge header after its own 256 bytes, so the product code sits
+    /// at 0x180 as "GM MK-4401 -00": the type, the code and a revision. Redump lists the code, sometimes with the
+    /// revision, so both are offered, the code first.
+    private static func segaCDSerials(primary: URL, extras: [URL]) -> [String]? {
+        let ext = primary.pathExtension.lowercased()
+        let tracks = ["cue", "m3u"].contains(ext) ? ((try? DiscFiles.companions(of: primary)) ?? []) : [primary]
+        for track in tracks + extras {
+            let header = track.pathExtension.lowercased() == "chd" ? CHDFirstSector.bytes(of: track, count: 0x210) : read(track, at: 0, count: 0x210)
+            guard let header else { continue }
+            for start in [0, 16] where header.dropFirst(start).starts(with: "SEGADISCSYSTEM".utf8) || header.dropFirst(start).starts(with: "SEGABOOTDISC".utf8) {
+                let field = header[(start + 0x180)..<(start + 0x18E)]
+                guard field.allSatisfy({ (32...126).contains($0) }) else { continue }
+                var text = String(decoding: field, as: UTF8.self).trimmingCharacters(in: .whitespaces)
+                if text.hasPrefix("GM") || text.hasPrefix("AI") { text = String(text.dropFirst(2)) }
+                let code = text.components(separatedBy: " -").first ?? text
+                var serials: [String] = []
+                for serial in [normalizedSerial(code), normalizedSerial(text)] where !serial.isEmpty && !serials.contains(serial) {
+                    serials.append(serial)
+                }
+                if !serials.isEmpty { return serials }
+            }
+        }
+        return nil
+    }
+
     private static func saturnHeader(primary: URL, extras: [URL]) -> (serial: String, area: String)? {
         let ext = primary.pathExtension.lowercased()
         let tracks = ["cue", "m3u", "ccd"].contains(ext) ? ((try? DiscFiles.companions(of: primary)) ?? []) : [primary]

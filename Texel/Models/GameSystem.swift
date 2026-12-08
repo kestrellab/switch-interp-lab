@@ -2,7 +2,8 @@ import SwiftUI
 
 /// Every console Texel organises games for. Order is release order and drives tab order.
 enum GameSystem: String, Codable, CaseIterable, Identifiable {
-    case nes, snes, genesis, gb, gbc, n64, saturn, ps1, gba, ps2, gamecube, nds, psp, wii, n3ds, vita, wiiu, dreamcast, nintendoSwitch
+    case atari2600, nes, sg1000, masterSystem, snes, pcEngine, genesis, segaCD, gb, lynx, gameGear, virtualBoy, gbc, ngp, wonderSwan, n64, saturn, ps1, gba, ps2, gamecube, nds, psp, wii, n3ds, vita,
+         wiiu, dreamcast, nintendoSwitch
 
     var id: String { rawValue }
 
@@ -12,7 +13,7 @@ enum GameSystem: String, Codable, CaseIterable, Identifiable {
         switch self {
         case .wiiu: 5 // One Wii U GamePad and up to four Pro Controllers.
         case .dreamcast, .gamecube, .wii, .n64: 4
-        case .nes, .snes, .genesis, .saturn, .ps1, .ps2: 2
+        case .atari2600, .nes, .sg1000, .masterSystem, .snes, .pcEngine, .genesis, .segaCD, .saturn, .ps1, .ps2: 2
         default: 1
         }
     }
@@ -23,8 +24,18 @@ enum GameSystem: String, Codable, CaseIterable, Identifiable {
         switch self {
         case .dreamcast: "Dreamcast"
         case .nes: "NES"
+        case .sg1000: "SG-1000"
+        case .masterSystem: "Master System"
+        case .gameGear: "Game Gear"
+        case .atari2600: "Atari 2600"
+        case .lynx: "Lynx"
+        case .virtualBoy: "Virtual Boy"
+        case .ngp: "Neo Geo Pocket"
+        case .wonderSwan: "WonderSwan"
         case .snes: "Super NES"
+        case .pcEngine: "PC Engine"
         case .genesis: "Genesis"
+        case .segaCD: "Sega CD"
         case .gb: "Game Boy"
         case .gbc: "Game Boy Color"
         case .n64: "Nintendo 64"
@@ -48,8 +59,18 @@ enum GameSystem: String, Codable, CaseIterable, Identifiable {
         switch self {
         case .dreamcast: "DC"
         case .nes: "NES"
+        case .sg1000: "SG"
+        case .masterSystem: "SMS"
+        case .gameGear: "GG"
+        case .atari2600: "2600"
+        case .lynx: "LYNX"
+        case .virtualBoy: "VB"
+        case .ngp: "NGP"
+        case .wonderSwan: "WS"
         case .snes: "SNES"
+        case .pcEngine: "PCE"
         case .genesis: "GEN"
+        case .segaCD: "SCD"
         case .gb: "GB"
         case .gbc: "GBC"
         case .n64: "N64"
@@ -71,24 +92,51 @@ enum GameSystem: String, Codable, CaseIterable, Identifiable {
     /// Two-stop gradient. Systems are spread across the brand's own arc of the hue wheel (teal through blue and
     /// violet to rose), so covers sit together and no system borrows its maker's colours.
     var colors: [Color] {
-        // The Saturn came later and takes the hue halfway between its neighbours, so every other system keeps its colours.
-        let others = GameSystem.allCases.filter { $0 != .saturn }
-        let index = self == .saturn ? Double(others.firstIndex(of: .ps1) ?? 0) - 0.5 : Double(others.firstIndex(of: self) ?? 0)
-        let hue = 0.47 + 0.48 * index / Double(others.count - 1)
+        let hue = 0.47 + 0.48 * (GameSystem.hueIndex[self] ?? 0) / Double(GameSystem.firstConsoles.count - 1)
         return [
             Color(hue: hue, saturation: 0.62, brightness: 1.0),
             Color(hue: min(hue + 0.07, 1), saturation: 0.86, brightness: 0.50),
         ]
     }
 
+    /// The consoles the hue arc was first laid out for, in their order. Consoles added later (the Saturn, then the
+    /// 8-bit, CD and handheld systems) take hues spread evenly between the two first consoles around them in tab
+    /// order, so none of these ever changes colour.
+    private static let firstConsoles: [GameSystem] = [
+        .nes, .snes, .genesis, .gb, .gbc, .n64, .ps1, .gba, .ps2, .gamecube, .nds, .psp, .wii, .n3ds, .vita, .wiiu, .dreamcast, .nintendoSwitch,
+    ]
+
+    /// Each console's place on the arc: whole numbers for the first consoles, fractions for the ones between them
+    /// (the Saturn, alone between the N64 and the PlayStation, sits at 5.5, where it was before this was general).
+    private static let hueIndex: [GameSystem: Double] = {
+        var result: [GameSystem: Double] = [:]
+        var waiting: [GameSystem] = []
+        var previous = -1.0
+        func spread(upTo next: Double) {
+            for (offset, system) in waiting.enumerated() {
+                result[system] = previous + (next - previous) * Double(offset + 1) / Double(waiting.count + 1)
+            }
+            waiting = []
+        }
+        for system in GameSystem.allCases {
+            guard let index = GameSystem.firstConsoles.firstIndex(of: system) else { waiting.append(system); continue }
+            spread(upTo: Double(index))
+            result[system] = Double(index)
+            previous = Double(index)
+        }
+        spread(upTo: previous + 1)
+        return result
+    }()
+
     /// Width over height of this system's retail box, so a row of its box scans needs almost no cropping.
     var boxAspect: CGFloat {
         switch self {
         case .snes, .n64: 1.4
-        case .gb, .gbc, .gba, .ps1, .dreamcast: 1.0
+        case .gb, .gbc, .gba, .ps1, .dreamcast, .segaCD, .pcEngine: 1.0
         case .nds, .n3ds: 1.1
+        case .lynx, .ngp, .wonderSwan: 0.78
         case .psp, .nintendoSwitch: 0.58
-        case .nes, .genesis, .saturn, .ps2, .gamecube, .wii, .vita, .wiiu: 0.71
+        case .atari2600, .nes, .sg1000, .masterSystem, .gameGear, .virtualBoy, .genesis, .saturn, .ps2, .gamecube, .wii, .vita, .wiiu: 0.71
         }
     }
 
@@ -98,6 +146,17 @@ enum GameSystem: String, Codable, CaseIterable, Identifiable {
     var supportsRewind: Bool {
         switch self {
         case .nes, .snes, .genesis, .gb, .gbc, .gba, .ps1, .nds: true
+        // Gearsystem's states are a few tens of kilobytes (8 KB of RAM, 16 KB of video memory, the cartridge's RAM).
+        case .sg1000, .masterSystem, .gameGear: true
+        // Beetle PCE Fast's states are about 100 KB for a HuCard and about 400 KB with a CD (its 64 KB of RAM plus the
+        // CD's 256 KB and the ADPCM's 64 KB), still well under the PlayStation's, which rewinds.
+        case .pcEngine: true
+        // Stella, Handy, Beetle NeoPop and Beetle WonderSwan keep states of a few to a few hundred kilobytes.
+        case .atari2600, .lynx, .ngp, .wonderSwan: true
+        // Beetle VB's state is about 200 KB (64 KB of RAM, 128 KB of video memory).
+        case .virtualBoy: true
+        // Not the Sega CD: it runs on the Genesis core, whose states then also carry the Mega CD's 768 KB of RAM and its
+        // second 68000, so continuous capture would cost far more there than on the cartridge consoles.
         default: false
         }
     }

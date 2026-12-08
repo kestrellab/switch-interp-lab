@@ -122,7 +122,11 @@ struct ConsoleSkinLayout {
         default: 308
         }
         let defaultAspect: CGFloat = switch system {
-        case .gb, .gbc: 10 / 9
+        case .gb, .gbc, .gameGear: 10 / 9
+        case .lynx: 160 / 102
+        case .virtualBoy: 384 / 224
+        case .ngp: 160 / 152
+        case .wonderSwan: 14 / 9
         case .gba: 3 / 2
         case .psp, .wiiu, .nintendoSwitch: 16 / 9
         case .vita: 960 / 544
@@ -576,14 +580,18 @@ struct ConsoleSkinLayout {
             for key in spec.keys { add(.key(key), .keys, wide ? 748 : 195, 268, 54, 28) }
             add(.menu, nil, wide ? 85 : 195, wide ? 327 : 45, 60, 26)
             stamp = point(wide ? 420 : 195, wide ? 330 : 101)
-        } else if system == .saturn {
+        } else if system == .saturn || system == .segaCD {
             // After the Saturn pad: L and R across the top corners, the d-pad on the left, A B C in a row with the smaller
-            // X Y Z above them, both rising to the right, and START in the middle.
+            // X Y Z above them, both rising to the right, and START in the middle. The Sega CD's six-button pad is laid out
+            // the same, with no L and R and with MODE beside START.
             shoulders(spec.leftShoulders, right: false, at: 44, center: wide ? 82 : 72)
             shoulders(spec.rightShoulders, right: true, at: 44, center: wide ? 758 : 318)
             add(.dpad, .dpad, wide ? 92 : 88, wide ? 170 : 165, wide ? 116 : 120)
             faces(wide ? 748 : 292, wide ? 168 : 160, wide ? 0.85 : 0.9)
-            for key in spec.keys { add(.key(key), .keys, wide ? 748 : 195, wide ? 268 : 250, 54, 28) }
+            for (index, key) in spec.keys.enumerated() {
+                let shift = (CGFloat(index) - CGFloat(spec.keys.count - 1) / 2) * 60
+                add(.key(key), .keys, (wide ? 748 : 195) + shift, wide ? 268 : 250, 54, 28)
+            }
             add(.menu, nil, wide ? 85 : 195, wide ? 327 : 45, 60, 26)
             stamp = point(wide ? 420 : 195, wide ? 330 : 101)
         } else if system == .gamecube {

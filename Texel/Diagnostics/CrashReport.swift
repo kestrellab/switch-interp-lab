@@ -165,7 +165,7 @@ extension CrashReport {
             }
         case .n3ds:
             if let code = threeDSProductCode(file) { fields.append(Field(label: "Product code", value: code)) }
-        case .ps1, .ps2, .psp, .gamecube, .wii, .dreamcast, .saturn:
+        case .ps1, .ps2, .psp, .gamecube, .wii, .dreamcast, .saturn, .segaCD:
             let extras = ["cue", "gdi", "m3u", "ccd"].contains(file.pathExtension.lowercased()) ? ((try? DiscFiles.companions(of: file)) ?? []) : []
             if let serial = GameIdentifier.serial(primary: file, extras: extras, system: system) {
                 fields.append(Field(label: [.gamecube, .wii].contains(system) ? "Game ID" : "Serial", value: serial))
