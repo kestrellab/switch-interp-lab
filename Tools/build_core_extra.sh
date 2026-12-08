@@ -55,6 +55,8 @@ build_slice() {
   mkdir -p "$slice/source"
   # The makefiles write objects beside their sources. Keep the two targets independent.
   rsync -a --exclude=.git "$src/" "$slice/source/"
+  # A bundled zlib 1.2.11 (Beetle PCE Fast's) redefines fdopen on Apple systems, which current SDK headers reject.
+  find "$slice/source" -path '*zlib*' -name zutil.h -exec sed -i '' '/define fdopen(fd,mode) NULL/d' {} +
   local cc="$(xcrun -f clang) -target $triple -isysroot $sdkpath"
   local cxx="$(xcrun -f clang++) -target $triple -isysroot $sdkpath"
   # Command-line values win over the makefiles' own: the target triple carries the OS and minimum version.
