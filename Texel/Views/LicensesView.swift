@@ -100,6 +100,8 @@ struct OpenSourceComponent: Identifiable, Hashable {
               sourceURL: "https://github.com/libretro/yabause", frameworkName: "yabause_libretro"),
         .init(id: "gearsystem", name: "Gearsystem", role: "Master System, Game Gear and SG-1000 core", license: "GPL-3.0",
               sourceURL: "https://github.com/drhelius/Gearsystem", frameworkName: "gearsystem_libretro"),
+        .init(id: "beetle-pce-fast", name: "Beetle PCE Fast (Mednafen)", role: "PC Engine and CD-ROM² core", license: "GPL-2.0-or-later",
+              sourceURL: "https://github.com/libretro/beetle-pce-fast-libretro", frameworkName: "mednafen_pce_fast_libretro"),
         .init(id: "melonds", name: "melonDS", role: "Nintendo DS core", license: "GPL-3.0",
               sourceURL: "https://github.com/melonDS-emu/melonDS", frameworkName: "melonds_libretro"),
         .init(id: "mupen64plus", name: "mupen64plus-next", role: "Nintendo 64 core", license: "GPL-2.0-or-later",

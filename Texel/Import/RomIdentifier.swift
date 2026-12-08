@@ -7,7 +7,7 @@ enum RomIdentifier {
         "nes", "fds", "unf", "sfc", "smc", "n64", "z64", "v64", "gb", "gbc", "gba", "nds", "dsi",
         "md", "gen", "smd", "cue", "ccd", "pbp", "chd", "m3u", "cso", "cdi", "gdi", "gcm", "gcz", "wbfs", "wad",
         "rvz", "wia", "wud", "wux", "wua", "rpx", "iso", "ciso", "bin", "3ds", "cci", "cia", "cxi", "3dsx", "elf", "pkg", "nsp", "nro", "xci",
-        "sms", "gg", "sg",
+        "sms", "gg", "sg", "pce",
     ]
 
     static func isRom(_ url: URL) -> Bool {
@@ -29,15 +29,18 @@ enum RomIdentifier {
         case "sms": return .masterSystem
         case "gg": return .gameGear
         case "sg": return .sg1000
+        case "pce": return .pcEngine
         case "m3u":
             guard let discs = try? DiscFiles.companions(of: url), let first = discs.first else { return nil }
             // Only follow disc images here. A playlist can name itself or another playlist.
             if ["gcm", "gcz", "rvz", "wia", "iso", "ciso", "gdi", "cdi", "chd", "cue", "ccd"].contains(first.pathExtension.lowercased()),
-               let console = system(for: first), [.gamecube, .dreamcast, .saturn, .segaCD].contains(console) { return console }
+               let console = system(for: first), [.gamecube, .dreamcast, .saturn, .segaCD, .pcEngine].contains(console) { return console }
             return .ps1
         case "chd":
             if isGDROM(url) { return .dreamcast }
-            guard chdStartsWithMode1Track(url) else { return .ps1 }
+            let tracks = chdTrackTypes(url)
+            if startsWithAudioThenData(tracks) { return .pcEngine }
+            guard tracks.first?.hasPrefix("MODE1") == true else { return .ps1 }
             // Saturn and Sega CD discs both open with a Mode 1 track; the boot header in the first sector tells them
             // apart. When that sector can't be read (an unusual codec) the game goes to the Saturn, and the player can
             // move it with Change system.
@@ -52,11 +55,14 @@ enum RomIdentifier {
             if let tracks = try? DiscFiles.companions(of: url), let first = tracks.first,
                let console = read(first, at: 0, count: 48).flatMap(segaDiscSystem) { return console }
             if let tracks = try? DiscFiles.companions(of: url), tracks.contains(where: isSaturnDisc) { return .saturn }
+            if startsWithAudioThenData(cueTrackTypes(url)) { return .pcEngine }
             return .ps1
         case "ccd":
-            // CloneCD images are only taken for the Saturn, whose cores open them.
-            guard let image = (try? DiscFiles.companions(of: url))?.first, isSaturnDisc(image) else { return nil }
-            return .saturn
+            // CloneCD images are only taken for the Saturn and the PC Engine CD, whose cores open them.
+            if let image = (try? DiscFiles.companions(of: url))?.first, isSaturnDisc(image) { return .saturn }
+            if let text = try? String(contentsOf: url, encoding: .ascii),
+               text.range(of: #"(?i)\[TRACK 1\]\s*MODE=0"#, options: .regularExpression) != nil { return .pcEngine }
+            return nil
         case "pbp": return .ps1
         case "cso": return sniffDisc(url) ?? GameIdentifier.playStationSystem(in: url) ?? .psp
         case "gcm", "gcz": return .gamecube
@@ -164,18 +170,36 @@ enum RomIdentifier {
         return nil
     }
 
+    /// A PC Engine CD opens with an audio track (the warning that plays in a CD player) and keeps its program on a Mode 1
+    /// data track after it. Sega's CD consoles and the PlayStation open with their data track.
+    private static func startsWithAudioThenData(_ types: [String]) -> Bool {
+        types.first == "AUDIO" && types.dropFirst().contains { $0.hasPrefix("MODE1") }
+    }
+
+    /// The track types of a cue sheet, in order ("MODE1/2352", "AUDIO", ...).
+    private static func cueTrackTypes(_ url: URL) -> [String] {
+        guard let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize, size < 1 << 20,
+              let text = try? String(contentsOf: url, encoding: .isoLatin1) else { return [] }
+        return text.split(whereSeparator: \.isNewline).compactMap { line in
+            let words = line.split(separator: " ", omittingEmptySubsequences: true)
+            return words.count >= 3 && words[0].uppercased() == "TRACK" ? words[2].uppercased() : nil
+        }
+    }
+
     /// The sectors of a CHD are compressed, but its track list is plain text in the metadata chain ("TRACK:1 TYPE:MODE1_RAW
-    /// ..."). Every Saturn disc starts with a Mode 1 data track; PlayStation discs start with a Mode 2 one.
-    private static func chdStartsWithMode1Track(_ url: URL) -> Bool {
-        guard let file = try? FileHandle(forReadingFrom: url) else { return false }
+    /// ..."), one record per track. Every Saturn and Sega CD disc starts with a Mode 1 data track; PlayStation discs
+    /// start with a Mode 2 one. Returns the types in track order ("MODE1_RAW", "AUDIO", ...).
+    private static func chdTrackTypes(_ url: URL) -> [String] {
+        guard let file = try? FileHandle(forReadingFrom: url) else { return [] }
         defer { try? file.close() }
         guard let header = try? file.read(upToCount: 56), header.count == 56,
-              header.starts(with: "MComprHD".utf8) else { return false }
+              header.starts(with: "MComprHD".utf8) else { return [] }
         let version = header[12..<16].reduce(UInt32(0)) { ($0 << 8) | UInt32($1) }
-        guard (3...5).contains(version) else { return false }
+        guard (3...5).contains(version) else { return [] }
         let field = version == 5 ? 48 : 36
         var offset = header[field..<(field + 8)].reduce(UInt64(0)) { ($0 << 8) | UInt64($1) }
         var visited = Set<UInt64>()
+        var tracks: [Int: String] = [:]
         while offset != 0, visited.count < 128, visited.insert(offset).inserted {
             guard (try? file.seek(toOffset: offset)) != nil,
                   let record = try? file.read(upToCount: 16), record.count == 16 else { break }
@@ -183,11 +207,18 @@ enum RomIdentifier {
                 let length = record[5..<8].reduce(0) { ($0 << 8) | Int($1) }
                 guard let data = try? file.read(upToCount: min(length, 256)) else { break }
                 let text = String(decoding: data.prefix { $0 != 0 }, as: UTF8.self)
-                if text.hasPrefix("TRACK:1 ") { return text.contains("TYPE:MODE1") }
+                var number: Int?, type: String?
+                for word in text.split(separator: " ") {
+                    if word.hasPrefix("TRACK:") { number = Int(word.dropFirst(6)) }
+                    if word.hasPrefix("TYPE:") { type = String(word.dropFirst(5)) }
+                }
+                if let number, let type { tracks[number] = type }
             }
             offset = record[8..<16].reduce(UInt64(0)) { ($0 << 8) | UInt64($1) }
         }
-        return false
+        // Track 1 must be there, or the list says nothing.
+        guard tracks[1] != nil else { return [] }
+        return tracks.keys.sorted().compactMap { tracks[$0] }
     }
 
     /// libchdr identifies Dreamcast discs by a GD-ROM track record in the metadata chain.

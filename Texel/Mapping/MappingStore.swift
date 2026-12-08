@@ -102,6 +102,9 @@ extension GameSystem {
             [(.b, "1"), (.a, "2"), (.start, "Pause"), (.select, "Reset")]
         case .gameGear:
             [(.b, "1"), (.a, "2"), (.start, "Start")]
+        // Beetle PCE Fast: button I is libretro A, II is B, and Start is RUN.
+        case .pcEngine:
+            [(.a, "I"), (.b, "II"), (.select, "Select"), (.start, "Run")]
         case .n64:
             [(.b, "A"), (.y, "B"), (.l2, "Z"), (.select, "L"), (.r2, "R"), (.start, "Start"),
              (.x, "C up"), (.a, "C down"), (.l, "C left"), (.r, "C right")]

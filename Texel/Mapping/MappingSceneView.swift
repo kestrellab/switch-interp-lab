@@ -178,7 +178,7 @@ struct MappingSceneView: UIViewRepresentable {
             case .ps1, .ps2: .playStation
             case .snes: .superNintendo
             case .nintendoSwitch: .handheld
-            case .nes, .sg1000, .masterSystem: .nintendo
+            case .nes, .sg1000, .masterSystem, .pcEngine: .nintendo
             case .n64: .nintendo64
             case .gamecube, .dreamcast: .gameCube
             case .wii, .wiiu: .wiiRemote

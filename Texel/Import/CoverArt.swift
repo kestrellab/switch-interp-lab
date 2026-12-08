@@ -165,6 +165,7 @@ actor CoverArt {
         case .dreamcast: "Sega_-_Dreamcast"
         case .saturn: "Sega_-_Saturn"
         case .segaCD: "Sega_-_Mega-CD_-_Sega_CD"
+        case .pcEngine: "NEC_-_PC_Engine_-_TurboGrafx_16"
         case .sg1000: "Sega_-_SG-1000"
         case .masterSystem: "Sega_-_Master_System_-_Mark_III"
         case .gameGear: "Sega_-_Game_Gear"

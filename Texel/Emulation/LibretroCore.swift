@@ -98,6 +98,8 @@ final class LibretroCore {
         /// Sega Saturn: Beetle Saturn (Mednafen), which needs the player's own BIOS, and Yabause, which has a built-in one.
         case beetleSaturn = "mednafen_saturn_libretro"
         case yabause = "yabause_libretro"
+        /// PC Engine / TurboGrafx-16 and its CD-ROM², which needs the player's System Card.
+        case pceFast = "mednafen_pce_fast_libretro"
         /// SG-1000, Master System and Game Gear.
         case gearsystem = "gearsystem_libretro"
 
@@ -145,6 +147,7 @@ final class LibretroCore {
             case .saturn: saturn(for: file)
             // clownmdemu runs Mega CD games with its own stand-in BIOS.
             case .segaCD: .clownmdemu
+            case .pcEngine: .pceFast
             case .sg1000, .masterSystem, .gameGear: .gearsystem
             case .psp: .ppsspp
             case .vita: .vita

@@ -7,7 +7,7 @@ import ZIPFoundation
 /// Every console runs most games without them (see `need`); these unlock encrypted games or a more compatible core.
 enum SystemFile: String, CaseIterable, Identifiable {
     case switchKeys, switchTitleKeys, switchFirmware, wiiuKeys, ps2BIOS, n3dsKeys, n3dsSeeds, dsBIOS, ps1BIOS, saturnBIOS, gbaBIOS, vitaKeys
-    case masterSystemBIOS, gameGearBIOS
+    case masterSystemBIOS, gameGearBIOS, pceSystemCard
 
     var id: String { rawValue }
 
@@ -24,6 +24,7 @@ enum SystemFile: String, CaseIterable, Identifiable {
         case .vitaKeys: .vita
         case .masterSystemBIOS: .masterSystem
         case .gameGearBIOS: .gameGear
+        case .pceSystemCard: .pcEngine
         }
     }
 
@@ -43,6 +44,7 @@ enum SystemFile: String, CaseIterable, Identifiable {
         case .vitaKeys: "Keys (vita_keys.txt)"
         case .masterSystemBIOS: "BIOS (bios.sms)"
         case .gameGearBIOS: "BIOS (bios.gg)"
+        case .pceSystemCard: "CD System Card (syscard3.pce)"
         }
     }
 
@@ -73,10 +75,11 @@ enum SystemFile: String, CaseIterable, Identifiable {
         case .vitaKeys: "Only for protected games (a folder with sce_pfs). Kestrel Lab decrypts them on your iPhone with these keys. Decrypted games run without it."
         case .masterSystemBIOS: "Not needed: games start without it. The boot ROM from your own Master System shows the Sega logo first, and a few consoles had a game built in."
         case .gameGearBIOS: "Not needed: games start without it. The boot ROM from your own Game Gear shows the Sega logo first."
+        case .pceSystemCard: "Only for CD-ROM² games: HuCards run without it. A System Card dumped from your own console; version 3 (syscard3.pce) runs nearly every CD game."
         }
     }
 
-    var allowsMultiple: Bool { self == .ps2BIOS || self == .dsBIOS || self == .ps1BIOS || self == .saturnBIOS || self == .n3dsSeeds }
+    var allowsMultiple: Bool { self == .ps2BIOS || self == .dsBIOS || self == .ps1BIOS || self == .saturnBIOS || self == .pceSystemCard || self == .n3dsSeeds }
     var contentTypes: [UTType] { self == .switchFirmware ? [.folder, .zip] : [.item] }
 
     // MARK: Where each file lives
@@ -126,6 +129,7 @@ enum SystemFile: String, CaseIterable, Identifiable {
         case .vitaKeys: return file(Self.vitaKeysFile)
         case .masterSystemBIOS: return file(Self.system.appending(path: "bios.sms"))
         case .gameGearBIOS: return file(Self.system.appending(path: "bios.gg"))
+        case .pceSystemCard: return names(Self.system) { name in LibretroCore.Kind.pceSystemCards.contains { $0.file == name } }
         }
     }
 
@@ -217,6 +221,15 @@ enum SystemFile: String, CaseIterable, Identifiable {
                     throw ImportError.wrongFile(String(format: "%@ isn't a Game Gear BIOS. That dump is exactly 1 KB.".localized, url.lastPathComponent))
                 }
                 try Self.publish(Data(contentsOf: url), to: Self.system.appending(path: "bios.gg"))
+            case .pceSystemCard:
+                // System Cards are HuCard dumps: whole multiples of 8 KB up to 1 MB, some with a 512-byte copier header.
+                guard let size = Self.size(url), (8 << 10...(1 << 20) + 512).contains(size), (size % (8 << 10)) == 0 || (size % (8 << 10)) == 512 else {
+                    throw ImportError.wrongFile(String(format: "%@ isn't a PC Engine System Card. Those dumps are HuCard images of 8 KB to 1 MB.".localized, url.lastPathComponent))
+                }
+                // Its own name when it is one the core opens, otherwise the card nearly every CD game runs on.
+                let lower = url.lastPathComponent.lowercased()
+                let name = LibretroCore.Kind.pceSystemCards.contains { $0.file == lower } ? lower : "syscard3.pce"
+                try Self.publish(Data(contentsOf: url), to: Self.system.appending(path: name))
             case .gbaBIOS:
                 guard Self.size(url) == 16 << 10 else {
                     throw ImportError.wrongFile(String(format: "%@ isn't a GBA BIOS. That dump is exactly 16 KB.".localized, url.lastPathComponent))
@@ -258,7 +271,7 @@ enum SystemFile: String, CaseIterable, Identifiable {
             for name in installed { try? fm.removeItem(at: Self.ps2BIOSFolder.appending(path: name)) }
         case .n3dsKeys: try? fm.removeItem(at: Self.n3dsKeysFile)
         case .n3dsSeeds: try? fm.removeItem(at: Self.n3dsSeedsFile)
-        case .dsBIOS, .ps1BIOS, .saturnBIOS: for name in installed { try? fm.removeItem(at: Self.system.appending(path: name)) }
+        case .dsBIOS, .ps1BIOS, .saturnBIOS, .pceSystemCard: for name in installed { try? fm.removeItem(at: Self.system.appending(path: name)) }
         case .gbaBIOS: try? fm.removeItem(at: Self.system.appending(path: "gba_bios.bin"))
         case .vitaKeys: try? fm.removeItem(at: Self.vitaKeysFile)
         case .masterSystemBIOS: try? fm.removeItem(at: Self.system.appending(path: "bios.sms"))
@@ -391,7 +404,7 @@ struct SystemFilesView: View {
     @State private var revision = 0
 
     private let leftSystems: [GameSystem] = [.nintendoSwitch, .wiiu, .ps2]
-    private let rightSystems: [GameSystem] = [.n3ds, .nds, .ps1, .saturn, .gba, .masterSystem, .gameGear]
+    private let rightSystems: [GameSystem] = [.n3ds, .nds, .ps1, .saturn, .gba, .masterSystem, .gameGear, .pcEngine]
 
     var body: some View {
         AdaptiveForm {

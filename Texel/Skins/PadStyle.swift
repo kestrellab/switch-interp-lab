@@ -120,6 +120,10 @@ struct PadStyle: Identifiable, Equatable {
             // The black Game Gear: dark buttons with pale blue numbers and a blue START.
             return make(shell: [0x2C2C31, 0x111114], corner: 44, dpad: 0x1E1E22, face: 0x25263A, faceText: 0xC9D3F2,
                         key: 0x2F57B8, label: 0x8FA6E0)
+        case .pcEngine:
+            // The PC Engine pad: white plastic, a dark d-pad, black I and II buttons, dark SELECT and RUN.
+            return make(shell: [0xE6E6E3, 0xC9C9C5], corner: 22, dpad: 0x26262A, face: 0x1E1E21, faceText: 0xEDEDF0,
+                        key: 0x4A4B51, label: 0x2A2A2E)
         case .segaCD:
             // The black six-button Genesis pad sold alongside the Sega CD: dark caps with red letters, a grey START.
             return make(shell: [0x2A2A2D, 0x121213], corner: 52, dpad: 0x2B2B2E, face: 0x2A2A2D, faceText: 0xE2403A,
@@ -172,6 +176,7 @@ struct PadStyle: Identifiable, Equatable {
         case .gbc: "Grape"
         case .genesis, .segaCD, .saturn, .ps2, .masterSystem, .gameGear: "Carbon Black"
         case .sg1000: "Classic Gray"
+        case .pcEngine: "Classic White"
         case .wii: "Porcelain White"
         case .nes: "Classic Two-Tone"
         case .snes: "Lavender"
@@ -472,6 +477,11 @@ struct PadSpec {
             return PadSpec(
                 faces: [Face(label: "1", pad: .b, x: -38, y: 14, size: 58), Face(label: "2", pad: .a, x: 38, y: -14, size: 58)],
                 keys: [Key(label: "Start", pad: .start)])
+        case .pcEngine:
+            // II on the left, I on the right, SELECT and RUN between the grips.
+            return PadSpec(
+                faces: [Face(label: "II", pad: .b, x: -38, y: 0, size: 60), Face(label: "I", pad: .a, x: 38, y: 0, size: 60)],
+                keys: [Key(label: "Select", pad: .select), Key(label: "Run", pad: .start)])
         case .segaCD:
             // The six-button pad: A B C along the bottom, the smaller X Y Z above, both rising to the right, MODE beside
             // START. clownmdemu reads them as on the Genesis.

@@ -35,7 +35,7 @@ extension LibretroCore.Kind {
     var usesHardwareRender: Bool { self == .armsx2 || self == .ppsspp || self == .dolphin || self == .azahar }
 
     /// Cores that open the game file themselves. Their content is too large to load into memory first.
-    var needsFullPath: Bool { self == .flycast || self == .vita || self == .mesen || self == .clownmdemu || self == .pcsx || self == .armsx2 || self == .ppsspp || self == .play || self == .dolphin || self == .azahar
+    var needsFullPath: Bool { self == .flycast || self == .vita || self == .mesen || self == .clownmdemu || self == .pceFast || self == .pcsx || self == .armsx2 || self == .ppsspp || self == .play || self == .dolphin || self == .azahar
         || self == .beetleSaturn || self == .yabause }
 
     /// Cores whose console has a touch screen inside the game picture: touches on the picture reach the
@@ -52,7 +52,7 @@ extension LibretroCore.Kind {
 
     /// Cores whose picture is not square-pixelled: the frame is shown at the aspect ratio the core
     /// reports (4:3 or 16:9 for a 640 x 528 Wii frame) instead of at its pixel size.
-    var usesReportedAspect: Bool { [.flycast, .dolphin, .mesen, .mesens, .pcsx, .clownmdemu, .mupen, .beetleSaturn, .yabause, .gearsystem].contains(self) }
+    var usesReportedAspect: Bool { [.flycast, .dolphin, .mesen, .mesens, .pcsx, .clownmdemu, .mupen, .beetleSaturn, .yabause, .gearsystem, .pceFast].contains(self) }
 
     /// The device to plug into port 1 with `retro_set_controller_port_device`, for cores that start with
     /// nothing connected. Nil leaves the core's own default.
@@ -189,10 +189,24 @@ extension LibretroCore.Kind {
             if system == .masterSystem, fm.fileExists(atPath: folder.appending(path: "bios.sms").path) { options["gearsystem_bios_sms"] = "Enabled" }
             if system == .gameGear, fm.fileExists(atPath: folder.appending(path: "bios.gg").path) { options["gearsystem_bios_gg"] = "Enabled" }
             return options
+        case .pceFast:
+            // CD games boot through a System Card from the player's own console. Use whichever one is in System files,
+            // the later cards first (version 3 runs nearly every CD game). Without one the core runs HuCards only.
+            let folder = URL.applicationSupportDirectory.appending(path: "System", directoryHint: .isDirectory)
+            guard let card = Self.pceSystemCards.first(where: { FileManager.default.fileExists(atPath: folder.appending(path: $0.file).path) })
+            else { return [:] }
+            return ["pce_fast_cdbios": card.option]
         default:
             return [:]
         }
     }
+
+    /// The System Cards Beetle PCE Fast opens from the system folder, with the value of its pce_fast_cdbios option, best
+    /// first (mednafen's pce_fast/pce.cpp and libretro.cpp).
+    static let pceSystemCards: [(file: String, option: String)] = [
+        ("syscard3.pce", "System Card 3"), ("syscard3u.pce", "System Card 3 US"), ("syscard2.pce", "System Card 2"),
+        ("syscard2u.pce", "System Card 2 US"), ("syscard1.pce", "System Card 1"), ("gexpress.pce", "Games Express"),
+    ]
 
     /// Shrinks a save state to the bytes that matter. ARMSX2 reports a fixed 68 MB buffer and writes the
     /// real length in the first eight bytes; the core accepts the shortened block back.

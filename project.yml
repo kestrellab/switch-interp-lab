@@ -149,6 +149,10 @@ targets:
       - framework: Cores/gearsystem_libretro.xcframework
         embed: true
         link: false
+      # PC Engine / TurboGrafx-16 and its CD-ROM²: Beetle PCE Fast.
+      - framework: Cores/mednafen_pce_fast_libretro.xcframework
+        embed: true
+        link: false
       - framework: Cores/mgba_libretro.xcframework
         embed: true
         link: false

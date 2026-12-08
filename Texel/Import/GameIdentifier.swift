@@ -29,6 +29,7 @@ actor GameIdentifier {
         case .dreamcast: ("metadat/redump/Sega - Dreamcast.dat", .serial)
         case .saturn: ("metadat/redump/Sega - Saturn.dat", .serial)
         case .segaCD: ("metadat/redump/Sega - Mega-CD - Sega CD.dat", .serial)
+        case .pcEngine: ("metadat/no-intro/NEC - PC Engine - TurboGrafx 16.dat", .checksum)
         case .sg1000: ("metadat/no-intro/Sega - SG-1000.dat", .checksum)
         case .masterSystem: ("metadat/no-intro/Sega - Master System - Mark III.dat", .checksum)
         case .gameGear: ("metadat/no-intro/Sega - Game Gear.dat", .checksum)
@@ -91,6 +92,8 @@ actor GameIdentifier {
     // MARK: Checksums
 
     static func checksums(of url: URL, system: GameSystem) -> [String] {
+        // The PC Engine list covers HuCards; CD images have no entry there and are far too big to read for nothing.
+        if system == .pcEngine, url.pathExtension.lowercased() != "pce" { return [] }
         guard var data = try? Data(contentsOf: url, options: .mappedIfSafe), !data.isEmpty else { return [] }
         switch system {
         case .nes where data.starts(with: [0x4E, 0x45, 0x53, 0x1A]):
@@ -98,6 +101,9 @@ actor GameIdentifier {
             data = data.dropFirst(16)
         case .snes where data.count % 1024 == 512:
             // Copier header.
+            data = data.dropFirst(512)
+        case .pcEngine where data.count % 8192 == 512:
+            // A copier header, too.
             data = data.dropFirst(512)
         case .n64:
             data = bigEndianN64(Data(data))
