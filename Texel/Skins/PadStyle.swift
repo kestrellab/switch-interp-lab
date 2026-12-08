@@ -108,6 +108,18 @@ struct PadStyle: Identifiable, Equatable {
             return make(shell: [0xD4D4D8, 0xB2B2B8], corner: 48, dpad: 0x86878E, face: 0x1C5FD6, key: 0xC8232B, label: 0x55555C, stick: 0xE6E7EC)
         case .dreamcast, .ps1:
             return make(shell: [0xC6C7CD, 0xA4A6AE], corner: 50, dpad: 0x2B2C31, face: 0x2B2C31, key: 0x2B2C31, label: 0x4A4C55)
+        case .masterSystem:
+            // The Master System Control Pad: black, with a black square d-pad, black 1 and 2 buttons with white numbers and
+            // red print.
+            return make(shell: [0x29292D, 0x111113], corner: 24, dpad: 0x1C1C1F, face: 0x1C1C1F, faceText: 0xEDEDF0,
+                        key: 0x3A3A3F, label: 0xD8392F)
+        case .sg1000:
+            // The SG-1000 II pad: dark grey with red buttons.
+            return make(shell: [0x4C4D53, 0x2E2F34], corner: 20, dpad: 0x1E1F22, face: 0xC8312B, key: 0x2A2B2F, label: 0xE7E7EA)
+        case .gameGear:
+            // The black Game Gear: dark buttons with pale blue numbers and a blue START.
+            return make(shell: [0x2C2C31, 0x111114], corner: 44, dpad: 0x1E1E22, face: 0x25263A, faceText: 0xC9D3F2,
+                        key: 0x2F57B8, label: 0x8FA6E0)
         case .saturn:
             // The black Saturn pad: dark grey caps with pale letters, a grey START.
             return make(shell: [0x2E2E33, 0x151517], corner: 52, dpad: 0x2B2B2F, face: 0x3A3A40, faceText: 0xD9DADF,
@@ -154,7 +166,8 @@ struct PadStyle: Identifiable, Equatable {
         case .dreamcast, .gb, .ps1, .n64: "Classic Gray"
         case .gba: "Indigo"
         case .gbc: "Grape"
-        case .genesis, .saturn, .ps2: "Carbon Black"
+        case .genesis, .saturn, .ps2, .masterSystem, .gameGear: "Carbon Black"
+        case .sg1000: "Classic Gray"
         case .wii: "Porcelain White"
         case .nes: "Classic Two-Tone"
         case .snes: "Lavender"
@@ -442,6 +455,19 @@ struct PadSpec {
                 ],
                 leftShoulders: [Key(label: "L", pad: .select), Key(label: "Z", pad: .l2)], rightShoulders: [Key(label: "R", pad: .r2)],
                 keys: [Key(label: "Start", pad: .start)], leftStick: true)
+        case .sg1000:
+            return PadSpec(
+                faces: [Face(label: "1", pad: .b, x: -38, y: 0, size: 60), Face(label: "2", pad: .a, x: 38, y: 0, size: 60)],
+                keys: [Key(label: "Pause", pad: .start)])
+        case .masterSystem:
+            // Pause and Reset are on the console, not the pad; they sit between the grips here.
+            return PadSpec(
+                faces: [Face(label: "1", pad: .b, x: -38, y: 0, size: 60), Face(label: "2", pad: .a, x: 38, y: 0, size: 60)],
+                keys: [Key(label: "Reset", pad: .select), Key(label: "Pause", pad: .start)])
+        case .gameGear:
+            return PadSpec(
+                faces: [Face(label: "1", pad: .b, x: -38, y: 14, size: 58), Face(label: "2", pad: .a, x: 38, y: -14, size: 58)],
+                keys: [Key(label: "Start", pad: .start)])
         case .saturn:
             // Two rows of three, as on the pad: A B C along the bottom, the smaller X Y Z above, both rising to the right.
             // Both cores take A as libretro B, B as A, C as R, X as Y, Y as X, Z as L, and L and R on the trigger pair.

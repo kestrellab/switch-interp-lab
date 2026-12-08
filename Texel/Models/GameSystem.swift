@@ -2,7 +2,8 @@ import SwiftUI
 
 /// Every console Texel organises games for. Order is release order and drives tab order.
 enum GameSystem: String, Codable, CaseIterable, Identifiable {
-    case nes, snes, genesis, gb, gbc, n64, saturn, ps1, gba, ps2, gamecube, nds, psp, wii, n3ds, vita, wiiu, dreamcast, nintendoSwitch
+    case nes, sg1000, masterSystem, snes, genesis, gb, gameGear, gbc, n64, saturn, ps1, gba, ps2, gamecube, nds, psp, wii, n3ds, vita,
+         wiiu, dreamcast, nintendoSwitch
 
     var id: String { rawValue }
 
@@ -12,7 +13,7 @@ enum GameSystem: String, Codable, CaseIterable, Identifiable {
         switch self {
         case .wiiu: 5 // One Wii U GamePad and up to four Pro Controllers.
         case .dreamcast, .gamecube, .wii, .n64: 4
-        case .nes, .snes, .genesis, .saturn, .ps1, .ps2: 2
+        case .nes, .sg1000, .masterSystem, .snes, .genesis, .saturn, .ps1, .ps2: 2
         default: 1
         }
     }
@@ -23,6 +24,9 @@ enum GameSystem: String, Codable, CaseIterable, Identifiable {
         switch self {
         case .dreamcast: "Dreamcast"
         case .nes: "NES"
+        case .sg1000: "SG-1000"
+        case .masterSystem: "Master System"
+        case .gameGear: "Game Gear"
         case .snes: "Super NES"
         case .genesis: "Genesis"
         case .gb: "Game Boy"
@@ -48,6 +52,9 @@ enum GameSystem: String, Codable, CaseIterable, Identifiable {
         switch self {
         case .dreamcast: "DC"
         case .nes: "NES"
+        case .sg1000: "SG"
+        case .masterSystem: "SMS"
+        case .gameGear: "GG"
         case .snes: "SNES"
         case .genesis: "GEN"
         case .gb: "GB"
@@ -71,15 +78,41 @@ enum GameSystem: String, Codable, CaseIterable, Identifiable {
     /// Two-stop gradient. Systems are spread across the brand's own arc of the hue wheel (teal through blue and
     /// violet to rose), so covers sit together and no system borrows its maker's colours.
     var colors: [Color] {
-        // The Saturn came later and takes the hue halfway between its neighbours, so every other system keeps its colours.
-        let others = GameSystem.allCases.filter { $0 != .saturn }
-        let index = self == .saturn ? Double(others.firstIndex(of: .ps1) ?? 0) - 0.5 : Double(others.firstIndex(of: self) ?? 0)
-        let hue = 0.47 + 0.48 * index / Double(others.count - 1)
+        let hue = 0.47 + 0.48 * (GameSystem.hueIndex[self] ?? 0) / Double(GameSystem.firstConsoles.count - 1)
         return [
             Color(hue: hue, saturation: 0.62, brightness: 1.0),
             Color(hue: min(hue + 0.07, 1), saturation: 0.86, brightness: 0.50),
         ]
     }
+
+    /// The consoles the hue arc was first laid out for, in their order. Consoles added later (the Saturn, then the
+    /// 8-bit, CD and handheld systems) take hues spread evenly between the two first consoles around them in tab
+    /// order, so none of these ever changes colour.
+    private static let firstConsoles: [GameSystem] = [
+        .nes, .snes, .genesis, .gb, .gbc, .n64, .ps1, .gba, .ps2, .gamecube, .nds, .psp, .wii, .n3ds, .vita, .wiiu, .dreamcast, .nintendoSwitch,
+    ]
+
+    /// Each console's place on the arc: whole numbers for the first consoles, fractions for the ones between them
+    /// (the Saturn, alone between the N64 and the PlayStation, sits at 5.5, where it was before this was general).
+    private static let hueIndex: [GameSystem: Double] = {
+        var result: [GameSystem: Double] = [:]
+        var waiting: [GameSystem] = []
+        var previous = -1.0
+        func spread(upTo next: Double) {
+            for (offset, system) in waiting.enumerated() {
+                result[system] = previous + (next - previous) * Double(offset + 1) / Double(waiting.count + 1)
+            }
+            waiting = []
+        }
+        for system in GameSystem.allCases {
+            guard let index = GameSystem.firstConsoles.firstIndex(of: system) else { waiting.append(system); continue }
+            spread(upTo: Double(index))
+            result[system] = Double(index)
+            previous = Double(index)
+        }
+        spread(upTo: previous + 1)
+        return result
+    }()
 
     /// Width over height of this system's retail box, so a row of its box scans needs almost no cropping.
     var boxAspect: CGFloat {
@@ -88,7 +121,7 @@ enum GameSystem: String, Codable, CaseIterable, Identifiable {
         case .gb, .gbc, .gba, .ps1, .dreamcast: 1.0
         case .nds, .n3ds: 1.1
         case .psp, .nintendoSwitch: 0.58
-        case .nes, .genesis, .saturn, .ps2, .gamecube, .wii, .vita, .wiiu: 0.71
+        case .nes, .sg1000, .masterSystem, .gameGear, .genesis, .saturn, .ps2, .gamecube, .wii, .vita, .wiiu: 0.71
         }
     }
 
@@ -98,6 +131,8 @@ enum GameSystem: String, Codable, CaseIterable, Identifiable {
     var supportsRewind: Bool {
         switch self {
         case .nes, .snes, .genesis, .gb, .gbc, .gba, .ps1, .nds: true
+        // Gearsystem's states are a few tens of kilobytes (8 KB of RAM, 16 KB of video memory, the cartridge's RAM).
+        case .sg1000, .masterSystem, .gameGear: true
         default: false
         }
     }

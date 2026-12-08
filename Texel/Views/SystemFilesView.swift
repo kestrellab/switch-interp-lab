@@ -7,6 +7,7 @@ import ZIPFoundation
 /// Every console runs most games without them (see `need`); these unlock encrypted games or a more compatible core.
 enum SystemFile: String, CaseIterable, Identifiable {
     case switchKeys, switchTitleKeys, switchFirmware, wiiuKeys, ps2BIOS, n3dsKeys, n3dsSeeds, dsBIOS, ps1BIOS, saturnBIOS, gbaBIOS, vitaKeys
+    case masterSystemBIOS, gameGearBIOS
 
     var id: String { rawValue }
 
@@ -21,6 +22,8 @@ enum SystemFile: String, CaseIterable, Identifiable {
         case .saturnBIOS: .saturn
         case .gbaBIOS: .gba
         case .vitaKeys: .vita
+        case .masterSystemBIOS: .masterSystem
+        case .gameGearBIOS: .gameGear
         }
     }
 
@@ -38,6 +41,8 @@ enum SystemFile: String, CaseIterable, Identifiable {
         case .saturnBIOS: "BIOS"
         case .gbaBIOS: "BIOS (gba_bios.bin)"
         case .vitaKeys: "Keys (vita_keys.txt)"
+        case .masterSystemBIOS: "BIOS (bios.sms)"
+        case .gameGearBIOS: "BIOS (bios.gg)"
         }
     }
 
@@ -66,6 +71,8 @@ enum SystemFile: String, CaseIterable, Identifiable {
         case .saturnBIOS: "Not needed: Kestrel Lab includes a replacement. The original from your own Saturn runs games on a more accurate engine: sega_101.bin for Japanese games, mpr-17933.bin for the others."
         case .gbaBIOS: "Not needed: Kestrel Lab includes a replacement. The original shows the boot logo and helps a few games."
         case .vitaKeys: "Only for protected games (a folder with sce_pfs). Kestrel Lab decrypts them on your iPhone with these keys. Decrypted games run without it."
+        case .masterSystemBIOS: "Not needed: games start without it. The boot ROM from your own Master System shows the Sega logo first, and a few consoles had a game built in."
+        case .gameGearBIOS: "Not needed: games start without it. The boot ROM from your own Game Gear shows the Sega logo first."
         }
     }
 
@@ -117,6 +124,8 @@ enum SystemFile: String, CaseIterable, Identifiable {
         case .saturnBIOS: return names(Self.system) { LibretroCore.Kind.saturnBIOSNames.contains($0) }
         case .gbaBIOS: return file(Self.system.appending(path: "gba_bios.bin"))
         case .vitaKeys: return file(Self.vitaKeysFile)
+        case .masterSystemBIOS: return file(Self.system.appending(path: "bios.sms"))
+        case .gameGearBIOS: return file(Self.system.appending(path: "bios.gg"))
         }
     }
 
@@ -197,6 +206,17 @@ enum SystemFile: String, CaseIterable, Identifiable {
                     throw ImportError.wrongFile(String(format: "Kestrel Lab can't tell which Saturn BIOS %@ is. Rename it sega_101.bin (Japan) or mpr-17933.bin (USA and Europe), then add it again.".localized, url.lastPathComponent))
                 }
                 try Self.publish(Data(contentsOf: url), to: Self.system.appending(path: name))
+            case .masterSystemBIOS:
+                // Master System boot ROMs are 8 KB to 256 KB (the larger ones carry a built-in game).
+                guard let size = Self.size(url), (8 << 10...256 << 10).contains(size), size.isMultiple(of: 8 << 10) else {
+                    throw ImportError.wrongFile(String(format: "%@ isn't a Master System BIOS. Those dumps are 8 KB to 256 KB.".localized, url.lastPathComponent))
+                }
+                try Self.publish(Data(contentsOf: url), to: Self.system.appending(path: "bios.sms"))
+            case .gameGearBIOS:
+                guard Self.size(url) == 1 << 10 else {
+                    throw ImportError.wrongFile(String(format: "%@ isn't a Game Gear BIOS. That dump is exactly 1 KB.".localized, url.lastPathComponent))
+                }
+                try Self.publish(Data(contentsOf: url), to: Self.system.appending(path: "bios.gg"))
             case .gbaBIOS:
                 guard Self.size(url) == 16 << 10 else {
                     throw ImportError.wrongFile(String(format: "%@ isn't a GBA BIOS. That dump is exactly 16 KB.".localized, url.lastPathComponent))
@@ -241,6 +261,8 @@ enum SystemFile: String, CaseIterable, Identifiable {
         case .dsBIOS, .ps1BIOS, .saturnBIOS: for name in installed { try? fm.removeItem(at: Self.system.appending(path: name)) }
         case .gbaBIOS: try? fm.removeItem(at: Self.system.appending(path: "gba_bios.bin"))
         case .vitaKeys: try? fm.removeItem(at: Self.vitaKeysFile)
+        case .masterSystemBIOS: try? fm.removeItem(at: Self.system.appending(path: "bios.sms"))
+        case .gameGearBIOS: try? fm.removeItem(at: Self.system.appending(path: "bios.gg"))
         }
     }
 
@@ -369,7 +391,7 @@ struct SystemFilesView: View {
     @State private var revision = 0
 
     private let leftSystems: [GameSystem] = [.nintendoSwitch, .wiiu, .ps2]
-    private let rightSystems: [GameSystem] = [.n3ds, .nds, .ps1, .saturn, .gba]
+    private let rightSystems: [GameSystem] = [.n3ds, .nds, .ps1, .saturn, .gba, .masterSystem, .gameGear]
 
     var body: some View {
         AdaptiveForm {

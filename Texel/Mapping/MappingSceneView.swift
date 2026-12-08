@@ -178,12 +178,12 @@ struct MappingSceneView: UIViewRepresentable {
             case .ps1, .ps2: .playStation
             case .snes: .superNintendo
             case .nintendoSwitch: .handheld
-            case .nes: .nintendo
+            case .nes, .sg1000, .masterSystem: .nintendo
             case .n64: .nintendo64
             case .gamecube, .dreamcast: .gameCube
             case .wii, .wiiu: .wiiRemote
             case .genesis, .saturn: .genesis
-            case .gb, .gbc, .gba, .nds, .n3ds, .psp, .vita: .handheld
+            case .gb, .gbc, .gba, .nds, .n3ds, .psp, .vita, .gameGear: .handheld
             }
         }
 

@@ -98,6 +98,8 @@ struct OpenSourceComponent: Identifiable, Hashable {
               sourceURL: "https://github.com/libretro/beetle-saturn-libretro", frameworkName: "mednafen_saturn_libretro"),
         .init(id: "yabause", name: "Yabause", role: "Sega Saturn core, without a BIOS", license: "GPL-2.0-or-later",
               sourceURL: "https://github.com/libretro/yabause", frameworkName: "yabause_libretro"),
+        .init(id: "gearsystem", name: "Gearsystem", role: "Master System, Game Gear and SG-1000 core", license: "GPL-3.0",
+              sourceURL: "https://github.com/drhelius/Gearsystem", frameworkName: "gearsystem_libretro"),
         .init(id: "melonds", name: "melonDS", role: "Nintendo DS core", license: "GPL-3.0",
               sourceURL: "https://github.com/melonDS-emu/melonDS", frameworkName: "melonds_libretro"),
         .init(id: "mupen64plus", name: "mupen64plus-next", role: "Nintendo 64 core", license: "GPL-2.0-or-later",

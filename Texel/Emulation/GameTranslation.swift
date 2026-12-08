@@ -36,6 +36,7 @@ extension GameSystem {
     var supportsTextTranslation: Bool {
         switch self {
         case .gb, .gbc, .gba, .nes, .snes, .genesis, .saturn, .ps1, .nds, .n3ds, .psp, .vita, .dreamcast: true
+        case .sg1000, .masterSystem, .gameGear: true
         default: false
         }
     }

@@ -52,7 +52,7 @@ extension LibretroCore.Kind {
 
     /// Cores whose picture is not square-pixelled: the frame is shown at the aspect ratio the core
     /// reports (4:3 or 16:9 for a 640 x 528 Wii frame) instead of at its pixel size.
-    var usesReportedAspect: Bool { [.flycast, .dolphin, .mesen, .mesens, .pcsx, .clownmdemu, .mupen, .beetleSaturn, .yabause].contains(self) }
+    var usesReportedAspect: Bool { [.flycast, .dolphin, .mesen, .mesens, .pcsx, .clownmdemu, .mupen, .beetleSaturn, .yabause, .gearsystem].contains(self) }
 
     /// The device to plug into port 1 with `retro_set_controller_port_device`, for cores that start with
     /// nothing connected. Nil leaves the core's own default.
@@ -161,6 +161,34 @@ extension LibretroCore.Kind {
                 // (R3 taps), which a phone doesn't need: fingers touch the bottom screen directly.
                 "citra_analog_function": "c_stick",
             ]
+        default:
+            return [:]
+        }
+    }
+
+    /// Option values that depend on the console as well as the core, for cores that run more than one console. `file` is
+    /// the game about to start. Empty for every other core.
+    func optionDefaults(for system: GameSystem, file: URL) -> [String: String] {
+        switch self {
+        case .gearsystem:
+            // Gearsystem tells the consoles apart by file extension (.gg, .sg) and its own list of games. A game the
+            // player filed under another console, or a plain .bin, runs as the console it is filed under.
+            let ext = file.pathExtension.lowercased()
+            var options: [String: String] = [:]
+            switch system {
+            case .gameGear where ext != "gg": options["gearsystem_system"] = "Game Gear (2 ASIC)"
+            case .sg1000 where !["sg", "mv"].contains(ext): options["gearsystem_system"] = "SG-1000 / Multivision"
+            case .masterSystem where ["gg", "sg", "mv"].contains(ext): options["gearsystem_system"] = "Master System / Mark III"
+            default: break
+            }
+            // A TV picture is 4:3; the Game Gear's screen has square pixels (the core's default, 1:1).
+            if system != .gameGear { options["gearsystem_aspect_ratio"] = "4:3 DAR" }
+            // The boot ROM runs when the player added theirs in System files (bios.sms, bios.gg); the core leaves it off.
+            let folder = URL.applicationSupportDirectory.appending(path: "System", directoryHint: .isDirectory)
+            let fm = FileManager.default
+            if system == .masterSystem, fm.fileExists(atPath: folder.appending(path: "bios.sms").path) { options["gearsystem_bios_sms"] = "Enabled" }
+            if system == .gameGear, fm.fileExists(atPath: folder.appending(path: "bios.gg").path) { options["gearsystem_bios_gg"] = "Enabled" }
+            return options
         default:
             return [:]
         }

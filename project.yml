@@ -145,6 +145,10 @@ targets:
       - framework: Cores/yabause_libretro.xcframework
         embed: true
         link: false
+      # Master System, Game Gear and SG-1000 (Tools/build_core_extra.sh on cores/extra): Gearsystem.
+      - framework: Cores/gearsystem_libretro.xcframework
+        embed: true
+        link: false
       - framework: Cores/mgba_libretro.xcframework
         embed: true
         link: false
