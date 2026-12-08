@@ -162,6 +162,7 @@ struct SettingsView: View {
                 }
                 Section {
                     NavigationLink { CloudSyncView() } label: { Label("Cloud Sync", systemImage: "icloud") }
+                    NavigationLink { SaveBackupView() } label: { Label("Save backup", systemImage: "archivebox") }
                 }
                 Section {
                     Button { showOnboarding = true } label: { Label("Welcome tour", systemImage: "hand.wave") }
