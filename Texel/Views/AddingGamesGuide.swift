@@ -29,6 +29,8 @@ struct AddingGamesGuide: View {
         Console(system: .snes, files: "SFC, SMC", needs: "Nothing."),
         Console(system: .nes, files: "NES, FDS", needs: "Nothing."),
         Console(system: .genesis, files: "MD, GEN, SMD", needs: "Nothing."),
+        Console(system: .arcade, files: "MAME ROM sets: ZIP or 7z, kept zipped and named as MAME names them (sf2.zip). Sets must match MAME 0.289",
+                needs: "A clone needs its parent set, and some games a BIOS or device set (neogeo.zip, qsound_hle.zip). Add those with the games; they are kept for every arcade game."),
     ]
 
     var body: some View {

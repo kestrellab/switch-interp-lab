@@ -145,6 +145,10 @@ targets:
       - framework: Cores/yabause_libretro.xcframework
         embed: true
         link: false
+      # Arcade (Tools/build_core_arcade.sh): MAME 0.289 with a chosen set of drivers (Tools/arcade/sources.txt).
+      - framework: Cores/mame_libretro.xcframework
+        embed: true
+        link: false
       - framework: Cores/mgba_libretro.xcframework
         embed: true
         link: false

@@ -586,6 +586,14 @@ struct ConsoleSkinLayout {
             for key in spec.keys { add(.key(key), .keys, wide ? 748 : 195, wide ? 268 : 250, 54, 28) }
             add(.menu, nil, wide ? 85 : 195, wide ? 327 : 45, 60, 26)
             stamp = point(wide ? 420 : 195, wide ? 330 : 101)
+        } else if system == .arcade {
+            // A control panel: the stick (the d-pad) on the left, the game's buttons on the right, COIN and START under
+            // them. Upright (vertical) games arrive already turned by MAME, so the picture above simply stands taller.
+            add(.dpad, .dpad, wide ? 92 : 88, wide ? 170 : 165, wide ? 116 : 120)
+            faces(wide ? 744 : 284, wide ? 168 : 160, wide ? 0.85 : 0.86)
+            systemKeys(wide ? 744 : 195, wide ? 268 : 250, spacing: 62)
+            add(.menu, nil, wide ? 85 : 195, wide ? 327 : 45, 60, 26)
+            stamp = point(wide ? 420 : 195, wide ? 330 : 101)
         } else if system == .gamecube {
             // Main stick and d-pad on the left; the big green A ringed by B and the X and Y kidneys, the yellow C stick
             // below them, a small round START between the halves, Z beside the shoulders.

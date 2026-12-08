@@ -69,6 +69,7 @@ extension ScreenshotMode {
         case .snes: (256, 224, 4.0 / 3, 32, 3)
         case .genesis: (320, 224, 4.0 / 3, 8, 2)
         case .saturn: (320, 224, 4.0 / 3, 0, 520)
+        case .arcade: (384, 224, 4.0 / 3, 0, 8)
         case .gb, .gbc: (160, 144, 10.0 / 9, 32, 1)
         case .gba: (240, 160, 3.0 / 2, 32, 16)
         case .n64: (320, 240, 4.0 / 3, 0, 32)

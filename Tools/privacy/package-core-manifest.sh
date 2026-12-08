@@ -4,7 +4,7 @@ set -eu
 xcframework=${1:?Pass the packaged xcframework directory}
 core=$(basename "$xcframework" .xcframework)
 case "$core" in
-    azahar_libretro|dolphin_libretro|flycast_libretro|melonds_libretro|mednafen_saturn_libretro|mesen_libretro|mesens_libretro|mgba_libretro|mupen64plus_next_libretro|pcsx_rearmed_libretro|play_libretro|texel_vita_libretro|yabause_libretro|libavutil)
+    azahar_libretro|dolphin_libretro|flycast_libretro|melonds_libretro|mednafen_saturn_libretro|mesen_libretro|mesens_libretro|mgba_libretro|mupen64plus_next_libretro|pcsx_rearmed_libretro|play_libretro|texel_vita_libretro|yabause_libretro|mame_libretro|libavutil)
         manifest=ContainerFiles ;;
     libavcodec|libswresample)
         # Switch video decoding; neither packaged slice imports a required-reason API (libavutil uses fstat).

@@ -28,7 +28,8 @@ actor GameIdentifier {
         case .wii: ("dat/Nintendo - Wii.dat", .serial)
         case .dreamcast: ("metadat/redump/Sega - Dreamcast.dat", .serial)
         case .saturn: ("metadat/redump/Sega - Saturn.dat", .serial)
-        case .wiiu, .n3ds, .vita, .nintendoSwitch: nil
+        // Arcade sets are recognised by name from the core's own list (ArcadeSets) when they are imported.
+        case .wiiu, .n3ds, .vita, .nintendoSwitch, .arcade: nil
         }
     }
 

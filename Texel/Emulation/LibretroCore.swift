@@ -98,6 +98,8 @@ final class LibretroCore {
         /// Sega Saturn: Beetle Saturn (Mednafen), which needs the player's own BIOS, and Yabause, which has a built-in one.
         case beetleSaturn = "mednafen_saturn_libretro"
         case yabause = "yabause_libretro"
+        /// Arcade boards: MAME (libretro port), built with a chosen set of drivers (Tools/build_core_arcade.sh).
+        case mame = "mame_libretro"
 
         /// PlayStation 2 has two cores. ARMSX2 is the more compatible one but needs a BIOS file from the
         /// player's own console in System/pcsx2/bios; Play! needs none, so it runs when there is no BIOS.
@@ -145,6 +147,7 @@ final class LibretroCore {
             case .vita: .vita
             case .gamecube, .wii: .dolphin
             case .n3ds: .azahar
+            case .arcade: .mame
             default: nil
             }
         }

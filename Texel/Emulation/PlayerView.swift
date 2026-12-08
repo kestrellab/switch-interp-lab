@@ -1114,6 +1114,12 @@ struct PlayerView: View {
         session.setPhoneMotion(phoneMotion.wrappedValue && game.system == .wii)
         session.setSwing(stickSwing.wrappedValue && game.system == .wii)
         ExternalGameDisplay.shared.session = session
+        if game.system == .arcade {
+            // The on-screen buttons follow the arcade game (EmulatorSession sets the same when the core starts).
+            let name = (game.fileName as NSString).deletingPathExtension
+            PadSpec.arcadeButtons = ArcadeSets.set(named: name)?.buttons ?? 6
+            PadSpec.arcadeNeoGeo = ArcadeSets.runsOnNeoGeo(name)
+        }
         let launch = GameCubeDiscSet.launch(for: game, in: library)
         session.start(game: game, fileURL: launch.file, discNumbers: launch.discNumbers)
 

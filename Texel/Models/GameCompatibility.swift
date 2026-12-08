@@ -83,7 +83,7 @@ struct GameCompatibility: Decodable, Equatable {
             return SwitchPackage.titleID(of: file).map { [String(format: "%016llX", $0)] } ?? []
         case .vita:
             return VitaContent.at(file).map { [$0.titleID] } ?? []
-        case .wiiu:
+        case .wiiu, .arcade:
             return []
         }
     }

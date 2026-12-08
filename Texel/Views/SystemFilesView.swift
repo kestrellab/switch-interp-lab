@@ -6,7 +6,7 @@ import ZIPFoundation
 /// A file a core can use that Texel can't ship: keys, BIOS and firmware, each dumped from the player's own console.
 /// Every console runs most games without them (see `need`); these unlock encrypted games or a more compatible core.
 enum SystemFile: String, CaseIterable, Identifiable {
-    case switchKeys, switchTitleKeys, switchFirmware, wiiuKeys, ps2BIOS, n3dsKeys, n3dsSeeds, dsBIOS, ps1BIOS, saturnBIOS, gbaBIOS, vitaKeys
+    case switchKeys, switchTitleKeys, switchFirmware, wiiuKeys, ps2BIOS, n3dsKeys, n3dsSeeds, dsBIOS, ps1BIOS, saturnBIOS, gbaBIOS, vitaKeys, arcadeBIOS
 
     var id: String { rawValue }
 
@@ -21,6 +21,7 @@ enum SystemFile: String, CaseIterable, Identifiable {
         case .saturnBIOS: .saturn
         case .gbaBIOS: .gba
         case .vitaKeys: .vita
+        case .arcadeBIOS: .arcade
         }
     }
 
@@ -38,6 +39,7 @@ enum SystemFile: String, CaseIterable, Identifiable {
         case .saturnBIOS: "BIOS"
         case .gbaBIOS: "BIOS (gba_bios.bin)"
         case .vitaKeys: "Keys (vita_keys.txt)"
+        case .arcadeBIOS: "BIOS and device sets"
         }
     }
 
@@ -66,10 +68,11 @@ enum SystemFile: String, CaseIterable, Identifiable {
         case .saturnBIOS: "Not needed: Kestrel Lab includes a replacement. The original from your own Saturn runs games on a more accurate engine: sega_101.bin for Japanese games, mpr-17933.bin for the others."
         case .gbaBIOS: "Not needed: Kestrel Lab includes a replacement. The original shows the boot logo and helps a few games."
         case .vitaKeys: "Only for protected games (a folder with sce_pfs). Kestrel Lab decrypts them on your iPhone with these keys. Decrypted games run without it."
+        case .arcadeBIOS: "Only for games that need one: neogeo.zip for Neo Geo games, qsound_hle.zip for CPS2, namco51.zip and others for some classics. MAME 0.289 sets, zipped. Adding them with your games works too."
         }
     }
 
-    var allowsMultiple: Bool { self == .ps2BIOS || self == .dsBIOS || self == .ps1BIOS || self == .saturnBIOS || self == .n3dsSeeds }
+    var allowsMultiple: Bool { self == .ps2BIOS || self == .dsBIOS || self == .ps1BIOS || self == .saturnBIOS || self == .n3dsSeeds || self == .arcadeBIOS }
     var contentTypes: [UTType] { self == .switchFirmware ? [.folder, .zip] : [.item] }
 
     // MARK: Where each file lives
@@ -117,6 +120,7 @@ enum SystemFile: String, CaseIterable, Identifiable {
         case .saturnBIOS: return names(Self.system) { LibretroCore.Kind.saturnBIOSNames.contains($0) }
         case .gbaBIOS: return file(Self.system.appending(path: "gba_bios.bin"))
         case .vitaKeys: return file(Self.vitaKeysFile)
+        case .arcadeBIOS: return ArcadeSets.installedSupportFiles
         }
     }
 
@@ -216,6 +220,12 @@ enum SystemFile: String, CaseIterable, Identifiable {
                     note = String(format: "Vita keys added, but protected games also need these keys, which the file doesn't have: %@. Add them to vita_keys.txt and import it again.".localized,
                                   missing.joined(separator: ", "))
                 }
+            case .arcadeBIOS:
+                guard ArcadeSets.isSupportFile(url) else {
+                    throw ImportError.wrongFile(String(format: "%@ isn't an arcade BIOS or device set Kestrel Lab knows. Use MAME %@ sets with MAME's names, such as neogeo.zip.".localized,
+                                                       url.lastPathComponent, ArcadeSets.mameVersion))
+                }
+                try ArcadeSets.installSupportFile(url)
             }
         }
         return note
@@ -241,6 +251,7 @@ enum SystemFile: String, CaseIterable, Identifiable {
         case .dsBIOS, .ps1BIOS, .saturnBIOS: for name in installed { try? fm.removeItem(at: Self.system.appending(path: name)) }
         case .gbaBIOS: try? fm.removeItem(at: Self.system.appending(path: "gba_bios.bin"))
         case .vitaKeys: try? fm.removeItem(at: Self.vitaKeysFile)
+        case .arcadeBIOS: ArcadeSets.removeSupportFiles()
         }
     }
 
@@ -369,7 +380,7 @@ struct SystemFilesView: View {
     @State private var revision = 0
 
     private let leftSystems: [GameSystem] = [.nintendoSwitch, .wiiu, .ps2]
-    private let rightSystems: [GameSystem] = [.n3ds, .nds, .ps1, .saturn, .gba]
+    private let rightSystems: [GameSystem] = [.n3ds, .nds, .ps1, .saturn, .gba, .arcade]
 
     var body: some View {
         AdaptiveForm {

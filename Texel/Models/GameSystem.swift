@@ -3,6 +3,8 @@ import SwiftUI
 /// Every console Texel organises games for. Order is release order and drives tab order.
 enum GameSystem: String, Codable, CaseIterable, Identifiable {
     case nes, snes, genesis, gb, gbc, n64, saturn, ps1, gba, ps2, gamecube, nds, psp, wii, n3ds, vita, wiiu, dreamcast, nintendoSwitch
+    /// Arcade boards (MAME). Not a console, so it comes after them.
+    case arcade
 
     var id: String { rawValue }
 
@@ -12,7 +14,7 @@ enum GameSystem: String, Codable, CaseIterable, Identifiable {
         switch self {
         case .wiiu: 5 // One Wii U GamePad and up to four Pro Controllers.
         case .dreamcast, .gamecube, .wii, .n64: 4
-        case .nes, .snes, .genesis, .saturn, .ps1, .ps2: 2
+        case .nes, .snes, .genesis, .saturn, .ps1, .ps2, .arcade: 2
         default: 1
         }
     }
@@ -40,6 +42,7 @@ enum GameSystem: String, Codable, CaseIterable, Identifiable {
         case .vita: "PlayStation Vita"
         case .wiiu: "Wii U"
         case .nintendoSwitch: "Nintendo Switch"
+        case .arcade: "Arcade"
         }
     }
 
@@ -65,6 +68,7 @@ enum GameSystem: String, Codable, CaseIterable, Identifiable {
         case .vita: "VITA"
         case .wiiu: "WII U"
         case .nintendoSwitch: "SWITCH"
+        case .arcade: "ARCADE"
         }
     }
 
@@ -72,8 +76,10 @@ enum GameSystem: String, Codable, CaseIterable, Identifiable {
     /// violet to rose), so covers sit together and no system borrows its maker's colours.
     var colors: [Color] {
         // The Saturn came later and takes the hue halfway between its neighbours, so every other system keeps its colours.
-        let others = GameSystem.allCases.filter { $0 != .saturn }
-        let index = self == .saturn ? Double(others.firstIndex(of: .ps1) ?? 0) - 0.5 : Double(others.firstIndex(of: self) ?? 0)
+        // Arcade came later still and takes the hue just past the last console's.
+        let others = GameSystem.allCases.filter { $0 != .saturn && $0 != .arcade }
+        let index = self == .saturn ? Double(others.firstIndex(of: .ps1) ?? 0) - 0.5
+            : self == .arcade ? Double(others.count - 1) + 0.6 : Double(others.firstIndex(of: self) ?? 0)
         let hue = 0.47 + 0.48 * index / Double(others.count - 1)
         return [
             Color(hue: hue, saturation: 0.62, brightness: 1.0),
@@ -89,6 +95,8 @@ enum GameSystem: String, Codable, CaseIterable, Identifiable {
         case .nds, .n3ds: 1.1
         case .psp, .nintendoSwitch: 0.58
         case .nes, .genesis, .saturn, .ps2, .gamecube, .wii, .vita, .wiiu: 0.71
+        // Arcade art is the game's flyer, upright like a box.
+        case .arcade: 0.71
         }
     }
 
