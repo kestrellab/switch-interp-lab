@@ -59,6 +59,8 @@ struct ConsoleSave {
             Self(id: "game-ps2-card", title: "PS2 memory card", root: cards, path: [.extensionOf(["ps2", "mcd", "bin"])], singleFile: true),
             Self(id: "game-ps2-folder", title: "PS2 folder card", root: cards, path: [.name], singleFile: false),
             Self(id: "dc-vmu", title: "Dreamcast VMU", root: "MemoryCards/Dreamcast/" + id, path: [.extensionOf(["bin"])], singleFile: true),
+            // The Saturn cores' own save files: Yabause's backup RAM (.srm), Beetle's cartridge memory (.bcr) and clock (.smpc).
+            Self(id: "saturn-save", title: "Saturn save", root: "MemoryCards/Saturn/" + id, path: [.name], singleFile: true),
         ]
     }
 

@@ -100,6 +100,9 @@ extension GameSystem {
              (.x, "C up"), (.a, "C down"), (.l, "C left"), (.r, "C right")]
         case .dreamcast:
             [(.b, "A"), (.a, "B"), (.y, "X"), (.x, "Y"), (.l2, "L"), (.r2, "R"), (.start, "Start")]
+        case .saturn:
+            // Both Saturn cores read the pad the same way (Beetle's input.c, Yabause's libretro.c).
+            [(.b, "A"), (.a, "B"), (.r, "C"), (.y, "X"), (.x, "Y"), (.l, "Z"), (.l2, "L"), (.r2, "R"), (.start, "Start")]
         case .ps1, .ps2:
             [(.b, "Cross"), (.a, "Circle"), (.y, "Square"), (.x, "Triangle"), (.l, "L1"), (.r, "R1"), (.l2, "L2"), (.r2, "R2"),
              (.l3, "L3"), (.r3, "R3"), (.select, "Select"), (.start, "Start")]
@@ -130,7 +133,7 @@ extension GameSystem {
     /// Systems whose core takes the full twin-stick pad.
     var hasExtendedPad: Bool {
         switch self {
-        case .dreamcast, .ps1, .n64, .ps2, .psp, .gamecube, .wii, .wiiu, .nintendoSwitch, .n3ds: true
+        case .dreamcast, .saturn, .ps1, .n64, .ps2, .psp, .gamecube, .wii, .wiiu, .nintendoSwitch, .n3ds: true
         default: false
         }
     }

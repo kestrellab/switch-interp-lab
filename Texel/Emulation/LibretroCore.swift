@@ -95,6 +95,9 @@ final class LibretroCore {
         case dolphin = "dolphin_libretro"
         /// Nintendo 3DS.
         case azahar = "azahar_libretro"
+        /// Sega Saturn: Beetle Saturn (Mednafen), which needs the player's own BIOS, and Yabause, which has a built-in one.
+        case beetleSaturn = "mednafen_saturn_libretro"
+        case yabause = "yabause_libretro"
 
         /// PlayStation 2 has two cores. ARMSX2 is the more compatible one but needs a BIOS file from the
         /// player's own console in System/pcsx2/bios; Play! needs none, so it runs when there is no BIOS.
@@ -105,7 +108,27 @@ final class LibretroCore {
             return files.isEmpty ? .play : .armsx2
         }
 
-        static func forSystem(_ system: GameSystem) -> Kind? {
+        /// The BIOS files Beetle Saturn opens from the system folder: sega_101.bin for Japanese games and mpr-17933.bin
+        /// for American and European ones (mednafen/ss/ss.c).
+        static let saturnBIOSNames = ["sega_101.bin", "mpr-17933.bin"]
+
+        /// Sega Saturn has two cores. Beetle Saturn is the more accurate one but needs a BIOS file from the player's own
+        /// console in System; Yabause runs with its built-in stand-in BIOS when there is none. Beetle doesn't open .iso
+        /// images, so those always go to Yabause.
+        static func saturn(for file: URL?) -> Kind {
+            let fm = FileManager.default
+            let system = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("System", isDirectory: true)
+            let hasBIOS = saturnBIOSNames.contains { fm.fileExists(atPath: system.appendingPathComponent($0).path) }
+            guard hasBIOS else { return .yabause }
+            if let file {
+                let discs = file.pathExtension.lowercased() == "m3u" ? ((try? DiscFiles.companions(of: file)) ?? []) : [file]
+                if discs.contains(where: { $0.pathExtension.lowercased() == "iso" }) { return .yabause }
+            }
+            return .beetleSaturn
+        }
+
+        /// `file` is the game about to start, for consoles whose core depends on the image format (the Saturn's).
+        static func forSystem(_ system: GameSystem, file: URL? = nil) -> Kind? {
             switch system {
             case .nes: .mesen
             case .snes: .mesens
@@ -117,6 +140,7 @@ final class LibretroCore {
             case .n64: .mupen
             case .gba, .gb, .gbc: .mgba
             case .ps2: playStation2
+            case .saturn: saturn(for: file)
             case .psp: .ppsspp
             case .vita: .vita
             case .gamecube, .wii: .dolphin

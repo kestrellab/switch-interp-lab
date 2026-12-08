@@ -313,7 +313,7 @@ final class ImportSession {
         var claimed = Set<URL>()
         var units: [Unit] = []
         // Resolve playlists first so their cue sheets and tracks become one library game.
-        for ext in ["m3u", "gdi", "cue"] {
+        for ext in ["m3u", "gdi", "cue", "ccd"] {
             for file in files where file.pathExtension.lowercased() == ext && !claimed.contains(file.standardizedFileURL) {
                 do {
                     let companions = try DiscFiles.companions(of: file)

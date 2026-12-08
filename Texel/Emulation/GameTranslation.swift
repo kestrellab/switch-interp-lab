@@ -35,7 +35,7 @@ struct GameTextLine: Identifiable {
 extension GameSystem {
     var supportsTextTranslation: Bool {
         switch self {
-        case .gb, .gbc, .gba, .nes, .snes, .genesis, .ps1, .nds, .n3ds, .psp, .vita, .dreamcast: true
+        case .gb, .gbc, .gba, .nes, .snes, .genesis, .saturn, .ps1, .nds, .n3ds, .psp, .vita, .dreamcast: true
         default: false
         }
     }

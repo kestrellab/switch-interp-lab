@@ -6,7 +6,7 @@ import ZIPFoundation
 /// A file a core can use that Texel can't ship: keys, BIOS and firmware, each dumped from the player's own console.
 /// Every console runs most games without them (see `need`); these unlock encrypted games or a more compatible core.
 enum SystemFile: String, CaseIterable, Identifiable {
-    case switchKeys, switchTitleKeys, switchFirmware, wiiuKeys, ps2BIOS, n3dsKeys, n3dsSeeds, dsBIOS, ps1BIOS, gbaBIOS, vitaKeys
+    case switchKeys, switchTitleKeys, switchFirmware, wiiuKeys, ps2BIOS, n3dsKeys, n3dsSeeds, dsBIOS, ps1BIOS, saturnBIOS, gbaBIOS, vitaKeys
 
     var id: String { rawValue }
 
@@ -18,6 +18,7 @@ enum SystemFile: String, CaseIterable, Identifiable {
         case .n3dsKeys, .n3dsSeeds: .n3ds
         case .dsBIOS: .nds
         case .ps1BIOS: .ps1
+        case .saturnBIOS: .saturn
         case .gbaBIOS: .gba
         case .vitaKeys: .vita
         }
@@ -34,6 +35,7 @@ enum SystemFile: String, CaseIterable, Identifiable {
         case .n3dsSeeds: "Seeds (seeddb.bin or .dat)"
         case .dsBIOS: "BIOS and firmware"
         case .ps1BIOS: "BIOS"
+        case .saturnBIOS: "BIOS"
         case .gbaBIOS: "BIOS (gba_bios.bin)"
         case .vitaKeys: "Keys (vita_keys.txt)"
         }
@@ -61,12 +63,13 @@ enum SystemFile: String, CaseIterable, Identifiable {
         case .n3dsSeeds: "Only for encrypted games that use a seed (some downloaded games): a seeddb.bin, or a game's own seed file named after its title ID (00040000001BEF00.dat). Seeds you add are kept together."
         case .dsBIOS: "Not needed: Kestrel Lab includes a free replacement. The originals improve compatibility with a few games."
         case .ps1BIOS: "Not needed: Kestrel Lab includes a replacement. The original improves compatibility with a few games."
+        case .saturnBIOS: "Not needed: Kestrel Lab includes a replacement. The original from your own Saturn runs games on a more accurate engine: sega_101.bin for Japanese games, mpr-17933.bin for the others."
         case .gbaBIOS: "Not needed: Kestrel Lab includes a replacement. The original shows the boot logo and helps a few games."
         case .vitaKeys: "Only for protected games (a folder with sce_pfs). Kestrel Lab decrypts them on your iPhone with these keys. Decrypted games run without it."
         }
     }
 
-    var allowsMultiple: Bool { self == .ps2BIOS || self == .dsBIOS || self == .ps1BIOS || self == .n3dsSeeds }
+    var allowsMultiple: Bool { self == .ps2BIOS || self == .dsBIOS || self == .ps1BIOS || self == .saturnBIOS || self == .n3dsSeeds }
     var contentTypes: [UTType] { self == .switchFirmware ? [.folder, .zip] : [.item] }
 
     // MARK: Where each file lives
@@ -111,6 +114,7 @@ enum SystemFile: String, CaseIterable, Identifiable {
         case .n3dsSeeds: return file(Self.n3dsSeedsFile)
         case .dsBIOS: return names(Self.system) { ["bios7.bin", "bios9.bin", "firmware.bin"].contains($0) }
         case .ps1BIOS: return names(Self.system) { Self.ps1Names.contains($0) }
+        case .saturnBIOS: return names(Self.system) { LibretroCore.Kind.saturnBIOSNames.contains($0) }
         case .gbaBIOS: return file(Self.system.appending(path: "gba_bios.bin"))
         case .vitaKeys: return file(Self.vitaKeysFile)
         }
@@ -185,6 +189,14 @@ enum SystemFile: String, CaseIterable, Identifiable {
                 }
                 let lower = url.lastPathComponent.lowercased()
                 try Self.publish(Data(contentsOf: url), to: Self.system.appending(path: Self.ps1Names.contains(lower) ? lower : "scph5501.bin"))
+            case .saturnBIOS:
+                guard Self.size(url) == 512 << 10 else {
+                    throw ImportError.wrongFile(String(format: "%@ isn't a Saturn BIOS. Those dumps are exactly 512 KB.".localized, url.lastPathComponent))
+                }
+                guard let name = Self.saturnName(for: url.lastPathComponent) else {
+                    throw ImportError.wrongFile(String(format: "Kestrel Lab can't tell which Saturn BIOS %@ is. Rename it sega_101.bin (Japan) or mpr-17933.bin (USA and Europe), then add it again.".localized, url.lastPathComponent))
+                }
+                try Self.publish(Data(contentsOf: url), to: Self.system.appending(path: name))
             case .gbaBIOS:
                 guard Self.size(url) == 16 << 10 else {
                     throw ImportError.wrongFile(String(format: "%@ isn't a GBA BIOS. That dump is exactly 16 KB.".localized, url.lastPathComponent))
@@ -226,13 +238,25 @@ enum SystemFile: String, CaseIterable, Identifiable {
             for name in installed { try? fm.removeItem(at: Self.ps2BIOSFolder.appending(path: name)) }
         case .n3dsKeys: try? fm.removeItem(at: Self.n3dsKeysFile)
         case .n3dsSeeds: try? fm.removeItem(at: Self.n3dsSeedsFile)
-        case .dsBIOS, .ps1BIOS: for name in installed { try? fm.removeItem(at: Self.system.appending(path: name)) }
+        case .dsBIOS, .ps1BIOS, .saturnBIOS: for name in installed { try? fm.removeItem(at: Self.system.appending(path: name)) }
         case .gbaBIOS: try? fm.removeItem(at: Self.system.appending(path: "gba_bios.bin"))
         case .vitaKeys: try? fm.removeItem(at: Self.vitaKeysFile)
         }
     }
 
     // MARK: Helpers
+
+    /// The name the Saturn core opens for this BIOS: its own name when it already is one, otherwise the region its name
+    /// gives ("Sega Saturn BIOS v1.01 (JAP).bin"). Nil when the name says neither.
+    private static func saturnName(for fileName: String) -> String? {
+        let lower = fileName.lowercased()
+        if LibretroCore.Kind.saturnBIOSNames.contains(lower) { return lower }
+        let words = Set(lower.split(whereSeparator: { !$0.isLetter && !$0.isNumber }).map(String.init))
+        let japan = !words.isDisjoint(with: ["j", "jp", "jap", "jpn", "japan"])
+        let west = !words.isDisjoint(with: ["u", "us", "usa", "e", "eu", "eur", "europe", "pal"])
+        guard japan != west else { return nil }
+        return japan ? "sega_101.bin" : "mpr-17933.bin"
+    }
 
     private static func size(_ url: URL) -> Int? { (try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize }
 
@@ -345,7 +369,7 @@ struct SystemFilesView: View {
     @State private var revision = 0
 
     private let leftSystems: [GameSystem] = [.nintendoSwitch, .wiiu, .ps2]
-    private let rightSystems: [GameSystem] = [.n3ds, .nds, .ps1, .gba]
+    private let rightSystems: [GameSystem] = [.n3ds, .nds, .ps1, .saturn, .gba]
 
     var body: some View {
         AdaptiveForm {

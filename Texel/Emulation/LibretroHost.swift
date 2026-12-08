@@ -35,7 +35,8 @@ extension LibretroCore.Kind {
     var usesHardwareRender: Bool { self == .armsx2 || self == .ppsspp || self == .dolphin || self == .azahar }
 
     /// Cores that open the game file themselves. Their content is too large to load into memory first.
-    var needsFullPath: Bool { self == .flycast || self == .vita || self == .mesen || self == .clownmdemu || self == .pcsx || self == .armsx2 || self == .ppsspp || self == .play || self == .dolphin || self == .azahar }
+    var needsFullPath: Bool { self == .flycast || self == .vita || self == .mesen || self == .clownmdemu || self == .pcsx || self == .armsx2 || self == .ppsspp || self == .play || self == .dolphin || self == .azahar
+        || self == .beetleSaturn || self == .yabause }
 
     /// Cores whose console has a touch screen inside the game picture: touches on the picture reach the
     /// core as the libretro pointer device.
@@ -51,7 +52,7 @@ extension LibretroCore.Kind {
 
     /// Cores whose picture is not square-pixelled: the frame is shown at the aspect ratio the core
     /// reports (4:3 or 16:9 for a 640 x 528 Wii frame) instead of at its pixel size.
-    var usesReportedAspect: Bool { [.flycast, .dolphin, .mesen, .mesens, .pcsx, .clownmdemu, .mupen].contains(self) }
+    var usesReportedAspect: Bool { [.flycast, .dolphin, .mesen, .mesens, .pcsx, .clownmdemu, .mupen, .beetleSaturn, .yabause].contains(self) }
 
     /// The device to plug into port 1 with `retro_set_controller_port_device`, for cores that start with
     /// nothing connected. Nil leaves the core's own default.
@@ -89,6 +90,14 @@ extension LibretroCore.Kind {
                     "reicast_per_content_vmus": "All VMUs"]
         case .pcsx:
             return ["pcsx_rearmed_bios": "auto"]
+        case .beetleSaturn:
+            // Interpreters only: iOS doesn't let an app write executable code. The core's JIT options are x86 and
+            // Linux/Android only and fall back on their own, but say so rather than rely on it.
+            return ["beetle_saturn_jit_scu": "disabled", "beetle_saturn_jit_scsp": "disabled", "beetle_saturn_sh2_jit": "disabled"]
+        case .yabause:
+            // Yabause only runs when System has no Saturn BIOS, and then it starts its built-in stand-in BIOS by itself
+            // (libretro.c). Forcing that BIOS is left off, the core's default.
+            return ["yabause_force_hle_bios": "disabled"]
         case .melonds:
             return ["melonds_console_mode": "DS", "melonds_touch_mode": "Touch",
                     "melonds_screen_layout": "Top/Bottom", "melonds_use_fw_settings": "disabled"]

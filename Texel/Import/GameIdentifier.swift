@@ -27,6 +27,7 @@ actor GameIdentifier {
         case .gamecube: ("dat/Nintendo - GameCube.dat", .serial)
         case .wii: ("dat/Nintendo - Wii.dat", .serial)
         case .dreamcast: ("metadat/redump/Sega - Dreamcast.dat", .serial)
+        case .saturn: ("metadat/redump/Sega - Saturn.dat", .serial)
         case .wiiu, .n3ds, .vita, .nintendoSwitch: nil
         }
     }
@@ -42,6 +43,17 @@ actor GameIdentifier {
             let digits = header.serial.dropFirst(2)
             if header.region == "U", header.serial.hasPrefix("MK"), !digits.isEmpty, digits.allSatisfy(\.isNumber),
                let match = names[String(digits)], match.contains("(USA)") { return match }
+            return nil
+        }
+        if system == .saturn {
+            guard let header = Self.saturnHeader(primary: primary, extras: extras) else { return nil }
+            let names = await index(for: system, path: source.path)
+            if let match = names[header.serial] { return match }
+            // European discs end their product number in -50, which the ten-character header field can cut short.
+            guard header.area.contains("E") else { return nil }
+            for key in [header.serial + "50", header.serial + "0"] {
+                if let match = names[key], match.contains("(Europe)") { return match }
+            }
             return nil
         }
         let keys: [String]
@@ -158,6 +170,9 @@ actor GameIdentifier {
         case .dreamcast:
             return dreamcastHeader(primary: primary, extras: extras)?.serial
 
+        case .saturn:
+            return saturnHeader(primary: primary, extras: extras)?.serial
+
         case .gamecube, .wii:
             // The six-character game ID opens the disc header; container formats keep a copy further in.
             if ext == "m3u", let disc = extras.first(where: { ["iso", "gcm", "rvz", "wia"].contains($0.pathExtension.lowercased()) }) {
@@ -206,6 +221,28 @@ actor GameIdentifier {
                     let region = String(decoding: header[(start + 48)..<(start + 56)], as: UTF8.self)
                         .trimmingCharacters(in: .whitespaces)
                     return (serial, region)
+                }
+            }
+        }
+        return nil
+    }
+
+    /// The Saturn boot header opens the first data sector: "SEGA SEGASATURN ", then the maker at 0x10, the product
+    /// number at 0x20 (ten characters, such as "MK-81088  " or "T-4305G   ") and the area codes (J, T, U, E...) at 0x40.
+    private static func saturnHeader(primary: URL, extras: [URL]) -> (serial: String, area: String)? {
+        let ext = primary.pathExtension.lowercased()
+        let tracks = ["cue", "m3u", "ccd"].contains(ext) ? ((try? DiscFiles.companions(of: primary)) ?? []) : [primary]
+        for track in tracks + extras {
+            guard let header = read(track, at: 0, count: 96) else { continue }
+            // Sector zero in a 2048-byte image, or after the 16-byte header of a raw 2352-byte sector.
+            for start in [0, 16] where header.dropFirst(start).starts(with: "SEGA SEGASATURN ".utf8) {
+                let field = header[(start + 0x20)..<(start + 0x2A)]
+                guard field.allSatisfy({ (32...126).contains($0) }) else { continue }
+                let serial = normalizedSerial(String(decoding: field, as: UTF8.self))
+                if !serial.isEmpty {
+                    let area = String(decoding: header[(start + 0x40)..<(start + 0x50)], as: UTF8.self)
+                        .trimmingCharacters(in: .whitespaces)
+                    return (serial, area)
                 }
             }
         }

@@ -20,6 +20,7 @@ struct AddingGamesGuide: View {
         Console(system: .n3ds, files: "3DS, CCI, CIA, CXI, 3DSX", needs: "Nothing for decrypted games. Encrypted ones need your aes_keys.txt."),
         Console(system: .psp, files: "ISO, CSO, PBP", needs: "Nothing."),
         Console(system: .ps1, files: "BIN/CUE, CHD, PBP, M3U for multi-disc", needs: "Nothing. A BIOS from your console helps a few games."),
+        Console(system: .saturn, files: "BIN/CUE, CHD, ISO, CCD/IMG, M3U for multi-disc", needs: "Nothing. A BIOS from your own Saturn runs games on a more accurate engine and lets multi-disc games change discs."),
         Console(system: .nds, files: "NDS", needs: "Nothing. The original BIOS and firmware help a few games."),
         Console(system: .n64, files: "Z64, N64, V64", needs: "Nothing."),
         Console(system: .gba, files: "GBA", needs: "Nothing."),

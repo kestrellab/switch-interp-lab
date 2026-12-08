@@ -84,6 +84,13 @@ enum GameLanguage: String, Codable, CaseIterable, Identifiable {
                 (.english, "English"), (.japanese, "Japanese"), (.german, "German"), (.french, "French"),
                 (.spanish, "Spanish"), (.italian, "Italian"),
             ])
+        // Saturn (Beetle Saturn): the BIOS language, which multi-language games follow. Yabause, the core for players
+        // without a BIOS, has no such option, so there the game picks its own.
+        case .saturn:
+            Console(setting: .coreOption("beetle_saturn_autortc_lang", core: .beetleSaturn), values: [
+                (.english, "english"), (.japanese, "japanese"), (.german, "german"), (.french, "french"),
+                (.spanish, "spanish"), (.italian, "italian"),
+            ])
         // Vita (Texel's engine): SCE_SYSTEM_PARAM_LANG, answered through sceAppUtilSystemParamGetInt.
         case .vita:
             Console(setting: .environment("TEXEL_VITA_LANGUAGE"), values: [

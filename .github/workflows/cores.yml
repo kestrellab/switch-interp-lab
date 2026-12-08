@@ -1,0 +1,52 @@
+# Builds emulation cores on a Mac for the app's Cores/ folder. Download the "cores" artifact and commit what it holds.
+name: cores
+on:
+  push:
+    branches: ["cores/**"]
+  workflow_dispatch:
+    inputs:
+      script:
+        description: Build script in Tools/ (e.g. build_core_saturn.sh)
+        required: true
+        default: build_core_saturn.sh
+      target:
+        description: Core to build, or all
+        required: true
+        default: all
+
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - name: Use the newest Xcode
+        run: |
+          xcode=$(ls -d /Applications/Xcode*.app | sort -V | tail -1)
+          sudo xcode-select -s "$xcode"
+          xcodebuild -version
+      - name: Build
+        env:
+          SCRIPT: ${{ inputs.script || 'build_core_saturn.sh' }}
+          TARGET: ${{ inputs.target || 'all' }}
+        run: |
+          set -euo pipefail
+          case "$SCRIPT" in *[!A-Za-z0-9_.-]*) echo "bad script name"; exit 1 ;; esac
+          before=$(ls Cores)
+          JOBS=$(sysctl -n hw.ncpu) "Tools/$SCRIPT" "$TARGET"
+          mkdir -p out
+          for item in Cores/*.xcframework; do
+            if ! grep -qx "$(basename "$item")" <<<"$before" || ! git diff --quiet -- "$item"; then cp -R "$item" out/; fi
+          done
+          ls -la out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cores
+          path: out
+          retention-days: 14
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: core-logs
+          path: Vendor/build-*/*.log
+          retention-days: 7

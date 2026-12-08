@@ -182,7 +182,7 @@ struct MappingSceneView: UIViewRepresentable {
             case .n64: .nintendo64
             case .gamecube, .dreamcast: .gameCube
             case .wii, .wiiu: .wiiRemote
-            case .genesis: .genesis
+            case .genesis, .saturn: .genesis
             case .gb, .gbc, .gba, .nds, .n3ds, .psp, .vita: .handheld
             }
         }
@@ -318,8 +318,8 @@ struct MappingSceneView: UIViewRepresentable {
                     if let found = entry(button) { place(self.button(radius: radius, at: SCNVector3(face.x + x, face.y, face.z + z), name: ""), found) }
                 }
             } else if shape == .genesis {
-                // A B C along the bottom, X Y Z above them.
-                let rows: [[RetroPad]] = [[.y, .b, .a], [.l, .x, .r]]
+                // A B C along the bottom, X Y Z above them. The Saturn cores take them on other libretro buttons.
+                let rows: [[RetroPad]] = system == .saturn ? [[.b, .a, .r], [.y, .x, .l]] : [[.y, .b, .a], [.l, .x, .r]]
                 for (row, buttons) in rows.enumerated() {
                     for (column, button) in buttons.enumerated() {
                         guard let found = entry(button) else { continue }

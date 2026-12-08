@@ -138,6 +138,13 @@ targets:
       - framework: Cores/flycast_libretro.xcframework
         embed: true
         link: false
+      # Sega Saturn (Tools/build_core_saturn.sh): Beetle Saturn with the player's BIOS, Yabause without one.
+      - framework: Cores/mednafen_saturn_libretro.xcframework
+        embed: true
+        link: false
+      - framework: Cores/yabause_libretro.xcframework
+        embed: true
+        link: false
       - framework: Cores/mgba_libretro.xcframework
         embed: true
         link: false
