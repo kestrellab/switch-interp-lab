@@ -147,6 +147,10 @@ final class SyncDisk {
     func installSlot(_ slot: String, gameID: UUID?, revision: SaveRevision, staged: URL) throws {
         let rules = gameID.map { ConsoleSave.gameRules(for: $0) } ?? ConsoleSave.rules
         if let (rule, relative) = ConsoleSave.location(slot, in: rules) {
+            if rule.id == "switch" {
+                try SwitchSaves.install(key: relative, staged: staged, files: revision.files.count, in: support)
+                return
+            }
             let target = support.appendingPathComponent(rule.root).appendingPathComponent(relative)
             try fm.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
             if SyncSlot.is3DSExtdata(slot) {

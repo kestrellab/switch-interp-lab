@@ -395,6 +395,12 @@ final class SyncEngine {
                     continue
                 }
                 winner.clock = SaveRevision.joinedClock(versions)
+                // A Switch save can only go into a save folder this device's game has made, and sync never deletes one.
+                // Until then the slot is left as unseen, so it isn't taken for a local deletion.
+                if key == SyncSlot.consoleKey, name.hasPrefix("switch/"), winner.files != current,
+                   winner.files.isEmpty || SwitchSaves.folder(for: String(name.dropFirst("switch/".count)), in: disk.support) == nil {
+                    continue
+                }
                 if winner.files != current {
                     await status(String(format: "Restoring %@".localized, SyncSlot.title(name)))
                     let staging = try await download(winner.files, owner: winner.writer, space: SaveSpace(slot: name))

@@ -4,7 +4,7 @@ import Foundation
 /// title-save locations. Each PSP save, for example, can change independently on two devices.
 struct ConsoleSave {
     enum Component {
-        case literal(String), name, hex(Int), oneOf([String]), extensionOf([String]), vitaTitle
+        case literal(String), name, hex(Int), oneOf([String]), extensionOf([String]), vitaTitle, switchSave
         func matches(_ name: String) -> Bool {
             switch self {
             case .literal(let exact): return name == exact
@@ -12,6 +12,7 @@ struct ConsoleSave {
             case .hex(let length): return name.utf8.count == length && name.utf8.allSatisfy { (48...57).contains($0) || (65...70).contains($0) || (97...102).contains($0) }
             case .oneOf(let names): return names.contains(name.lowercased())
             case .extensionOf(let extensions): return extensions.contains((name as NSString).pathExtension.lowercased())
+            case .switchSave: return SwitchSaves.isKey(name)
             case .vitaTitle:
                 // The Vita core mounts savedata0: by the TITLE_ID from param.sfo.
                 return (1...32).contains(name.utf8.count) && name.utf8.allSatisfy {
@@ -40,6 +41,9 @@ struct ConsoleSave {
         Self(id: "wii", title: "Wii save", root: "System/User/Wii/title", path: [.oneOf(["00010000", "00010001", "00010004", "00010005"]), .hex(8), .literal("data")], singleFile: false),
         // Dolphin keeps the characters referenced by game saves in one shared NAND file.
         Self(id: "wii-miis", title: "Wii Mii characters", root: "System/User/Wii/shared2/menu/FaceLib", path: [.literal("RFL_DB.dat")], singleFile: true),
+        // Switch saves are matched by the game that owns them, not by their folder number, which each device hands
+        // out in its own order (SwitchSaves).
+        Self(id: "switch", title: "Switch save", root: SwitchSaves.root, path: [.switchSave], singleFile: false),
         Self(id: "3ds-extdata", title: "Nintendo 3DS extra data", root: "System/Azahar/sdmc/Nintendo 3DS",
              path: [.hex(32), .hex(32), .literal("extdata"), .hex(8), .hex(8)], singleFile: false),
         Self(id: "3ds", title: "Nintendo 3DS save", root: "System/Azahar/sdmc/Nintendo 3DS",
@@ -67,6 +71,12 @@ struct ConsoleSave {
     }
 
     func enumerate(in support: URL, visit: (String, URL) throws -> Void) throws {
+        if id == "switch" {
+            for (key, folder) in try SwitchSaves.folders(in: support) {
+                try visit(id + "/" + key, folder.appendingPathComponent(SwitchSaves.committed, isDirectory: true))
+            }
+            return
+        }
         let fm = FileManager.default
         func walk(_ folder: URL, depth: Int, relative: String) throws {
             try Task.checkCancellation()
