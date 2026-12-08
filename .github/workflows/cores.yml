@@ -8,7 +8,7 @@ on:
       script:
         description: Build script in Tools/ (e.g. build_core_saturn.sh)
         required: true
-        default: build_core_saturn.sh
+        default: build_core_extra.sh
       target:
         description: Core to build, or all
         required: true
@@ -27,19 +27,23 @@ jobs:
           xcodebuild -version
       - name: Build
         env:
-          SCRIPT: ${{ inputs.script || 'build_core_saturn.sh' }}
+          SCRIPT: ${{ inputs.script || 'build_core_extra.sh' }}
           TARGET: ${{ inputs.target || 'all' }}
         run: |
           set -euo pipefail
           case "$SCRIPT" in *[!A-Za-z0-9_.-]*) echo "bad script name"; exit 1 ;; esac
           before=$(ls Cores)
-          JOBS=$(sysctl -n hw.ncpu) "Tools/$SCRIPT" "$TARGET"
+          status=0
+          JOBS=$(sysctl -n hw.ncpu) "Tools/$SCRIPT" "$TARGET" || status=$?
+          # Keep the cores that did build, even when another one failed.
           mkdir -p out
           for item in Cores/*.xcframework; do
             if ! grep -qx "$(basename "$item")" <<<"$before" || ! git diff --quiet -- "$item"; then cp -R "$item" out/; fi
           done
           ls -la out
+          exit $status
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
           name: cores
           path: out
