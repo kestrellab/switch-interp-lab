@@ -459,9 +459,11 @@ struct PlayerView: View {
         // and so does the PSP: its 272-line picture is 3D, and whole-number steps left a band below it in landscape.
         let pixelArt = !fillViewport && size.height <= 272 && pixelScale >= 2 && game.system != .psp
         let scale = (pixelArt ? floor(pixelScale) : pixelScale) / displayScale
+        // "Fill screen" (the game's Aspect ratio setting): the picture takes all of the space, out of shape if need be.
+        let fills = session.gamePreferences.aspect == .fill && game.system != .n3ds
         return GameScreenView(session: session, acceptsTouch: game.system == .vita ? true : nil,
                               screenName: game.system == .vita ? "Vita touch screen" : (game.system == .n3ds ? "3DS display" : nil))
-            .frame(width: size.width * scale, height: size.height * scale)
+            .frame(width: fills ? available.width : size.width * scale, height: fills ? available.height : size.height * scale)
             // While the core boots, the game's screen shows the loading view (never the controls around it).
             .overlay { if session.phase == .idle { GameLoadingView(game: game) } }
             .frame(maxWidth: .infinity, maxHeight: .infinity)

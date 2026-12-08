@@ -3,11 +3,13 @@ import SwiftUI
 /// Persisted by library UUID so another title on the same core keeps its own defaults.
 struct GamePreferences: Codable, Equatable {
     enum Aspect: String, Codable, CaseIterable {
-        case original = "Original", standard = "4:3", wide = "16:9"
+        /// fill: the picture is stretched to the whole space it is shown in (the screen with a controller, or the
+        /// skin's screen), whatever the game's shape.
+        case original = "Original", standard = "4:3", wide = "16:9", fill = "Fill screen"
 
         var ratio: CGFloat? {
             switch self {
-            case .original: nil
+            case .original, .fill: nil
             case .standard: 4.0 / 3
             case .wide: 16.0 / 9
             }
@@ -516,7 +518,10 @@ struct GamePreferencesView: View {
     private func choices(_ row: Row) -> [Choice] {
         switch row {
         case .aspect:
-            return GamePreferences.Aspect.allCases.map { Choice(id: $0.rawValue, title: $0.rawValue) }
+            // Fill screen is drawn by the libretro player only; the Switch and the web PS2 player have their own views.
+            let fills = game.system != .nintendoSwitch && !game.usesWebPS2Core
+            return GamePreferences.Aspect.allCases.filter { $0 != .fill || fills }
+                .map { Choice(id: $0.rawValue, title: $0.rawValue) }
         case .performanceProfile:
             let global = PerformanceProfile.global()
             return [Choice(id: "", title: String(format: "Use default (%@)".localized, global.title.localized))]
