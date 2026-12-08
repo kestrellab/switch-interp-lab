@@ -38,9 +38,8 @@ except 0014, which has no switch.
 ## Graphical issues
 
 - **Frame-image presentation (the default for both games):** gameplay with all patches matches the old paths frame by
-  frame (`screenshots/sk-gameplay-all-patches-top-vs-old-paths-bottom.png`, `sk-gameplay-all-patches.png`,
-  `hk-kings-pass-all-patches.png`).
-- **Metal presentation, forced with `TEXEL_SWITCH_FRAME_IMAGES=0`** (`screenshots/sk-metal-present-0013-renderpass-top-vs-compute-bottom.png`):
+  frame (checked by screenshots, which are not kept in the repository).
+- **Metal presentation, forced with `TEXEL_SWITCH_FRAME_IMAGES=0`**:
   - With 0013 (BlitColor), twice out of two runs: corrupt name-entry screen, then `VK_TIMEOUT` GPU timeouts and
     `VK_ERROR_DEVICE_LOST` about 25 s in, and the game ends with an error.
   - With the old compute write: the screen shows black and stale frames, for example the title art over the name entry.

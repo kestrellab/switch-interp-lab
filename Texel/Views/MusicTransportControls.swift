@@ -153,9 +153,9 @@ private struct MusicServiceMark: View {
     var body: some View {
         Group {
             if spotify {
-                // Unmodified primary mark from Spotify's Press Center.
-                // https://newsroom.spotify.com/media-kit/logo-and-brand-assets/
-                Image("SpotifyPrimaryMark").resizable().scaledToFit()
+                // A plain symbol in Spotify's green, not Spotify's logo.
+                Image(systemName: "music.note.list").font(.system(size: size * 0.8, weight: .bold))
+                    .foregroundStyle(Color(red: 0.12, green: 0.84, blue: 0.38))
             } else {
                 Image(systemName: "music.note").font(.system(size: size * 0.85, weight: .bold)).foregroundStyle(.pink)
             }
