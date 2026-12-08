@@ -2,7 +2,7 @@ import SwiftUI
 
 /// Every console Texel organises games for. Order is release order and drives tab order.
 enum GameSystem: String, Codable, CaseIterable, Identifiable {
-    case nes, sg1000, masterSystem, snes, pcEngine, genesis, segaCD, gb, gameGear, gbc, n64, saturn, ps1, gba, ps2, gamecube, nds, psp, wii, n3ds, vita,
+    case atari2600, nes, sg1000, masterSystem, snes, pcEngine, genesis, segaCD, gb, lynx, gameGear, gbc, ngp, wonderSwan, n64, saturn, ps1, gba, ps2, gamecube, nds, psp, wii, n3ds, vita,
          wiiu, dreamcast, nintendoSwitch
 
     var id: String { rawValue }
@@ -13,7 +13,7 @@ enum GameSystem: String, Codable, CaseIterable, Identifiable {
         switch self {
         case .wiiu: 5 // One Wii U GamePad and up to four Pro Controllers.
         case .dreamcast, .gamecube, .wii, .n64: 4
-        case .nes, .sg1000, .masterSystem, .snes, .pcEngine, .genesis, .segaCD, .saturn, .ps1, .ps2: 2
+        case .atari2600, .nes, .sg1000, .masterSystem, .snes, .pcEngine, .genesis, .segaCD, .saturn, .ps1, .ps2: 2
         default: 1
         }
     }
@@ -27,6 +27,10 @@ enum GameSystem: String, Codable, CaseIterable, Identifiable {
         case .sg1000: "SG-1000"
         case .masterSystem: "Master System"
         case .gameGear: "Game Gear"
+        case .atari2600: "Atari 2600"
+        case .lynx: "Lynx"
+        case .ngp: "Neo Geo Pocket"
+        case .wonderSwan: "WonderSwan"
         case .snes: "Super NES"
         case .pcEngine: "PC Engine"
         case .genesis: "Genesis"
@@ -57,6 +61,10 @@ enum GameSystem: String, Codable, CaseIterable, Identifiable {
         case .sg1000: "SG"
         case .masterSystem: "SMS"
         case .gameGear: "GG"
+        case .atari2600: "2600"
+        case .lynx: "LYNX"
+        case .ngp: "NGP"
+        case .wonderSwan: "WS"
         case .snes: "SNES"
         case .pcEngine: "PCE"
         case .genesis: "GEN"
@@ -124,8 +132,9 @@ enum GameSystem: String, Codable, CaseIterable, Identifiable {
         case .snes, .n64: 1.4
         case .gb, .gbc, .gba, .ps1, .dreamcast, .segaCD, .pcEngine: 1.0
         case .nds, .n3ds: 1.1
+        case .lynx, .ngp, .wonderSwan: 0.78
         case .psp, .nintendoSwitch: 0.58
-        case .nes, .sg1000, .masterSystem, .gameGear, .genesis, .saturn, .ps2, .gamecube, .wii, .vita, .wiiu: 0.71
+        case .atari2600, .nes, .sg1000, .masterSystem, .gameGear, .genesis, .saturn, .ps2, .gamecube, .wii, .vita, .wiiu: 0.71
         }
     }
 
@@ -140,6 +149,8 @@ enum GameSystem: String, Codable, CaseIterable, Identifiable {
         // Beetle PCE Fast's states are about 100 KB for a HuCard and about 400 KB with a CD (its 64 KB of RAM plus the
         // CD's 256 KB and the ADPCM's 64 KB), still well under the PlayStation's, which rewinds.
         case .pcEngine: true
+        // Stella, Handy, Beetle NeoPop and Beetle WonderSwan keep states of a few to a few hundred kilobytes.
+        case .atari2600, .lynx, .ngp, .wonderSwan: true
         // Not the Sega CD: it runs on the Genesis core, whose states then also carry the Mega CD's 768 KB of RAM and its
         // second 68000, so continuous capture would cost far more there than on the cartridge consoles.
         default: false

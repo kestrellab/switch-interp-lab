@@ -30,6 +30,10 @@ actor GameIdentifier {
         case .saturn: ("metadat/redump/Sega - Saturn.dat", .serial)
         case .segaCD: ("metadat/redump/Sega - Mega-CD - Sega CD.dat", .serial)
         case .pcEngine: ("metadat/no-intro/NEC - PC Engine - TurboGrafx 16.dat", .checksum)
+        case .atari2600: ("metadat/no-intro/Atari - 2600.dat", .checksum)
+        case .lynx: ("metadat/no-intro/Atari - Lynx.dat", .checksum)
+        case .ngp: ("metadat/no-intro/SNK - Neo Geo Pocket Color.dat", .checksum)
+        case .wonderSwan: ("metadat/no-intro/Bandai - WonderSwan Color.dat", .checksum)
         case .sg1000: ("metadat/no-intro/Sega - SG-1000.dat", .checksum)
         case .masterSystem: ("metadat/no-intro/Sega - Master System - Mark III.dat", .checksum)
         case .gameGear: ("metadat/no-intro/Sega - Game Gear.dat", .checksum)
@@ -122,6 +126,13 @@ actor GameIdentifier {
             return crc
         }
         var values = [value]
+        // A .lnx file opens with a 64-byte header; the list may name the dump with or without it, so try both.
+        if system == .lynx, data.starts(with: Array("LYNX".utf8)), data.count > 64 {
+            let body = data.dropFirst(64)
+            values.append(body.withUnsafeBytes { buffer in
+                crc32(0, buffer.bindMemory(to: UInt8.self).baseAddress, UInt32(buffer.count))
+            })
+        }
         // A DS trimmer can remove cartridge filler after the game's used data. Try both
         // common fills against the full-dump database while retaining the unmodified CRC first.
         if system == .nds, data.count >= 0x200, data[0x14] <= 12 {

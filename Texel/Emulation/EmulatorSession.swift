@@ -478,6 +478,11 @@ final class EmulatorSession {
                 // clownmdemu keeps the Mega CD's backup RAM as its own .brm files in the save directory, so each game
                 // gets its own folder, as on the Saturn. Genesis cartridges keep using the app's battery saves.
                 gameSaveDirectory = try CoreSaveDirectory(support.appendingPathComponent("MemoryCards/SegaCD/" + game.id.uuidString))
+            } else if kind == .ngp || kind == .handy {
+                // Beetle NeoPop writes the cartridge's flash memory (.flash) and Handy the cartridge's EEPROM (.eeprom) to
+                // the save directory under the game's name, so each game gets its own folder.
+                let folder = kind == .ngp ? "NeoGeoPocket/" : "Lynx/"
+                gameSaveDirectory = try CoreSaveDirectory(support.appendingPathComponent("MemoryCards/" + folder + game.id.uuidString))
             } else { gameSaveDirectory = nil }
             activeSession = self
             gamePreferences = GamePreferences.read(game.id)

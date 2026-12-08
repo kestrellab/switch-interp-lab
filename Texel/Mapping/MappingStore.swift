@@ -105,6 +105,21 @@ extension GameSystem {
         // Beetle PCE Fast: button I is libretro A, II is B, and Start is RUN.
         case .pcEngine:
             [(.a, "I"), (.b, "II"), (.select, "Select"), (.start, "Run")]
+        // Stella: the joystick's button, the console's switches (difficulty A and B for each player, colour and B&W).
+        case .atari2600:
+            [(.b, "Fire"), (.select, "Select"), (.start, "Reset"), (.l, "Left difficulty A"), (.l2, "Left difficulty B"),
+             (.r, "Right difficulty A"), (.r2, "Right difficulty B"), (.l3, "Color"), (.r3, "Black and white")]
+        // Handy: A, B, the two option buttons on L and R, Start is Pause.
+        case .lynx:
+            [(.a, "A"), (.b, "B"), (.l, "Option 1"), (.r, "Option 2"), (.start, "Pause")]
+        // Beetle NeoPop: libretro B is the console's A, A its B, Start its Option.
+        case .ngp:
+            [(.b, "A"), (.a, "B"), (.start, "Option")]
+        // Beetle WonderSwan: the d-pad is the X pad, the Y pad is on L (left), R2 (up), R (right) and L2 (down); Select
+        // turns the picture for games played upright.
+        case .wonderSwan:
+            [(.a, "A"), (.b, "B"), (.start, "Start"), (.r2, "Y1 (up)"), (.r, "Y2 (right)"), (.l2, "Y3 (down)"), (.l, "Y4 (left)"),
+             (.select, "Rotate")]
         case .n64:
             [(.b, "A"), (.y, "B"), (.l2, "Z"), (.select, "L"), (.r2, "R"), (.start, "Start"),
              (.x, "C up"), (.a, "C down"), (.l, "C left"), (.r, "C right")]
@@ -144,6 +159,8 @@ extension GameSystem {
     var hasExtendedPad: Bool {
         switch self {
         case .dreamcast, .saturn, .ps1, .n64, .ps2, .psp, .gamecube, .wii, .wiiu, .nintendoSwitch, .n3ds: true
+        // Not twin-stick, but they need L2, R2 (and the 2600 L3, R3) apart from L and R.
+        case .atari2600, .wonderSwan: true
         default: false
         }
     }

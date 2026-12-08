@@ -123,6 +123,9 @@ struct ConsoleSkinLayout {
         }
         let defaultAspect: CGFloat = switch system {
         case .gb, .gbc, .gameGear: 10 / 9
+        case .lynx: 160 / 102
+        case .ngp: 160 / 152
+        case .wonderSwan: 14 / 9
         case .gba: 3 / 2
         case .psp, .wiiu, .nintendoSwitch: 16 / 9
         case .vita: 960 / 544

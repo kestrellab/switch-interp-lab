@@ -100,6 +100,14 @@ final class LibretroCore {
         case yabause = "yabause_libretro"
         /// PC Engine / TurboGrafx-16 and its CD-ROM², which needs the player's System Card.
         case pceFast = "mednafen_pce_fast_libretro"
+        /// Neo Geo Pocket and Color: Beetle NeoPop.
+        case ngp = "mednafen_ngp_libretro"
+        /// WonderSwan and Color: Beetle WonderSwan.
+        case wswan = "mednafen_wswan_libretro"
+        /// Atari Lynx: Handy.
+        case handy = "handy_libretro"
+        /// Atari 2600: Stella.
+        case stella = "stella_libretro"
         /// SG-1000, Master System and Game Gear.
         case gearsystem = "gearsystem_libretro"
 
@@ -148,6 +156,10 @@ final class LibretroCore {
             // clownmdemu runs Mega CD games with its own stand-in BIOS.
             case .segaCD: .clownmdemu
             case .pcEngine: .pceFast
+            case .ngp: .ngp
+            case .wonderSwan: .wswan
+            case .lynx: .handy
+            case .atari2600: .stella
             case .sg1000, .masterSystem, .gameGear: .gearsystem
             case .psp: .ppsspp
             case .vita: .vita

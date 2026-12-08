@@ -7,7 +7,7 @@ import ZIPFoundation
 /// Every console runs most games without them (see `need`); these unlock encrypted games or a more compatible core.
 enum SystemFile: String, CaseIterable, Identifiable {
     case switchKeys, switchTitleKeys, switchFirmware, wiiuKeys, ps2BIOS, n3dsKeys, n3dsSeeds, dsBIOS, ps1BIOS, saturnBIOS, gbaBIOS, vitaKeys
-    case masterSystemBIOS, gameGearBIOS, pceSystemCard
+    case masterSystemBIOS, gameGearBIOS, pceSystemCard, lynxBIOS
 
     var id: String { rawValue }
 
@@ -25,6 +25,7 @@ enum SystemFile: String, CaseIterable, Identifiable {
         case .masterSystemBIOS: .masterSystem
         case .gameGearBIOS: .gameGear
         case .pceSystemCard: .pcEngine
+        case .lynxBIOS: .lynx
         }
     }
 
@@ -45,6 +46,7 @@ enum SystemFile: String, CaseIterable, Identifiable {
         case .masterSystemBIOS: "BIOS (bios.sms)"
         case .gameGearBIOS: "BIOS (bios.gg)"
         case .pceSystemCard: "CD System Card (syscard3.pce)"
+        case .lynxBIOS: "Boot ROM (lynxboot.img)"
         }
     }
 
@@ -76,6 +78,7 @@ enum SystemFile: String, CaseIterable, Identifiable {
         case .masterSystemBIOS: "Not needed: games start without it. The boot ROM from your own Master System shows the Sega logo first, and a few consoles had a game built in."
         case .gameGearBIOS: "Not needed: games start without it. The boot ROM from your own Game Gear shows the Sega logo first."
         case .pceSystemCard: "Only for CD-ROM² games: HuCards run without it. A System Card dumped from your own console; version 3 (syscard3.pce) runs nearly every CD game."
+        case .lynxBIOS: "Not needed: Kestrel Lab's engine starts games without it. The boot ROM from your own Lynx runs the console's own start-up first."
         }
     }
 
@@ -130,6 +133,7 @@ enum SystemFile: String, CaseIterable, Identifiable {
         case .masterSystemBIOS: return file(Self.system.appending(path: "bios.sms"))
         case .gameGearBIOS: return file(Self.system.appending(path: "bios.gg"))
         case .pceSystemCard: return names(Self.system) { name in LibretroCore.Kind.pceSystemCards.contains { $0.file == name } }
+        case .lynxBIOS: return file(Self.system.appending(path: "lynxboot.img"))
         }
     }
 
@@ -230,6 +234,11 @@ enum SystemFile: String, CaseIterable, Identifiable {
                 let lower = url.lastPathComponent.lowercased()
                 let name = LibretroCore.Kind.pceSystemCards.contains { $0.file == lower } ? lower : "syscard3.pce"
                 try Self.publish(Data(contentsOf: url), to: Self.system.appending(path: name))
+            case .lynxBIOS:
+                guard Self.size(url) == 512 else {
+                    throw ImportError.wrongFile(String(format: "%@ isn't a Lynx boot ROM. That dump is exactly 512 bytes.".localized, url.lastPathComponent))
+                }
+                try Self.publish(Data(contentsOf: url), to: Self.system.appending(path: "lynxboot.img"))
             case .gbaBIOS:
                 guard Self.size(url) == 16 << 10 else {
                     throw ImportError.wrongFile(String(format: "%@ isn't a GBA BIOS. That dump is exactly 16 KB.".localized, url.lastPathComponent))
@@ -276,6 +285,7 @@ enum SystemFile: String, CaseIterable, Identifiable {
         case .vitaKeys: try? fm.removeItem(at: Self.vitaKeysFile)
         case .masterSystemBIOS: try? fm.removeItem(at: Self.system.appending(path: "bios.sms"))
         case .gameGearBIOS: try? fm.removeItem(at: Self.system.appending(path: "bios.gg"))
+        case .lynxBIOS: try? fm.removeItem(at: Self.system.appending(path: "lynxboot.img"))
         }
     }
 
@@ -404,7 +414,7 @@ struct SystemFilesView: View {
     @State private var revision = 0
 
     private let leftSystems: [GameSystem] = [.nintendoSwitch, .wiiu, .ps2]
-    private let rightSystems: [GameSystem] = [.n3ds, .nds, .ps1, .saturn, .gba, .masterSystem, .gameGear, .pcEngine]
+    private let rightSystems: [GameSystem] = [.n3ds, .nds, .ps1, .saturn, .gba, .masterSystem, .gameGear, .pcEngine, .lynx]
 
     var body: some View {
         AdaptiveForm {

@@ -35,8 +35,8 @@ enum ScreenEffect: String, Codable, CaseIterable, Identifiable {
     /// Wii U, 3DS, Vita, Switch) aren't offered it.
     static func supports(_ system: GameSystem) -> Bool { handhelds.contains(system) || tvConsoles.contains(system) }
 
-    static let handhelds: Set<GameSystem> = [.gb, .gameGear, .gbc, .gba, .nds, .psp]
-    static let tvConsoles: Set<GameSystem> = [.nes, .sg1000, .masterSystem, .snes, .pcEngine, .genesis, .segaCD, .n64, .saturn, .ps1]
+    static let handhelds: Set<GameSystem> = [.gb, .lynx, .gameGear, .gbc, .ngp, .wonderSwan, .gba, .nds, .psp]
+    static let tvConsoles: Set<GameSystem> = [.atari2600, .nes, .sg1000, .masterSystem, .snes, .pcEngine, .genesis, .segaCD, .n64, .saturn, .ps1]
 
     /// Where Settings keeps the default for each group of consoles.
     static let handheldPreferenceKey = "screenEffect.handheld"

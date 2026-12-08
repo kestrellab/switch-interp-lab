@@ -153,6 +153,19 @@ targets:
       - framework: Cores/mednafen_pce_fast_libretro.xcframework
         embed: true
         link: false
+      # Handhelds and the Atari 2600: Beetle NeoPop, Beetle WonderSwan, Handy, Stella.
+      - framework: Cores/mednafen_ngp_libretro.xcframework
+        embed: true
+        link: false
+      - framework: Cores/mednafen_wswan_libretro.xcframework
+        embed: true
+        link: false
+      - framework: Cores/handy_libretro.xcframework
+        embed: true
+        link: false
+      - framework: Cores/stella_libretro.xcframework
+        embed: true
+        link: false
       - framework: Cores/mgba_libretro.xcframework
         embed: true
         link: false

@@ -91,6 +91,12 @@ enum GameLanguage: String, Codable, CaseIterable, Identifiable {
                 (.english, "english"), (.japanese, "japanese"), (.german, "german"), (.french, "french"),
                 (.spanish, "spanish"), (.italian, "italian"),
             ])
+        // Neo Geo Pocket and WonderSwan (Beetle NeoPop and Beetle WonderSwan): the console language, which games that
+        // carry both follow.
+        case .ngp:
+            Console(setting: .coreOption("ngp_language", core: .ngp), values: [(.english, "english"), (.japanese, "japanese")])
+        case .wonderSwan:
+            Console(setting: .coreOption("wswan_language", core: .wswan), values: [(.english, "english"), (.japanese, "japanese")])
         // Vita (Texel's engine): SCE_SYSTEM_PARAM_LANG, answered through sceAppUtilSystemParamGetInt.
         case .vita:
             Console(setting: .environment("TEXEL_VITA_LANGUAGE"), values: [

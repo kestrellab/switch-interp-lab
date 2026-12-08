@@ -41,7 +41,7 @@ struct GameSaveFilesView: View {
 
     private var support: URL { FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0] }
     private var batteryFile: URL { SaveStateStore.batterySaveURL(for: game.id) }
-    private var hasBattery: Bool { [.gb, .gbc, .gba, .nes, .snes, .n64, .pcEngine, .genesis, .segaCD, .saturn, .nds, .ps1,
+    private var hasBattery: Bool { [.gb, .gbc, .gba, .nes, .snes, .n64, .pcEngine, .wonderSwan, .genesis, .segaCD, .saturn, .nds, .ps1,
                                                        .sg1000, .masterSystem, .gameGear].contains(game.system) }
 
     var body: some View {

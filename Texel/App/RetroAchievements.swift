@@ -70,13 +70,17 @@ final class RetroAchievements {
         // PC Engine CD games have their own console (76), but the hash is chosen by console alone here, so only HuCards
         // are recognised.
         case .pcEngine: 8
+        case .lynx: 13
+        case .ngp: 14
+        case .atari2600: 25
+        case .wonderSwan: 53
         case .dreamcast: 40
         case .psp: 41
         default: nil
         }
     }
 
-    static let supportedSystems: [GameSystem] = [.nes, .sg1000, .masterSystem, .snes, .pcEngine, .gb, .gameGear, .gbc, .gba, .genesis, .segaCD, .saturn, .n64, .ps1, .nds, .psp, .dreamcast]
+    static let supportedSystems: [GameSystem] = [.atari2600, .nes, .sg1000, .masterSystem, .snes, .pcEngine, .gb, .lynx, .gameGear, .gbc, .ngp, .wonderSwan, .gba, .genesis, .segaCD, .saturn, .n64, .ps1, .nds, .psp, .dreamcast]
 
     private init() {
         kra_init(Self.send, Self.event)

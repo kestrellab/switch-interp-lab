@@ -59,6 +59,9 @@ struct ConsoleSave {
             Self(id: "saturn-save", title: "Saturn save", root: "MemoryCards/Saturn/" + id, path: [.name], singleFile: true),
             // clownmdemu's Mega CD backup RAM (.brm, and .wp.brm for the RAM cartridge).
             Self(id: "segacd-save", title: "Sega CD save", root: "MemoryCards/SegaCD/" + id, path: [.extensionOf(["brm"])], singleFile: true),
+            // Beetle NeoPop's copy of the cartridge flash, and Handy's of the cartridge EEPROM.
+            Self(id: "ngp-save", title: "Neo Geo Pocket save", root: "MemoryCards/NeoGeoPocket/" + id, path: [.extensionOf(["flash"])], singleFile: true),
+            Self(id: "lynx-save", title: "Lynx save", root: "MemoryCards/Lynx/" + id, path: [.extensionOf(["eeprom"])], singleFile: true),
         ]
     }
 
