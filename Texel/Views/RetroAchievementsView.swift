@@ -53,10 +53,10 @@ struct RetroAchievementsView: View {
             Section {
                 Toggle("Hardcore mode", isOn: .constant(false)).disabled(true)
             } footer: {
-                Text("Hardcore unlocks need RetroAchievements to approve Kestrel Lab, which only happens for apps that are publicly available. Achievements unlock in softcore, and saves, rewind and cheats keep working.")
+                Text("Hardcore unlocks need RetroAchievements to approve Kestrel Lab, which hasn't happened yet. Until then, achievements unlock in softcore and saves, rewind and cheats keep working.")
             }
             Section {
-                Text(ListFormatter.localizedString(byJoining: RetroAchievements.supportedSystems.map(\.name)))
+                Text((ListFormatter.localizedString(byJoining: RetroAchievements.supportedSystems.map(\.name)) ?? "") + ".")
             } header: {
                 Text("Consoles")
             } footer: {
