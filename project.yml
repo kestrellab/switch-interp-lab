@@ -43,6 +43,10 @@ targets:
       # single-file decoder (Tools/nsz/fetch_zstd_decoder.sh).
       - path: Tools/nsz
         excludes: ["*.md", "*.sh", zstd/LICENSE]
+      # RetroAchievements (softcore): rcheevos v12.5.0 (MIT) and Kestrel Lab's bridge to it (RetroAchievements.swift).
+      - path: Tools/rcheevos
+        excludes: ["*.md", LICENSE]
+      - path: Tools/kestrel-ra
       - path: Cores/TexelArchive.xcframework/Licenses
         type: folder
         buildPhase: resources
@@ -272,7 +276,9 @@ targets:
         # one declared file at a time.
         ENABLE_USER_SCRIPT_SANDBOXING: NO
         SWIFT_OBJC_BRIDGING_HEADER: Texel/Emulation/HardwareRender/Texel-Bridging-Header.h
-        HEADER_SEARCH_PATHS: [$(SRCROOT)/Cores/include, $(SRCROOT)/Tools/vita-crypto, $(SRCROOT)/Tools/n3ds-crypto, $(SRCROOT)/Tools/nsz]
+        HEADER_SEARCH_PATHS: [$(SRCROOT)/Cores/include, $(SRCROOT)/Tools/vita-crypto, $(SRCROOT)/Tools/n3ds-crypto, $(SRCROOT)/Tools/nsz, $(SRCROOT)/Tools/rcheevos/include, $(SRCROOT)/Tools/rcheevos/src, $(SRCROOT)/Tools/kestrel-ra]
+        # rcheevos identifies games by hashing their files itself.
+        GCC_PREPROCESSOR_DEFINITIONS: [$(inherited), RC_CLIENT_SUPPORTS_HASH=1]
         # MetalFX spatial upscaling of hardware-rendered frames (TexelMetalFX.m). The Simulator SDK has no MetalFX.
         "OTHER_LDFLAGS[sdk=iphoneos*]": $(inherited) -framework MetalFX -framework Metal
         # Public policy page, deployed from website/ (see website/wrangler.jsonc). Shown next to the paywall's buttons.

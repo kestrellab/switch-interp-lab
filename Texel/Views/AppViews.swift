@@ -163,6 +163,7 @@ struct SettingsView: View {
                 Section {
                     NavigationLink { CloudSyncView() } label: { Label("Cloud Sync", systemImage: "icloud") }
                     NavigationLink { SaveBackupView() } label: { Label("Backup", systemImage: "archivebox") }
+                    NavigationLink { RetroAchievementsView() } label: { Label("RetroAchievements", systemImage: "trophy") }
                 }
                 Section {
                     NavigationLink { KestrelLabsView() } label: { Label("Kestrel Labs", systemImage: "flask") }

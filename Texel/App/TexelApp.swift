@@ -25,6 +25,7 @@ struct TexelApp: App {
         TestPreset.apply()
         #endif
         TexelTips.configure()
+        RetroAchievements.start()
     }
 
     var body: some Scene {

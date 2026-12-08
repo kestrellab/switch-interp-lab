@@ -233,6 +233,7 @@ struct GameDetailView: View {
                     if game.system.supportsMapping { controlsMenu(game, height: 56, compact: true) }
                     artworkMenu(game, height: 56, compact: true)
                     if hasSaveFiles(game) { saveFilesButton(height: 56) }
+                    if RetroAchievements.consoleID(for: game.system) != nil { GameAchievementsButton(game: game, height: 56) }
                     if game.system == .nintendoSwitch { switchAddOnsButton(game, height: 56) }
                     settingsButton(height: 56)
                 }
@@ -301,6 +302,7 @@ struct GameDetailView: View {
                             if game.system.supportsMapping { controlsMenu(game, height: 52, compact: true) }
                             artworkMenu(game, height: 52, compact: true)
                             if hasSaveFiles(game) { saveFilesButton(height: 52) }
+                            if RetroAchievements.consoleID(for: game.system) != nil { GameAchievementsButton(game: game, height: 52) }
                             if game.system == .nintendoSwitch { switchAddOnsButton(game, height: 52) }
                             settingsButton(height: 52)
                         }

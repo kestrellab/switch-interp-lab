@@ -352,6 +352,7 @@ struct PlayerView: View {
         .sheet(item: $paywallFeature) { presented in Group { PaywallView(highlight: presented) }.texelEnvironment() }
         .statusBarHidden(!KestrelLabs.statusBarWhilePlaying)
         .showsTouchesIfEnabled()
+        .overlay(alignment: .top) { AchievementBanner() }
         .persistentSystemOverlays(.hidden)
         .focusable()
         .focusEffectDisabled()

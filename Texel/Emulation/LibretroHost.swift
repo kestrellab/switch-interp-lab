@@ -310,6 +310,8 @@ enum LibretroHost {
         self.kind = kind
         discs = nil
         lastCoreMessage = nil
+        // A memory map belongs to the game that sent it; never let the next game read through an old one.
+        kra_set_memory_map(nil)
         // Some cores need support files (fonts, compatibility lists) in the system directory.
         if let assets = kind.bundledAssets {
             let fm = FileManager.default
@@ -390,6 +392,10 @@ enum LibretroHost {
             return true
         case RetroEnv.setGeometry where kind == .azahar:
             // The core announces its two-screen layout this way. The size itself arrives with each frame.
+            return true
+        case UInt32(RETRO_ENVIRONMENT_SET_MEMORY_MAPS) where RetroAchievements.signedIn:
+            // Where the game's memory is, for RetroAchievements. Not answered when signed out, as before.
+            kra_set_memory_map(data?.assumingMemoryBound(to: retro_memory_map.self))
             return true
         case 6 where kind == .azahar: // RETRO_ENVIRONMENT_SET_MESSAGE: { const char *msg; unsigned frames; }
             if let text = data?.load(as: UnsafePointer<CChar>?.self) { lastCoreMessage = String(cString: text) }

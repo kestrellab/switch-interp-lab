@@ -1,0 +1,313 @@
+import Foundation
+import Observation
+import UIKit
+
+/// RetroAchievements, softcore only. Kestrel Lab isn't an approved hardcore emulator, so achievements unlock in
+/// softcore and save states, rewind and cheats keep working. rcheevos (Tools/rcheevos) does the checks; the C bridge
+/// (Tools/kestrel-ra) owns its rc_client. Only a sign-in token is kept, in the Keychain; never the password.
+@Observable
+final class RetroAchievements {
+    static let shared = RetroAchievements()
+
+    struct Account: Equatable {
+        var user: String
+        var displayName: String
+        var softcorePoints: Int
+    }
+
+    struct Unlock: Identifiable, Equatable {
+        let id = UUID()
+        var title: String
+        var detail: String
+        var badgeURL: URL?
+        var points: Int
+    }
+
+    struct Achievement: Codable, Identifiable, Hashable {
+        var id: Int
+        var title: String
+        var description: String
+        var points: Int
+        var unlocked: Bool
+        var unlockedAt: Date?
+        var badgeURL: URL?
+        var lockedBadgeURL: URL?
+    }
+
+    /// What the game page shows: the achievement list from the last time this game was played.
+    struct GameRecord: Codable {
+        var raGameID: Int
+        var raTitle: String
+        var achievements: [Achievement]
+        var updated: Date
+    }
+
+    private(set) var account: Account?
+    /// Read on the core's thread when it offers its memory map; only taken while signed in.
+    nonisolated(unsafe) static var signedIn = false
+    @ObservationIgnored private var currentGame: UUID?
+    private(set) var signingIn = false
+    /// Shown in the player while it is set; cleared by the banner.
+    var banner: Unlock?
+
+    /// Consoles rcheevos can check with the cores Kestrel Lab uses.
+    static func consoleID(for system: GameSystem) -> UInt32? {
+        switch system {
+        case .genesis: 1
+        case .n64: 2
+        case .snes: 3
+        case .gb: 4
+        case .gba: 5
+        case .gbc: 6
+        case .nes: 7
+        case .ps1: 12
+        case .nds: 18
+        case .dreamcast: 40
+        case .psp: 41
+        default: nil
+        }
+    }
+
+    static let supportedSystems: [GameSystem] = [.nes, .snes, .gb, .gbc, .gba, .genesis, .n64, .ps1, .nds, .psp, .dreamcast]
+
+    private init() {
+        kra_init(Self.send, Self.event)
+        if let saved = Self.savedLogin() {
+            signingIn = true
+            Self.call { done, context in kra_login_token(saved.user, saved.token, done, context) } completion: { [weak self] result, message in
+                guard let self else { return }
+                self.signingIn = false
+                if result == 0 { self.refreshAccount() }
+                else if result == -34 /* RC_INVALID_CREDENTIALS */ || result == -35 /* RC_EXPIRED_TOKEN */ { Self.forgetLogin() }
+                else { NSLog("kestrel-ra sign-in with saved token failed: %@", message ?? "") }
+            }
+        }
+    }
+
+    /// Sets up rcheevos at launch, so a saved sign-in is ready before the first game.
+    static func start() { _ = shared }
+
+    // MARK: Account
+
+    func signIn(user: String, password: String) async -> String? {
+        signingIn = true
+        defer { signingIn = false }
+        let (result, message) = await withCheckedContinuation { continuation in
+            Self.call { done, context in kra_login_password(user, password, done, context) } completion: { continuation.resume(returning: ($0, $1)) }
+        }
+        guard result == 0 else { return message ?? "Sign-in failed. Check your user name and password." }
+        refreshAccount()
+        var name = [CChar](repeating: 0, count: 256), display = [CChar](repeating: 0, count: 256), token = [CChar](repeating: 0, count: 256)
+        if kra_user(&name, name.count, &display, display.count, &token, token.count, nil) != 0 {
+            Self.saveLogin(user: String(cString: name), token: String(cString: token))
+        }
+        return nil
+    }
+
+    func signOut() {
+        kra_logout()
+        Self.forgetLogin()
+        account = nil
+        Self.signedIn = false
+    }
+
+    private func refreshAccount() {
+        var name = [CChar](repeating: 0, count: 256), display = [CChar](repeating: 0, count: 256), token = [CChar](repeating: 0, count: 256)
+        var points: UInt32 = 0
+        guard kra_user(&name, name.count, &display, display.count, &token, token.count, &points) != 0 else {
+            account = nil
+            Self.signedIn = false
+            return
+        }
+        Self.signedIn = true
+        let user = String(cString: name)
+        let shown = String(cString: display)
+        account = Account(user: user, displayName: shown.isEmpty ? user : shown, softcorePoints: Int(points))
+    }
+
+    // MARK: Playing
+
+    /// Called on the main thread once the core has loaded a game. Returns whether achievements run for it, so the
+    /// emulation loop only does the extra work when they do.
+    func gameLoaded(_ game: Game, path: URL, core: LibretroCore) -> Bool {
+        guard account != nil, let console = Self.consoleID(for: game.system) else { return false }
+        let id = game.id
+        currentGame = id
+        path.path.withCString { file in
+            Self.call { done, context in
+                kra_load_game(console, file, core.getMemoryData, core.getMemorySize, done, context)
+            } completion: { [weak self] result, message in
+                guard let self else { return }
+                if result == 0 { self.gameReady(id) }
+                else if result != -29 /* RC_NO_GAME_LOADED: not in the RetroAchievements database */ && result != -39 /* RC_NOT_FOUND */ {
+                    NSLog("kestrel-ra game load failed: %d %@", result, message ?? "")
+                }
+            }
+        }
+        return true
+    }
+
+    /// Called with the core still loaded (under the session's core lock).
+    func gameStopped() {
+        kra_unload_game()
+        DispatchQueue.main.async { self.currentGame = nil }
+    }
+
+    private func gameReady(_ game: UUID) {
+        guard let record = Self.currentRecord() else { return }
+        Self.saveRecord(record, for: game)
+        let unlocked = record.achievements.filter(\.unlocked).count
+        banner = Unlock(title: record.raTitle,
+                        detail: String(format: "%lld of %lld achievements unlocked".localized, unlocked, record.achievements.count),
+                        badgeURL: nil, points: 0)
+    }
+
+    private static func currentRecord() -> GameRecord? {
+        var id: UInt32 = 0
+        var title = [CChar](repeating: 0, count: 512)
+        guard kra_game(&id, &title, title.count) != 0 else { return nil }
+        let count = Int(kra_achievements(nil, 0))
+        var items = [kra_achievement](repeating: kra_achievement(), count: count)
+        let filled = min(count, Int(kra_achievements(&items, Int32(count))))
+        let achievements = items.prefix(filled).map { item -> Achievement in
+            var item = item
+            return Achievement(id: Int(item.id), title: text(&item.title), description: text(&item.description),
+                               points: Int(item.points), unlocked: item.unlocked != 0,
+                               unlockedAt: item.unlock_time > 0 ? Date(timeIntervalSince1970: TimeInterval(item.unlock_time)) : nil,
+                               badgeURL: URL(string: text(&item.badge_url)), lockedBadgeURL: URL(string: text(&item.locked_badge_url)))
+        }
+        return GameRecord(raGameID: Int(id), raTitle: String(cString: title), achievements: achievements, updated: Date())
+    }
+
+    private static func text<T>(_ tuple: inout T) -> String {
+        withUnsafeBytes(of: &tuple) { String(cString: $0.bindMemory(to: CChar.self).baseAddress!) }
+    }
+
+    // MARK: Saved achievement lists
+
+    private static var recordsFolder: URL {
+        URL.applicationSupportDirectory.appendingPathComponent("RetroAchievements", isDirectory: true)
+    }
+
+    static func record(for game: UUID) -> GameRecord? {
+        guard let data = try? Data(contentsOf: recordsFolder.appendingPathComponent(game.uuidString + ".json")) else { return nil }
+        return try? JSONDecoder().decode(GameRecord.self, from: data)
+    }
+
+    private static func saveRecord(_ record: GameRecord, for game: UUID) {
+        try? FileManager.default.createDirectory(at: recordsFolder, withIntermediateDirectories: true)
+        if let data = try? JSONEncoder().encode(record) {
+            try? data.write(to: recordsFolder.appendingPathComponent(game.uuidString + ".json"), options: .atomic)
+        }
+    }
+
+    // MARK: Events from the emulation thread
+
+    private static let event: kra_event_fn = { kind, achievementID, title, detail, badge, points in
+        let title = title.map { String(cString: $0) } ?? ""
+        let detail = detail.map { String(cString: $0) } ?? ""
+        let badge = badge.map { String(cString: $0) } ?? ""
+        DispatchQueue.main.async {
+            let shared = RetroAchievements.shared
+            switch kind {
+            case 1: // RC_CLIENT_EVENT_ACHIEVEMENT_TRIGGERED
+                shared.banner = Unlock(title: title, detail: detail, badgeURL: URL(string: badge), points: Int(points))
+                shared.markUnlocked(Int(achievementID))
+            case 15: // RC_CLIENT_EVENT_GAME_COMPLETED
+                shared.banner = Unlock(title: "All achievements unlocked".localized, detail: title, badgeURL: URL(string: badge), points: 0)
+            case 17: // RC_CLIENT_EVENT_DISCONNECTED
+                shared.banner = Unlock(title: "RetroAchievements is offline".localized,
+                                       detail: "Unlocks will be sent when the connection is back.".localized, badgeURL: nil, points: 0)
+            default:
+                if kind == 16 { NSLog("kestrel-ra server error %@: %@", title, detail) }
+            }
+        }
+    }
+
+    /// Keeps the game page's list current after an unlock.
+    private func markUnlocked(_ id: Int) {
+        guard let game = currentGame, var record = Self.record(for: game),
+              let index = record.achievements.firstIndex(where: { $0.id == id }) else { return }
+        record.achievements[index].unlocked = true
+        record.achievements[index].unlockedAt = Date()
+        Self.saveRecord(record, for: game)
+        refreshAccount()
+    }
+
+    // MARK: Networking
+
+    private static let userAgent: String = {
+        var clause = [CChar](repeating: 0, count: 64)
+        kra_user_agent_clause(&clause, clause.count)
+        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.0"
+        return "KestrelLab/\(version) (iOS \(UIDevice.current.systemVersion)) \(String(cString: clause))"
+    }()
+
+    private static let send: kra_http_fn = { url, post, contentType, request in
+        guard let url, let target = URL(string: String(cString: url)) else {
+            kra_http_done(request, nil, 0, -1)
+            return
+        }
+        var urlRequest = URLRequest(url: target, timeoutInterval: 30)
+        urlRequest.setValue(RetroAchievements.userAgent, forHTTPHeaderField: "User-Agent")
+        if let post {
+            urlRequest.httpMethod = "POST"
+            urlRequest.httpBody = Data(String(cString: post).utf8)
+            urlRequest.setValue(contentType.map { String(cString: $0) } ?? "application/x-www-form-urlencoded",
+                                forHTTPHeaderField: "Content-Type")
+        }
+        let pending = request
+        URLSession.shared.dataTask(with: urlRequest) { data, response, _ in
+            // -1 (RC_API_SERVER_RESPONSE_CLIENT_ERROR) tells rc_client the request never reached the server, so it retries.
+            let status = (response as? HTTPURLResponse)?.statusCode ?? -1
+            let body = data ?? Data()
+            body.withUnsafeBytes { bytes in
+                kra_http_done(pending, bytes.bindMemory(to: CChar.self).baseAddress, bytes.count, Int32(data == nil ? -1 : status))
+            }
+        }.resume()
+    }
+
+    /// Runs a rc_client call that finishes with a kra_result_fn, delivering the result on the main thread.
+    private static func call(_ start: (kra_result_fn, UnsafeMutableRawPointer) -> Void,
+                             completion: @escaping (Int32, String?) -> Void) {
+        let box = Unmanaged.passRetained(Completion(completion)).toOpaque()
+        start({ result, message, context in
+            guard let context else { return }
+            let completion = Unmanaged<Completion>.fromOpaque(context).takeRetainedValue()
+            let text = message.map { String(cString: $0) }
+            DispatchQueue.main.async { completion.run(result, text) }
+        }, box)
+    }
+
+    private final class Completion {
+        let run: (Int32, String?) -> Void
+        init(_ run: @escaping (Int32, String?) -> Void) { self.run = run }
+    }
+
+    // MARK: Keychain
+
+    private static let keychainQuery: [String: Any] = [kSecClass as String: kSecClassGenericPassword,
+                                                      kSecAttrService as String: "com.samgoldsteinm.kestrellab.retroachievements"]
+
+    private static func savedLogin() -> (user: String, token: String)? {
+        var query = keychainQuery
+        query[kSecReturnData as String] = true
+        query[kSecReturnAttributes as String] = true
+        var result: CFTypeRef?
+        guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess, let item = result as? [String: Any],
+              let user = item[kSecAttrAccount as String] as? String, let data = item[kSecValueData as String] as? Data,
+              let token = String(data: data, encoding: .utf8) else { return nil }
+        return (user, token)
+    }
+
+    private static func saveLogin(user: String, token: String) {
+        forgetLogin()
+        var values = keychainQuery
+        values[kSecAttrAccount as String] = user
+        values[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+        values[kSecValueData as String] = Data(token.utf8)
+        SecItemAdd(values as CFDictionary, nil)
+    }
+
+    private static func forgetLogin() { SecItemDelete(keychainQuery as CFDictionary) }
+}

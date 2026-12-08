@@ -385,6 +385,8 @@ final class EmulatorSession {
     }
     @ObservationIgnored private var lastHistoryFrame = 0
     @ObservationIgnored private var rewindFrame = 0
+    /// RetroAchievements runs for this game (signed in and a supported console); only then does each frame check it.
+    @ObservationIgnored private var achievementsActive = false
     var rewindTime: Double { withCore { Double(self.rewindFrame) / self.fps } }
 
     // MARK: Lifecycle
@@ -614,6 +616,7 @@ final class EmulatorSession {
             if usesReportedAspect, reportedAspect <= 0 { reportedAspect = Double(av.aspectRatio) }
             frameSize = displaySize(width: Int(av.baseWidth), height: Int(av.baseHeight))
             self.core = core
+            achievementsActive = RetroAchievements.shared.gameLoaded(game, path: fileURL, core: core)
             discCount = Int(LibretroHost.discs?.get_num_images?() ?? 0)
             discNumber = numberOnDisc(at: LibretroHost.discs?.get_image_index?() ?? 0)
             if game.system.cheatDirectory != nil { Self.installCheats(GameCheat.saved(for: game.id), system: game.system, core: core) }
@@ -688,6 +691,7 @@ final class EmulatorSession {
             // PPSSPP deletes its graphics context in retro_unload_game. Let it release its
             // Vulkan resources while the frontend device and the core callback are still valid.
             if usesHardwareRender && input.system == .psp { texel_hw_notify_context_destroy() }
+            if achievementsActive { RetroAchievements.shared.gameStopped(); achievementsActive = false }
             core.unloadGame()
             core.setPS2MetalLayer?(nil)
             usesDirectPS2Metal = false
@@ -713,6 +717,7 @@ final class EmulatorSession {
         var next = CACurrentMediaTime()
         var windowStart = next
         var windowFrames = 0
+        var lastAchievementIdle = next
         var windowVblanks = core?.vblankCount?() ?? 0
         var bootFailure: String?
         if let hooks = openGLHooks {
@@ -724,6 +729,7 @@ final class EmulatorSession {
             if let hooks = openGLHooks, let core {
                 threadExited = true
                 runThreadJobs()
+                if achievementsActive { RetroAchievements.shared.gameStopped(); achievementsActive = false }
                 core.unloadGame()
                 core.deinitialize()
                 hooks.contextDestroy?()
@@ -760,6 +766,8 @@ final class EmulatorSession {
             if pauseFlag {
                 Thread.sleep(forTimeInterval: 0.01)
                 next = CACurrentMediaTime()
+                // Keeps RetroAchievements' connection alive while the game is paused.
+                if achievementsActive, next - lastAchievementIdle >= 1 { lastAchievementIdle = next; kra_idle() }
                 continue
             }
             let steps = speedFlag
@@ -768,6 +776,7 @@ final class EmulatorSession {
                 for step in 0..<steps {
                     presentFrame = step == steps - 1
                     core.run()
+                    if achievementsActive { kra_do_frame() }
                 }
                 if let message = core.bootError?() {
                     bootFailure = String(cString: message)
