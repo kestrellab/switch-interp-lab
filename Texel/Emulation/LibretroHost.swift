@@ -199,8 +199,9 @@ extension LibretroCore.Kind {
         case .vb:
             // One picture, not two: the left eye's, flat, in the console's own red on black. Beetle VB's default is
             // side-by-side for a headset; its "anaglyph" mode with no colour preset gives the single eye.
+            // Its VR option (on by default) would hand both eyes to a frontend that shows stereo; this one doesn't.
             return ["vb_3dmode": "anaglyph", "vb_anaglyph_preset": "disabled", "vb_color_mode": "black & red",
-                    "vb_right_analog_to_digital": "enabled"]
+                    "vb_vr": "disabled", "vb_right_analog_to_digital": "enabled"]
         default:
             return [:]
         }
