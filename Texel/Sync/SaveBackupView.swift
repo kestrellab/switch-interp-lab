@@ -129,6 +129,10 @@ struct SaveBackupView: View {
                     if !result.skippedGames.isEmpty {
                         text += "\n\n" + "Left out (not in your library): ".localized + result.skippedGames.joined(separator: ", ")
                     }
+                    if result.skippedSwitchSaves > 0 {
+                        text += "\n\n" + String(format: "Left out %lld Switch saves: start those games once on this device, then restore again.".localized,
+                                                result.skippedSwitchSaves)
+                    }
                     message = text
                 case .failure(let error): message = error.localizedDescription
                 }

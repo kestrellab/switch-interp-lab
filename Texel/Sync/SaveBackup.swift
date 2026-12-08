@@ -13,7 +13,9 @@ import ZIPFoundation
 ///
 /// Per-game files are named by the game's library id, which differs on another device or after a game is added
 /// again. Restoring matches each game of the backup to a game in this library by id, or else by title and console,
-/// and renames its files to match. Files of games that aren't in this library are left out.
+/// and renames its files to match. Files of games that aren't in this library are left out. Switch save folders are
+/// numbered per device too, so each goes to the local folder with the same owner (see SwitchSaves); a save whose
+/// game hasn't made a folder on this device yet is left out.
 enum SaveBackup {
     struct Manifest: Codable {
         struct Entry: Codable {
@@ -31,6 +33,7 @@ enum SaveBackup {
         var files = 0
         var games = 0
         var skippedGames: [String] = []
+        var skippedSwitchSaves = 0
     }
 
     enum Problem: LocalizedError {
@@ -149,6 +152,8 @@ enum SaveBackup {
                 var relative = String(path.dropFirst(filesPath.count))
                 while relative.hasPrefix("/") { relative.removeFirst() }
                 guard SyncedGame.safePath(relative) else { continue }
+                // Switch saves are matched by owner below, not by folder number.
+                if relative.hasPrefix(switchSaves + "/") { continue }
                 var components = relative.split(separator: "/").map(String.init)
                 var unmatched = false
                 for (index, component) in components.enumerated() {
@@ -167,7 +172,20 @@ enum SaveBackup {
                 plan.append((url, components.joined(separator: "/")))
             }
         }
-        guard !plan.isEmpty else {
+        // Switch save folders are numbered per device, so each one of the backup goes to the folder on this device
+        // with the same owner (game, save type and index), and only its committed copy is restored.
+        var switchPlan: [(key: String, data: URL, files: Int)] = []
+        let localSwitch = try SwitchSaves.folders(in: support)
+        for (key, folder) in try SwitchSaves.folders(in: files) {
+            let data = folder.appending(path: SwitchSaves.committed, directoryHint: .isDirectory)
+            if localSwitch[key] != nil {
+                switchPlan.append((key, data, max(1, count(in: data))))
+            } else {
+                result.skippedSwitchSaves += 1
+            }
+        }
+
+        guard !plan.isEmpty || !switchPlan.isEmpty else {
             result.skippedGames = skipped.sorted()
             return result
         }
@@ -184,6 +202,10 @@ enum SaveBackup {
                 try fm.moveItem(at: item.source, to: target)
             }
             result.files += 1
+        }
+        for item in switchPlan {
+            try SwitchSaves.install(key: item.key, staged: item.data, files: item.files, in: support)
+            result.files += item.files
         }
         result.games = touchedGames.count
         result.skippedGames = skipped.sorted()
