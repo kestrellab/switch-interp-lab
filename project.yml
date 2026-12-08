@@ -166,6 +166,10 @@ targets:
       - framework: Cores/stella_libretro.xcframework
         embed: true
         link: false
+      # Virtual Boy: Beetle VB.
+      - framework: Cores/mednafen_vb_libretro.xcframework
+        embed: true
+        link: false
       - framework: Cores/mgba_libretro.xcframework
         embed: true
         link: false

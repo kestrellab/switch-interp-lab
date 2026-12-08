@@ -106,6 +106,8 @@ struct OpenSourceComponent: Identifiable, Hashable {
               sourceURL: "https://github.com/libretro/beetle-ngp-libretro", frameworkName: "mednafen_ngp_libretro"),
         .init(id: "beetle-wswan", name: "Beetle WonderSwan (Mednafen)", role: "WonderSwan core", license: "GPL-2.0-or-later",
               sourceURL: "https://github.com/libretro/beetle-wswan-libretro", frameworkName: "mednafen_wswan_libretro"),
+        .init(id: "beetle-vb", name: "Beetle VB (Mednafen)", role: "Virtual Boy core", license: "GPL-2.0-or-later",
+              sourceURL: "https://github.com/libretro/beetle-vb-libretro", frameworkName: "mednafen_vb_libretro"),
         .init(id: "handy", name: "Handy", role: "Atari Lynx core", license: "Zlib",
               sourceURL: "https://github.com/libretro/libretro-handy", frameworkName: "handy_libretro"),
         .init(id: "stella", name: "Stella", role: "Atari 2600 core", license: "GPL-2.0-or-later",

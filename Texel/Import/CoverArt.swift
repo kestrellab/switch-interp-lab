@@ -168,6 +168,7 @@ actor CoverArt {
         case .pcEngine: "NEC_-_PC_Engine_-_TurboGrafx_16"
         case .atari2600: "Atari_-_2600"
         case .lynx: "Atari_-_Lynx"
+        case .virtualBoy: "Nintendo_-_Virtual_Boy"
         case .ngp: "SNK_-_Neo_Geo_Pocket_Color"
         case .wonderSwan: "Bandai_-_WonderSwan_Color"
         case .sg1000: "Sega_-_SG-1000"

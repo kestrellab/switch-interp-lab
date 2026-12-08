@@ -2,7 +2,7 @@ import SwiftUI
 
 /// Every console Texel organises games for. Order is release order and drives tab order.
 enum GameSystem: String, Codable, CaseIterable, Identifiable {
-    case atari2600, nes, sg1000, masterSystem, snes, pcEngine, genesis, segaCD, gb, lynx, gameGear, gbc, ngp, wonderSwan, n64, saturn, ps1, gba, ps2, gamecube, nds, psp, wii, n3ds, vita,
+    case atari2600, nes, sg1000, masterSystem, snes, pcEngine, genesis, segaCD, gb, lynx, gameGear, virtualBoy, gbc, ngp, wonderSwan, n64, saturn, ps1, gba, ps2, gamecube, nds, psp, wii, n3ds, vita,
          wiiu, dreamcast, nintendoSwitch
 
     var id: String { rawValue }
@@ -29,6 +29,7 @@ enum GameSystem: String, Codable, CaseIterable, Identifiable {
         case .gameGear: "Game Gear"
         case .atari2600: "Atari 2600"
         case .lynx: "Lynx"
+        case .virtualBoy: "Virtual Boy"
         case .ngp: "Neo Geo Pocket"
         case .wonderSwan: "WonderSwan"
         case .snes: "Super NES"
@@ -63,6 +64,7 @@ enum GameSystem: String, Codable, CaseIterable, Identifiable {
         case .gameGear: "GG"
         case .atari2600: "2600"
         case .lynx: "LYNX"
+        case .virtualBoy: "VB"
         case .ngp: "NGP"
         case .wonderSwan: "WS"
         case .snes: "SNES"
@@ -134,7 +136,7 @@ enum GameSystem: String, Codable, CaseIterable, Identifiable {
         case .nds, .n3ds: 1.1
         case .lynx, .ngp, .wonderSwan: 0.78
         case .psp, .nintendoSwitch: 0.58
-        case .atari2600, .nes, .sg1000, .masterSystem, .gameGear, .genesis, .saturn, .ps2, .gamecube, .wii, .vita, .wiiu: 0.71
+        case .atari2600, .nes, .sg1000, .masterSystem, .gameGear, .virtualBoy, .genesis, .saturn, .ps2, .gamecube, .wii, .vita, .wiiu: 0.71
         }
     }
 
@@ -151,6 +153,8 @@ enum GameSystem: String, Codable, CaseIterable, Identifiable {
         case .pcEngine: true
         // Stella, Handy, Beetle NeoPop and Beetle WonderSwan keep states of a few to a few hundred kilobytes.
         case .atari2600, .lynx, .ngp, .wonderSwan: true
+        // Beetle VB's state is about 200 KB (64 KB of RAM, 128 KB of video memory).
+        case .virtualBoy: true
         // Not the Sega CD: it runs on the Genesis core, whose states then also carry the Mega CD's 768 KB of RAM and its
         // second 68000, so continuous capture would cost far more there than on the cartridge consoles.
         default: false

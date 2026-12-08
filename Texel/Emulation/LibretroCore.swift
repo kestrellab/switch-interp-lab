@@ -108,6 +108,8 @@ final class LibretroCore {
         case handy = "handy_libretro"
         /// Atari 2600: Stella.
         case stella = "stella_libretro"
+        /// Virtual Boy: Beetle VB.
+        case vb = "mednafen_vb_libretro"
         /// SG-1000, Master System and Game Gear.
         case gearsystem = "gearsystem_libretro"
 
@@ -160,6 +162,7 @@ final class LibretroCore {
             case .wonderSwan: .wswan
             case .lynx: .handy
             case .atari2600: .stella
+            case .virtualBoy: .vb
             case .sg1000, .masterSystem, .gameGear: .gearsystem
             case .psp: .ppsspp
             case .vita: .vita

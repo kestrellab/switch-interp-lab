@@ -7,7 +7,7 @@ enum RomIdentifier {
         "nes", "fds", "unf", "sfc", "smc", "n64", "z64", "v64", "gb", "gbc", "gba", "nds", "dsi",
         "md", "gen", "smd", "cue", "ccd", "pbp", "chd", "m3u", "cso", "cdi", "gdi", "gcm", "gcz", "wbfs", "wad",
         "rvz", "wia", "wud", "wux", "wua", "rpx", "iso", "ciso", "bin", "3ds", "cci", "cia", "cxi", "3dsx", "elf", "pkg", "nsp", "nro", "xci",
-        "sms", "gg", "sg", "pce", "a26", "lnx", "lyx", "ngp", "ngc", "ngpc", "npc", "ws", "wsc", "pc2",
+        "sms", "gg", "sg", "pce", "a26", "lnx", "lyx", "ngp", "ngc", "ngpc", "npc", "ws", "wsc", "pc2", "vb", "vboy",
     ]
 
     static func isRom(_ url: URL) -> Bool {
@@ -34,6 +34,7 @@ enum RomIdentifier {
         case "lnx", "lyx": return .lynx
         case "ngp", "ngc", "ngpc", "npc": return .ngp
         case "ws", "wsc", "pc2": return .wonderSwan
+        case "vb", "vboy": return .virtualBoy
         case "m3u":
             guard let discs = try? DiscFiles.companions(of: url), let first = discs.first else { return nil }
             // Only follow disc images here. A playlist can name itself or another playlist.

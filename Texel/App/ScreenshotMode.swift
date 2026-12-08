@@ -73,6 +73,7 @@ extension ScreenshotMode {
         case .pcEngine: (256, 232, 4.0 / 3, 16, 0.5)
         case .atari2600: (160, 210, 4.0 / 3, 16, 0.004)
         case .lynx: (160, 102, 160.0 / 102, 16, 0.25)
+        case .virtualBoy: (384, 224, 384.0 / 224, 4, 1)
         case .ngp: (160, 152, 160.0 / 152, 16, 2)
         case .wonderSwan: (224, 144, 14.0 / 9, 16, 1)
         case .sg1000, .masterSystem: (256, 192, 4.0 / 3, 16, 0.25)

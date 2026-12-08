@@ -32,6 +32,7 @@ actor GameIdentifier {
         case .pcEngine: ("metadat/no-intro/NEC - PC Engine - TurboGrafx 16.dat", .checksum)
         case .atari2600: ("metadat/no-intro/Atari - 2600.dat", .checksum)
         case .lynx: ("metadat/no-intro/Atari - Lynx.dat", .checksum)
+        case .virtualBoy: ("metadat/no-intro/Nintendo - Virtual Boy.dat", .checksum)
         case .ngp: ("metadat/no-intro/SNK - Neo Geo Pocket Color.dat", .checksum)
         case .wonderSwan: ("metadat/no-intro/Bandai - WonderSwan Color.dat", .checksum)
         case .sg1000: ("metadat/no-intro/Sega - SG-1000.dat", .checksum)

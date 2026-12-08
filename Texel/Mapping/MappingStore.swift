@@ -109,6 +109,10 @@ extension GameSystem {
         case .atari2600:
             [(.b, "Fire"), (.select, "Select"), (.start, "Reset"), (.l, "Left difficulty A"), (.l2, "Left difficulty B"),
              (.r, "Right difficulty A"), (.r2, "Right difficulty B"), (.l3, "Color"), (.r3, "Black and white")]
+        // Beetle VB: A, B, L, R, Select, Start, and the right-hand d-pad on L2 (up), R3 (right), L3 (down) and R2 (left).
+        case .virtualBoy:
+            [(.a, "A"), (.b, "B"), (.l, "L"), (.r, "R"), (.select, "Select"), (.start, "Start"),
+             (.l2, "Right pad up"), (.r3, "Right pad right"), (.l3, "Right pad down"), (.r2, "Right pad left")]
         // Handy: A, B, the two option buttons on L and R, Start is Pause.
         case .lynx:
             [(.a, "A"), (.b, "B"), (.l, "Option 1"), (.r, "Option 2"), (.start, "Pause")]
@@ -160,7 +164,7 @@ extension GameSystem {
         switch self {
         case .dreamcast, .saturn, .ps1, .n64, .ps2, .psp, .gamecube, .wii, .wiiu, .nintendoSwitch, .n3ds: true
         // Not twin-stick, but they need L2, R2 (and the 2600 L3, R3) apart from L and R.
-        case .atari2600, .wonderSwan: true
+        case .atari2600, .wonderSwan, .virtualBoy: true
         default: false
         }
     }

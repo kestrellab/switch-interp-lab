@@ -52,7 +52,7 @@ extension LibretroCore.Kind {
 
     /// Cores whose picture is not square-pixelled: the frame is shown at the aspect ratio the core
     /// reports (4:3 or 16:9 for a 640 x 528 Wii frame) instead of at its pixel size.
-    var usesReportedAspect: Bool { [.flycast, .dolphin, .mesen, .mesens, .pcsx, .clownmdemu, .mupen, .beetleSaturn, .yabause, .gearsystem, .pceFast, .ngp, .wswan, .handy, .stella].contains(self) }
+    var usesReportedAspect: Bool { [.flycast, .dolphin, .mesen, .mesens, .pcsx, .clownmdemu, .mupen, .beetleSaturn, .yabause, .gearsystem, .pceFast, .ngp, .wswan, .handy, .stella, .vb].contains(self) }
 
     /// The device to plug into port 1 with `retro_set_controller_port_device`, for cores that start with
     /// nothing connected. Nil leaves the core's own default.
@@ -196,6 +196,11 @@ extension LibretroCore.Kind {
             guard let card = Self.pceSystemCards.first(where: { FileManager.default.fileExists(atPath: folder.appending(path: $0.file).path) })
             else { return [:] }
             return ["pce_fast_cdbios": card.option]
+        case .vb:
+            // One picture, not two: the left eye's, flat, in the console's own red on black. Beetle VB's default is
+            // side-by-side for a headset; its "anaglyph" mode with no colour preset gives the single eye.
+            return ["vb_3dmode": "anaglyph", "vb_anaglyph_preset": "disabled", "vb_color_mode": "black & red",
+                    "vb_right_analog_to_digital": "enabled"]
         default:
             return [:]
         }

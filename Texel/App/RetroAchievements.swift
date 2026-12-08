@@ -71,6 +71,7 @@ final class RetroAchievements {
         // are recognised.
         case .pcEngine: 8
         case .lynx: 13
+        case .virtualBoy: 28
         case .ngp: 14
         case .atari2600: 25
         case .wonderSwan: 53
@@ -80,7 +81,7 @@ final class RetroAchievements {
         }
     }
 
-    static let supportedSystems: [GameSystem] = [.atari2600, .nes, .sg1000, .masterSystem, .snes, .pcEngine, .gb, .lynx, .gameGear, .gbc, .ngp, .wonderSwan, .gba, .genesis, .segaCD, .saturn, .n64, .ps1, .nds, .psp, .dreamcast]
+    static let supportedSystems: [GameSystem] = [.atari2600, .nes, .sg1000, .masterSystem, .snes, .pcEngine, .gb, .lynx, .gameGear, .virtualBoy, .gbc, .ngp, .wonderSwan, .gba, .genesis, .segaCD, .saturn, .n64, .ps1, .nds, .psp, .dreamcast]
 
     private init() {
         kra_init(Self.send, Self.event)

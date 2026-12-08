@@ -124,6 +124,10 @@ struct PadStyle: Identifiable, Equatable {
             // The CX40 joystick and the wood-grain console: black, with the red fire button and silver switches.
             return make(shell: [0x2A2522, 0x13100E], corner: 20, dpad: 0x1C1C1E, face: 0xC8312B, key: 0x8E8F95, keyText: 0x1E1E22,
                         label: 0xE0B77A)
+        case .virtualBoy:
+            // The Virtual Boy pad: dark grey, black d-pads, grey A and B, red print.
+            return make(shell: [0x35363B, 0x18191C], corner: 40, dpad: 0x17171A, face: 0x55565C, faceText: 0xEDEDF0, key: 0x232327,
+                        keyText: 0xD5D6DA, label: 0xD8392F)
         case .lynx:
             // The Lynx II: dark grey, a black d-pad, grey A and B, black option buttons.
             return make(shell: [0x3A3B40, 0x1E1F23], corner: 40, dpad: 0x17171A, face: 0x6A6C73, faceText: 0xEDEDF0, key: 0x1C1C20,
@@ -195,6 +199,7 @@ struct PadStyle: Identifiable, Equatable {
         case .pcEngine: "Classic White"
         case .atari2600: "Wood Grain"
         case .lynx: "Carbon Black"
+        case .virtualBoy: "Carbon Black"
         case .ngp: "Carbon Black"
         case .wonderSwan: "Pearl White"
         case .wii: "Porcelain White"
@@ -504,6 +509,18 @@ struct PadSpec {
                 leftShoulders: [Key(label: "Diff A", pad: .l), Key(label: "Diff B", pad: .l2)],
                 rightShoulders: [Key(label: "Diff B", pad: .r2), Key(label: "Diff A", pad: .r)],
                 keys: [Key(label: "Select", pad: .select), Key(label: "Reset", pad: .start)])
+        case .virtualBoy:
+            // B and A low on the right; the right-hand d-pad above them, as four small arrows.
+            return PadSpec(
+                faces: [
+                    Face(label: "B", pad: .b, x: -34, y: 34, size: 52), Face(label: "A", pad: .a, x: 34, y: 14, size: 52),
+                    Face(label: "Right pad up", pad: .l2, x: 0, y: -74, size: 32, symbol: "arrowtriangle.up.fill"),
+                    Face(label: "Right pad left", pad: .r2, x: -32, y: -44, size: 32, symbol: "arrowtriangle.left.fill"),
+                    Face(label: "Right pad right", pad: .r3, x: 32, y: -44, size: 32, symbol: "arrowtriangle.right.fill"),
+                    Face(label: "Right pad down", pad: .l3, x: 0, y: -14, size: 32, symbol: "arrowtriangle.down.fill"),
+                ],
+                leftShoulders: [Key(label: "L", pad: .l)], rightShoulders: [Key(label: "R", pad: .r)],
+                keys: [Key(label: "Select", pad: .select), Key(label: "Start", pad: .start)])
         case .lynx:
             return PadSpec(
                 faces: [Face(label: "B", pad: .b, x: -34, y: 18, size: 56), Face(label: "A", pad: .a, x: 34, y: -18, size: 56)],
