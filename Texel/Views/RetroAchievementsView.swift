@@ -85,6 +85,44 @@ struct AchievementBanner: View {
     @State private var achievements = RetroAchievements.shared
 
     var body: some View {
+        VStack(spacing: 8) {
+            unlockBanner
+            HStack(alignment: .top) {
+                // Challenges in progress: their badges stay up until the achievement unlocks or the attempt fails.
+                HStack(spacing: 6) {
+                    ForEach(achievements.challenges) { challenge in
+                        AsyncImage(url: challenge.badgeURL) { image in image.resizable() } placeholder: { Color.white.opacity(0.1) }
+                            .frame(width: 32, height: 32)
+                            .clipShape(RoundedRectangle(cornerRadius: 6))
+                            .overlay(RoundedRectangle(cornerRadius: 6).stroke(.yellow.opacity(0.8), lineWidth: 1.5))
+                            .transition(.scale.combined(with: .opacity))
+                    }
+                }
+                Spacer(minLength: 8)
+                if let progress = achievements.progress {
+                    HStack(spacing: 8) {
+                        AsyncImage(url: progress.badgeURL) { image in image.resizable() } placeholder: { Color.white.opacity(0.1) }
+                            .frame(width: 28, height: 28)
+                            .clipShape(RoundedRectangle(cornerRadius: 6))
+                        Text(progress.text).font(.caption.weight(.semibold).monospacedDigit())
+                    }
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 8).padding(.vertical, 6)
+                    .background(.black.opacity(0.7), in: Capsule())
+                    .transition(.opacity)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(Text(verbatim: "\(progress.title), \(progress.text)"))
+                }
+            }
+            .padding(.horizontal, 12)
+            .padding(.top, achievements.banner == nil ? 12 : 0)
+        }
+        .allowsHitTesting(false)
+        .animation(.easeInOut(duration: 0.25), value: achievements.challenges)
+        .animation(.easeInOut(duration: 0.25), value: achievements.progress)
+    }
+
+    private var unlockBanner: some View {
         Group {
             if let unlock = achievements.banner {
                 HStack(spacing: 12) {
@@ -171,6 +209,12 @@ private struct GameAchievementsList: View {
                             Text(item.description).font(.footnote).foregroundStyle(.secondary)
                             if let date = item.unlockedAt {
                                 Text(date, format: .dateTime.day().month().year()).font(.caption).foregroundStyle(.secondary)
+                            } else if let progress = item.progress {
+                                HStack(spacing: 8) {
+                                    ProgressView(value: min(1, max(0, (item.progressPercent ?? 0) / 100)))
+                                        .frame(maxWidth: 120)
+                                    Text(progress).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                                }
                             }
                         }
                         Spacer()
@@ -181,7 +225,83 @@ private struct GameAchievementsList: View {
             } footer: {
                 Text("Softcore. Updated each time you play this game while signed in to RetroAchievements.")
             }
+            if let leaderboards = record.leaderboards, !leaderboards.isEmpty {
+                Section {
+                    ForEach(leaderboards) { board in
+                        NavigationLink { LeaderboardView(board: board) } label: {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(board.title).font(.body.weight(.semibold))
+                                if !board.description.isEmpty {
+                                    Text(board.description).font(.footnote).foregroundStyle(.secondary)
+                                }
+                            }
+                        }
+                    }
+                } header: {
+                    Text("Leaderboards")
+                } footer: {
+                    Text("RetroAchievements only records leaderboard scores in Hardcore, so scores from Kestrel Lab aren't sent. You can still see everyone's rankings.")
+                }
+            }
         }
         .navigationTitle(record.raTitle)
+    }
+}
+
+/// One leaderboard's rankings from RetroAchievements: the top 50, or the entries around you.
+private struct LeaderboardView: View {
+    let board: RetroAchievements.Leaderboard
+    @State private var aroundYou = false
+    @State private var entries: [RetroAchievements.LeaderboardEntry] = []
+    @State private var total = 0
+    @State private var problem: String?
+    @State private var loading = true
+
+    var body: some View {
+        List {
+            if RetroAchievements.shared.account != nil {
+                Picker("Show", selection: $aroundYou) {
+                    Text("Top 50").tag(false)
+                    Text("Around you").tag(true)
+                }
+                .pickerStyle(.segmented)
+                .listRowBackground(Color.clear)
+                .listRowInsets(EdgeInsets())
+            }
+            Section {
+                if loading {
+                    HStack { Spacer(); ProgressView(); Spacer() }
+                } else if let problem {
+                    Text(problem).foregroundStyle(.secondary)
+                } else if entries.isEmpty {
+                    Text(aroundYou ? "You have no score on this leaderboard." : "No scores yet.").foregroundStyle(.secondary)
+                } else {
+                    ForEach(entries) { entry in
+                        HStack(spacing: 12) {
+                            Text(verbatim: "\(entry.rank)").font(.body.monospacedDigit().weight(.semibold))
+                                .frame(minWidth: 36, alignment: .leading)
+                            Text(verbatim: entry.user).fontWeight(entry.isYou ? .bold : .regular)
+                            Spacer()
+                            Text(verbatim: entry.score).font(.body.monospacedDigit())
+                        }
+                        .foregroundStyle(entry.isYou ? Color.accentColor : .primary)
+                    }
+                }
+            } header: {
+                if !board.description.isEmpty { Text(board.description) }
+            } footer: {
+                if total > 0 { Text(String(format: "%lld entries".localized, total)) }
+            }
+        }
+        .navigationTitle(board.title)
+        .navigationBarTitleDisplayMode(.inline)
+        .task(id: aroundYou) {
+            loading = true
+            let result = await RetroAchievements.fetchLeaderboard(board.id, aroundYou: aroundYou)
+            entries = result.entries
+            total = result.total
+            problem = result.problem
+            loading = false
+        }
     }
 }

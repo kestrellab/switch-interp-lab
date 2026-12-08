@@ -169,7 +169,7 @@ struct PlayerView: View {
     private var menuItems: [MenuItem] {
         MenuItem.allCases.filter { item in
             switch item {
-            case .quickRewind: game.system.supportsRewind
+            case .quickRewind: game.system.rewindAvailable
             case .rewind: game.system.supportsSaveStates
             case .cheats: game.system.cheatDirectory != nil
             case .controllerLook: showsTouchPad
@@ -388,7 +388,7 @@ struct PlayerView: View {
             #endif
         }
         .onChange(of: pro.isPro) { _, enabled in
-            session.setRewindEnabled(enabled && game.system.supportsRewind)
+            session.setRewindEnabled(enabled && game.system.rewindAvailable)
         }
         .observeDuoHinge { closed, partial in
             hingeClosed = closed
@@ -492,7 +492,7 @@ struct PlayerView: View {
                         .background(.black.opacity(0.5), in: Capsule())
                 }
                 Spacer()
-                if pad.isConnected, game.system.supportsRewind {
+                if pad.isConnected, game.system.rewindAvailable {
                     Button(action: openQuickRewind) {
                         Image(systemName: "backward.fill")
                             .font(.system(size: 14, weight: .bold))
@@ -578,7 +578,7 @@ struct PlayerView: View {
                 menuRow(.exit, "Exit game", "xmark")
             }
             .environment(\.pauseTiles, true)
-            if game.system.supportsRewind {
+            if game.system.rewindAvailable {
                 menuRow(.quickRewind, pro.isPro ? "Rewind" : "Rewind · Pro", "gobackward")
             }
             HStack(spacing: 6) {
@@ -1005,7 +1005,7 @@ struct PlayerView: View {
     }
 
     private func openQuickRewind() {
-        guard game.system.supportsRewind, !showQuickRewind, !showRewind, layoutDraft == nil,
+        guard game.system.rewindAvailable, !showQuickRewind, !showRewind, layoutDraft == nil,
               paywallFeature == nil, session.phase == .running || showMenu else { return }
         guard pro.isPro else {
             if !showMenu { toggleMenu() }
@@ -1109,7 +1109,7 @@ struct PlayerView: View {
         if game.system != .vita { library.markPlayed(game) }
         session.input.mapping = mappings.active(for: game, isPro: pro.isPro)
         // Quick rewind keeps the last half minute in memory while playing; only Pro uses it.
-        session.setRewindEnabled(pro.isPro && game.system.supportsRewind)
+        session.setRewindEnabled(pro.isPro && game.system.rewindAvailable)
         applyControllerPreference()
         session.setPhoneMotion(phoneMotion.wrappedValue && game.system == .wii)
         session.setSwing(stickSwing.wrappedValue && game.system == .wii)

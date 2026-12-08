@@ -53,10 +53,37 @@ typedef struct kra_achievement {
     char description[512];
     char badge_url[256];
     char locked_badge_url[256];
+    /// "3/10" or "30%" for achievements that count toward a target; empty otherwise.
+    char progress[24];
+    float progress_percent;
 } kra_achievement;
 
 /// The loaded game's achievements (core set, without unofficial). Fills up to `capacity`; returns how many there are.
 int kra_achievements(kra_achievement *out, int capacity);
+typedef struct kra_leaderboard {
+    uint32_t id;
+    int lower_is_better;
+    char title[256];
+    char description[512];
+} kra_leaderboard;
+
+/// The loaded game's leaderboards. Fills up to `capacity`; returns how many there are.
+int kra_leaderboards(kra_leaderboard *out, int capacity);
+
+typedef struct kra_leaderboard_entry {
+    uint32_t rank;
+    int64_t submitted;
+    int is_user;
+    char user[64];
+    char score[32];
+} kra_leaderboard_entry;
+
+/// Finished leaderboard fetch; `entries` is only valid during the call. total is the number of entries on the server.
+typedef void (*kra_entries_fn)(int result, const char *message, const kra_leaderboard_entry *entries, int count,
+                               int total, void *context);
+/// Fetches the top `count` entries, or `count` entries around the signed-in user. Needs a sign-in, not a loaded game.
+void kra_fetch_leaderboard(uint32_t leaderboard_id, int around_user, uint32_t count, kra_entries_fn done, void *context);
+
 /// The loaded game's RetroAchievements id and title; false when no game is loaded.
 int kra_game(uint32_t *id, char *title, size_t title_size);
 
