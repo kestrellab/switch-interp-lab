@@ -76,6 +76,26 @@ jobs:
           if ! "$perf" --version > /dev/null 2>&1; then echo "perf not available" | tee -a "$GITHUB_STEP_SUMMARY"; exit 0; fi
           "$perf" stat -e cycles,instructions,branches,branch-misses,L1-dcache-load-misses -o lab/out/perf-stat.txt -- \
             lab/out/lab bench --lib lab/out/new.engine --kernels lab/out/kernels.bin --reps 3 > /dev/null || true
+          # Small loop (vm) against game-sized code (bigcode): where the extra cost of a big program goes.
+          for k in vm bigcode; do
+            "$perf" stat -e cycles,instructions,branches,branch-misses,L1-dcache-load-misses,L1-icache-load-misses \
+              -o lab/out/perf-stat-$k.txt -- \
+              lab/out/lab bench --lib lab/out/new.engine --kernels lab/out/kernels.bin --reps 3 --only $k > /dev/null || true
+            { echo "### perf stat, $k only"; echo '```'; grep -E 'cycles|instructions|branch|L1' lab/out/perf-stat-$k.txt || true
+              echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          done
+          # Where bigcode's branch mispredictions and data cache misses happen, by handler and by instruction.
+          for ev in branch-misses L1-dcache-load-misses; do
+            "$perf" record -e $ev -c 2003 -o lab/out/perf-$ev.data -- \
+              lab/out/lab bench --lib lab/out/new.engine --kernels lab/out/kernels.bin --reps 3 --only bigcode > /dev/null || true
+            "$perf" report -i lab/out/perf-$ev.data --stdio --sort symbol --percent-limit 0.3 2> /dev/null \
+              | grep -v '^#' | grep -v '^$' > lab/out/perf-bigcode-$ev-symbols.txt || true
+            for sym in $(grep -o 'a64_op_[a-z0-9_]*' lab/out/perf-bigcode-$ev-symbols.txt | head -8); do
+              echo "==== $sym" >> lab/out/perf-bigcode-$ev-annotate.txt
+              "$perf" annotate -i lab/out/perf-$ev.data --stdio -s "$sym" 2> /dev/null | grep -v '^\s*$' | head -70 \
+                >> lab/out/perf-bigcode-$ev-annotate.txt || true
+            done
+          done
           "$perf" record -F 4999 -o lab/out/perf.data -- \
             lab/out/lab bench --lib lab/out/new.engine --kernels lab/out/kernels.bin --reps 3 > /dev/null
           "$perf" report -i lab/out/perf.data --stdio --sort symbol --percent-limit 0.5 2> /dev/null \

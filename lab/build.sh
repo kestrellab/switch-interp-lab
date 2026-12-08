@@ -75,8 +75,10 @@ kflags=(--target=aarch64-none-elf -march=armv8-a -mtune=cortex-a57 -O2 -ffreesta
 kclang=clang
 if [[ "$os" == Darwin ]]; then kclang="$llvm_bin/clang"; fi
 "$kclang" "${kflags[@]}" -c "$root/lab/kernels/kernels.c" -o "$out/kernels.o"
+python3 "$root/lab/kernels/gen_bigcode.py" > "$out/bigcode.c"
+"$kclang" "${kflags[@]}" -Wno-unused-variable -c "$out/bigcode.c" -o "$out/bigcode.o"
 "$kclang" --target=aarch64-none-elf -c "$root/lab/kernels/start.S" -o "$out/start.o"
-"$lld_bin/ld.lld" -T "$root/lab/kernels/kernel.ld" -static --no-pie -o "$out/kernels.elf" "$out/start.o" "$out/kernels.o"
+"$lld_bin/ld.lld" -T "$root/lab/kernels/kernel.ld" -static --no-pie -o "$out/kernels.elf" "$out/start.o" "$out/kernels.o"     "$out/bigcode.o"
 "$llvm_bin/llvm-objcopy" -O binary "$out/kernels.elf" "$out/kernels.bin"
 "$llvm_bin/llvm-objdump" -d --no-show-raw-insn "$out/kernels.elf" > "$out/kernels.dis"
 
