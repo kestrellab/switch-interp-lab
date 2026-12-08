@@ -305,7 +305,8 @@ struct WiiUPlayerView: View {
             menuHold?.cancel()
             menuHold = nil
         }
-        .statusBarHidden()
+        .statusBarHidden(!KestrelLabs.statusBarWhilePlaying)
+        .showsTouchesIfEnabled()
         .observeDuoHinge { closed, partial in
             hingeClosed = closed
             hingePartiallyOpen = partial

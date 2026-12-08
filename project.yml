@@ -212,6 +212,7 @@ targets:
           NSAllowsLocalNetworking: true
         NSAppleMusicUsageDescription: Show the current song and artist, and control Apple Music playback while you play.
         NSPhotoLibraryAddUsageDescription: Kestrel Lab saves game screenshots to Photos when you choose Save Screenshot.
+        NSPhotoLibraryUsageDescription: With Kestrel Labs › Screenshots album on, Kestrel Lab keeps your game screenshots together in a Kestrel Lab album.
         NSMotionUsageDescription: Wii and Vita games can use your iPhone’s tilt and rotation as controls.
         # The Wii U and PS2 cores link SDL, which can use a microphone, camera and Bluetooth; App Store processing requires
         # these strings even though iOS only asks when a game uses one of them.

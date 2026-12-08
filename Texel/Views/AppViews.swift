@@ -165,6 +165,11 @@ struct SettingsView: View {
                     NavigationLink { SaveBackupView() } label: { Label("Save backup", systemImage: "archivebox") }
                 }
                 Section {
+                    NavigationLink { KestrelLabsView() } label: { Label("Kestrel Labs", systemImage: "flask") }
+                } footer: {
+                    Text("Experimental features you can turn on.")
+                }
+                Section {
                     Button { showOnboarding = true } label: { Label("Welcome tour", systemImage: "hand.wave") }
                         .accessibilityIdentifier("settings.welcomeTour")
                     NavigationLink { AddingGamesGuide() } label: { Label("Adding games", systemImage: "questionmark.circle") }

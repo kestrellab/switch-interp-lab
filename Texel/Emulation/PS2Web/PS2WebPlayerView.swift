@@ -235,7 +235,8 @@ struct PS2WebPlayerView: View {
         .modifier(InGameControls(game: game, presented: $showControlSettings, supportsImports: false))
         .onChange(of: showMenu) { if !showMenu { exitConfirmation.dismiss() } }
         .sheet(isPresented: $showPreferences) { Group { GamePreferencesView(game: game) }.texelEnvironment() }
-        .statusBarHidden()
+        .statusBarHidden(!KestrelLabs.statusBarWhilePlaying)
+        .showsTouchesIfEnabled()
         .persistentSystemOverlays(.hidden)
         .onAppear(perform: begin)
         .recordsFrameRate(game: game.id, running: !showMenu && scenePhase == .active) { session.measuredFPS }

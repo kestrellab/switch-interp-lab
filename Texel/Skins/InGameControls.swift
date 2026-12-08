@@ -353,7 +353,7 @@ struct OverlayLayoutEditor: View {
             #endif
             if !seenTutorial { tutorialStep = 0 }
         }
-        .statusBarHidden()
+        .statusBarHidden(!KestrelLabs.statusBarWhilePlaying)
         .persistentSystemOverlays(.hidden)
     }
 

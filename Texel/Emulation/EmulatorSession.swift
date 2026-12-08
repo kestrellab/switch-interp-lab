@@ -503,7 +503,7 @@ final class EmulatorSession {
             let directMetal = kind == .armsx2 && core.setPS2MetalLayer != nil
                 && core.pausePS2Metal != nil && core.capturePS2Metal != nil
                 && environment["TEXEL_DIRECT_METAL"] != "0"
-                && GameIdentifier.serial(primary: fileURL, extras: [], system: .ps2) == "SCUS97399"
+                && (KestrelLabs.ps2MetalEverywhere || GameIdentifier.serial(primary: fileURL, extras: [], system: .ps2) == "SCUS97399")
                 && Self.canLoadPS2MetalShaders()
             #else
             let directMetal = false

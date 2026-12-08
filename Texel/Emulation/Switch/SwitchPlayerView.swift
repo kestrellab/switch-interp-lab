@@ -246,7 +246,8 @@ struct SwitchPlayerView: View {
         }
         .foregroundStyle(.white)
         .preferredColorScheme(.dark)
-        .statusBarHidden()
+        .statusBarHidden(!KestrelLabs.statusBarWhilePlaying)
+        .showsTouchesIfEnabled()
         .observeDuoHinge { closed, partial in
             hingeClosed = closed
             hingePartiallyOpen = partial

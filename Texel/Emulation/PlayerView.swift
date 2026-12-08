@@ -350,7 +350,8 @@ struct PlayerView: View {
         .environment(\.vitaUsesBothPanels, game.system == .vita && vitaTouchMode == .both)
         .modifier(InGameControls(game: game, presented: $showControlSettings))
         .sheet(item: $paywallFeature) { presented in Group { PaywallView(highlight: presented) }.texelEnvironment() }
-        .statusBarHidden()
+        .statusBarHidden(!KestrelLabs.statusBarWhilePlaying)
+        .showsTouchesIfEnabled()
         .persistentSystemOverlays(.hidden)
         .focusable()
         .focusEffectDisabled()

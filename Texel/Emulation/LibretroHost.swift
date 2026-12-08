@@ -100,7 +100,9 @@ extension LibretroCore.Kind {
             // Use the same PS2 machine on the device and in simulator picture checks.
             return ["armsx2_renderer": "Vulkan", "armsx2_cpu_mode": "Interpreter", "armsx2_mtvu": "enabled",
                     "armsx2_fast_boot": "enabled", "armsx2_instant_vu1": "enabled",
-                    "armsx2_ee_fpu": "Native", "armsx2_gs_queue_mode": "Park", "armsx2_speedups": "Auto"]
+                    "armsx2_ee_fpu": "Native", "armsx2_gs_queue_mode": "Park",
+                    // Kestrel Labs can turn the speed-ups on for every game; a game's own setting is applied after this.
+                    "armsx2_speedups": KestrelLabs.ps2SpeedupsEverywhere ? "Enabled" : "Auto"]
         case .ppsspp:
             // "IR JIT" is the core's name for its IR interpreter, which maps no executable memory. It is the
             // mode an App Store build has to use, so it is the default everywhere and what gets measured.
