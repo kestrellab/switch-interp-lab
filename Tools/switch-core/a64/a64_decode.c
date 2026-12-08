@@ -1297,6 +1297,27 @@ static bool a64_fold_constant(A64Op *prev, const A64Op *rec) {
     return true;
 }
 
+// A constant followed by a load through it into the same register (ADRP x8, sym; LDR x8, [x8, #o], how a global is
+// read) is a load from a known address: the load's record takes the constant's place, with the address in imm and the
+// offset in aux (see a64_op_ldr64_abs). Returns true when prev became the load.
+static bool a64_fold_constant_load(A64Op *prev, const A64Op *rec) {
+    if (prev->handler != a64_op_movi64 || prev->rd >= 31u || rec->rd != prev->rd || rec->rn != prev->rd) return false;
+    A64Handler h;
+    if (rec->handler == a64_op_ldr64_uimm) h = a64_op_ldr64_abs;
+    else if (rec->handler == a64_op_ldr32_uimm) h = a64_op_ldr32_abs;
+    else if (rec->handler == a64_op_ldrsw_uimm) h = a64_op_ldrsw_abs;
+    else if (rec->handler == a64_op_ldrb_uimm) h = a64_op_ldrb_abs;
+    else return false;
+    if (rec->imm > 0xFFFFFFFFu) return false; // unsigned offsets only (LDUR's negative ones stay as they are)
+    uint64_t value = prev->imm;
+    *prev = *rec;
+    prev->handler = h;
+    prev->rn = A64_REG_XZR_R;
+    prev->imm = value + rec->imm;
+    prev->aux = (uint32_t)rec->imm;
+    return true;
+}
+
 // "CMP (SUBS to the zero register); B.cond" and "FCMP; B.cond" run in one handler: the compare's record becomes the
 // fused one and takes the branch's condition and target. Returns true when cmp and br were fused.
 static bool a64_fuse_compare_branch(A64Op *cmp, const A64Op *br) {
@@ -1615,7 +1636,7 @@ retry:;
             continue;
         }
         // A constant's later instructions go into its first record.
-        if (total_ops > 0u && a64_fold_constant(rec - 1, rec)) {
+        if (total_ops > 0u && (a64_fold_constant(rec - 1, rec) || a64_fold_constant_load(rec - 1, rec))) {
             done[total_ops - 1u] = (uint8_t)count;
             if ((cur_pc & 4095u) == 0u) break;
             continue;

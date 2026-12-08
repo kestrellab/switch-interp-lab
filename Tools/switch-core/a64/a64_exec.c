@@ -1326,6 +1326,15 @@ A64_CC void a64_op_##NAME(A64State *s, const A64Op *op) { \
 }
 A64_GPR_LOAD_OP(ldr64_uimm, uint64_t, v)
 A64_GPR_LOAD_OP(ldr32_uimm, uint32_t, (uint64_t)v)
+
+// A load from a constant address: ADRP xA (or another constant into xA) then LDR xA, [xA, #o] in one record
+// (a64_fold_constant_load in a64_decode.c). imm = the address, aux = o, rn = the zero register. The register is
+// overwritten by the load, so only a fault shows the constant: the slow path puts it back (imm - o) before stopping.
+#define A64_ABS_LOAD_OP(NAME, TYPE, EXPR) A64_NOINLINE static A64_CC void a64_slow_##NAME(A64State *s, const A64Op *op) {     TYPE v = 0;     if (!a64_read_slow(s, op->imm, &v, sizeof(TYPE))) { s->x[op->rd] = op->imm - op->aux; s->pc = op->imm2; return; }     s->x[op->rd] = (EXPR);     A64_NEXT(); } A64_CC void a64_op_##NAME(A64State *s, const A64Op *op) {     const uint8_t *p;     if (A64_UNLIKELY(!a64_pred_read_hit(s, op, op->imm, sizeof(TYPE), &p))) A64_GO_SLOW(a64_slow_##NAME);     TYPE v;     memcpy(&v, p, sizeof(TYPE));     s->x[op->rd] = (EXPR);     A64_NEXT(); }
+A64_ABS_LOAD_OP(ldr64_abs, uint64_t, v)
+A64_ABS_LOAD_OP(ldr32_abs, uint32_t, (uint64_t)v)
+A64_ABS_LOAD_OP(ldrsw_abs, uint32_t, (uint64_t)(int64_t)(int32_t)v)
+A64_ABS_LOAD_OP(ldrb_abs, uint8_t, (uint64_t)v)
 A64_GPR_LOAD_OP(ldrb_uimm, uint8_t, (uint64_t)v)
 A64_GPR_LOAD_OP(ldrsw_uimm, uint32_t, (uint64_t)(int64_t)(int32_t)v)
 A64_GPR_STORE_OP(str64_uimm, uint64_t)
