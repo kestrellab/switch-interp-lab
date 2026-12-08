@@ -16,6 +16,15 @@ enum KestrelLabs {
     static var showTouches: Bool { UserDefaults.standard.bool(forKey: showTouchesKey) }
     static var screenshotAlbum: Bool { UserDefaults.standard.bool(forKey: screenshotAlbumKey) }
     static var statusBarWhilePlaying: Bool { UserDefaults.standard.bool(forKey: statusBarKey) }
+    static let heavyRewindKey = "labs.heavyRewind"
+    static var heavyRewind: Bool { UserDefaults.standard.bool(forKey: heavyRewindKey) }
+}
+
+extension GameSystem {
+    /// Consoles whose save states are too large for rewind by default; Kestrel Labs can turn it on for them.
+    var labsRewind: Bool { self == .n64 || self == .psp || self == .dreamcast }
+    /// Rewind for this console, counting the Kestrel Labs switch.
+    var rewindAvailable: Bool { supportsRewind || (labsRewind && KestrelLabs.heavyRewind) }
 }
 
 struct KestrelLabsView: View {
@@ -24,6 +33,7 @@ struct KestrelLabsView: View {
     @AppStorage(KestrelLabs.showTouchesKey) private var showTouches = false
     @AppStorage(KestrelLabs.screenshotAlbumKey) private var screenshotAlbum = false
     @AppStorage(KestrelLabs.statusBarKey) private var statusBar = false
+    @AppStorage(KestrelLabs.heavyRewindKey) private var heavyRewind = false
 
     var body: some View {
         Form {
@@ -44,6 +54,9 @@ struct KestrelLabsView: View {
                 row("Status bar while playing", symbol: "battery.75percent",
                     detail: "Shows the time, battery and signal at the top of the screen while you play.",
                     isOn: $statusBar)
+                row("Rewind on N64, PSP and Dreamcast", symbol: "gobackward",
+                    detail: "Keeps rewind history on these consoles too. Their save states are large, so rewind saves less often, and it turns itself off in a game if saving slows the game down. Starts with the next game you open.",
+                    isOn: $heavyRewind)
             } header: {
                 Text("Features")
             } footer: {

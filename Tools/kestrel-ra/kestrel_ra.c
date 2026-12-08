@@ -77,6 +77,20 @@ static void on_event(const rc_client_event_t *event, rc_client_t *c) {
         event_sink(event->type, a->id, a->title, a->description, badge, a->points);
         break;
     }
+    case RC_CLIENT_EVENT_ACHIEVEMENT_PROGRESS_INDICATOR_SHOW:
+    case RC_CLIENT_EVENT_ACHIEVEMENT_PROGRESS_INDICATOR_UPDATE:
+    case RC_CLIENT_EVENT_ACHIEVEMENT_CHALLENGE_INDICATOR_SHOW: {
+        char badge[256];
+        image_url(a, RC_CLIENT_ACHIEVEMENT_STATE_UNLOCKED, badge, sizeof badge);
+        event_sink(event->type, a->id, a->title, a->measured_progress, badge, a->points);
+        break;
+    }
+    case RC_CLIENT_EVENT_ACHIEVEMENT_PROGRESS_INDICATOR_HIDE:
+        event_sink(event->type, 0, "", "", "", 0);
+        break;
+    case RC_CLIENT_EVENT_ACHIEVEMENT_CHALLENGE_INDICATOR_HIDE:
+        event_sink(event->type, a ? a->id : 0, "", "", "", 0);
+        break;
     case RC_CLIENT_EVENT_GAME_COMPLETED: {
         const rc_client_game_t *game = rc_client_get_game_info(client);
         event_sink(event->type, 0, game ? game->title : "", "", game && game->badge_url ? game->badge_url : "", 0);
@@ -238,12 +252,75 @@ int kra_achievements(kra_achievement *out, int capacity) {
             item->unlock_time = (int64_t)a->unlock_time;
             copy_text(item->title, sizeof item->title, a->title);
             copy_text(item->description, sizeof item->description, a->description);
+            copy_text(item->progress, sizeof item->progress, a->measured_progress);
+            item->progress_percent = a->measured_percent;
             image_url(a, RC_CLIENT_ACHIEVEMENT_STATE_UNLOCKED, item->badge_url, sizeof item->badge_url);
             image_url(a, RC_CLIENT_ACHIEVEMENT_STATE_ACTIVE, item->locked_badge_url, sizeof item->locked_badge_url);
         }
     }
     rc_client_destroy_achievement_list(list);
     return count;
+}
+
+int kra_leaderboards(kra_leaderboard *out, int capacity) {
+    if (!client || !rc_client_get_game_info(client)) return 0;
+    rc_client_leaderboard_list_t *list = rc_client_create_leaderboard_list(client, RC_CLIENT_LEADERBOARD_LIST_GROUPING_NONE);
+    if (!list) return 0;
+    int count = 0;
+    for (uint32_t b = 0; b < list->num_buckets; b++) {
+        const rc_client_leaderboard_bucket_t *bucket = &list->buckets[b];
+        for (uint32_t i = 0; i < bucket->num_leaderboards; i++, count++) {
+            if (count >= capacity) continue;
+            const rc_client_leaderboard_t *l = bucket->leaderboards[i];
+            kra_leaderboard *item = &out[count];
+            item->id = l->id;
+            item->lower_is_better = l->lower_is_better;
+            copy_text(item->title, sizeof item->title, l->title);
+            copy_text(item->description, sizeof item->description, l->description);
+        }
+    }
+    rc_client_destroy_leaderboard_list(list);
+    return count;
+}
+
+typedef struct {
+    kra_entries_fn done;
+    void *context;
+} pending_entries;
+
+static void on_entries(int result, const char *message, rc_client_leaderboard_entry_list_t *list, rc_client_t *c,
+                       void *userdata) {
+    (void)c;
+    pending_entries *pending = userdata;
+    int count = (result == RC_OK && list) ? (int)list->num_entries : 0;
+    kra_leaderboard_entry *entries = count ? calloc((size_t)count, sizeof *entries) : NULL;
+    for (int i = 0; i < count && entries; i++) {
+        const rc_client_leaderboard_entry_t *e = &list->entries[i];
+        entries[i].rank = e->rank;
+        entries[i].submitted = (int64_t)e->submitted;
+        entries[i].is_user = list->user_index == i;
+        copy_text(entries[i].user, sizeof entries[i].user, e->user);
+        copy_text(entries[i].score, sizeof entries[i].score, e->display);
+    }
+    pending->done(result, message, entries, entries ? count : 0,
+                  (result == RC_OK && list) ? (int)list->total_entries : 0, pending->context);
+    free(entries);
+    if (list) rc_client_destroy_leaderboard_entry_list(list);
+    free(pending);
+}
+
+void kra_fetch_leaderboard(uint32_t leaderboard_id, int around_user, uint32_t count, kra_entries_fn done, void *context) {
+    if (!client) {
+        done(-1, "Not signed in", NULL, 0, 0, context);
+        return;
+    }
+    pending_entries *pending = malloc(sizeof *pending);
+    pending->done = done;
+    pending->context = context;
+    if (around_user)
+        rc_client_begin_fetch_leaderboard_entries_around_user(client, leaderboard_id, count, on_entries, pending);
+    else
+        rc_client_begin_fetch_leaderboard_entries(client, leaderboard_id, 1, count, on_entries, pending);
 }
 
 int kra_game(uint32_t *id, char *title, size_t title_size) {

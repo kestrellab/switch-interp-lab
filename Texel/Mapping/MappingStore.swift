@@ -120,7 +120,7 @@ extension GameSystem {
 
     /// A pair of triggers can open rewind when the console and the player's custom bindings leave it available.
     func allowsTriggerRewind(using profile: MappingProfile?) -> Bool {
-        guard supportsRewind, !padButtons.contains(where: { $0.button == .l2 || $0.button == .r2 }) else { return false }
+        guard rewindAvailable, !padButtons.contains(where: { $0.button == .l2 || $0.button == .r2 }) else { return false }
         return [PadSource.l2, .r2].allSatisfy { source in
             guard let target = profile?.target(for: source) else { return true }
             return target == source.standardTarget(for: self)

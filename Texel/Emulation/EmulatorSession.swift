@@ -385,6 +385,11 @@ final class EmulatorSession {
     }
     @ObservationIgnored private var lastHistoryFrame = 0
     @ObservationIgnored private var rewindFrame = 0
+    /// Frames between rewind captures. Kestrel Labs rewind on large-state consoles starts at half the rate and slows
+    /// down further, or stops for the game, when capturing takes too long.
+    @ObservationIgnored private var historyInterval = RewindHistory.interval
+    @ObservationIgnored private var heavyRewind = false
+    @ObservationIgnored private var slowCaptures = 0
     /// RetroAchievements runs for this game (signed in and a supported console); only then does each frame check it.
     @ObservationIgnored private var achievementsActive = false
     var rewindTime: Double { withCore { Double(self.rewindFrame) / self.fps } }
@@ -463,7 +468,10 @@ final class EmulatorSession {
             // Cores that open the file themselves get only its path.
             romData = kind.needsFullPath ? Data() : try Data(contentsOf: fileURL, options: .mappedIfSafe)
             gameID = game.id
-            history.clear()
+            heavyRewind = game.system.labsRewind
+            history.configure(heavy: heavyRewind)
+            historyInterval = heavyRewind ? RewindHistory.interval * 2 : RewindHistory.interval
+            slowCaptures = 0
             lastHistoryFrame = 0
             rewindFrame = 0
             let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -784,7 +792,7 @@ final class EmulatorSession {
                 }
             }
             rewindFrame += steps
-            if !stopFlag, historyEnabled, !history.isUnavailable, rewindFrame - lastHistoryFrame >= RewindHistory.interval {
+            if !stopFlag, historyEnabled, !history.isUnavailable, rewindFrame - lastHistoryFrame >= historyInterval {
                 lastHistoryFrame = rewindFrame
                 recordHistory()
             }
@@ -1154,9 +1162,28 @@ final class EmulatorSession {
 
     /// Adds the current moment to the quick-rewind history. Emulation thread only, between frames.
     private func recordHistory() {
+        let start = heavyRewind ? CACurrentMediaTime() : 0
         guard let core, let state = serializedState(core) else { return }
         if usesHardwareRender { refreshHardwareSnapshot() }
         history.append(state, image: lastImage, frame: rewindFrame, fps: fps)
+        guard heavyRewind else { return }
+        // A capture costing more than half a frame shows as a hitch: capture half as often, down to once every two
+        // seconds, and give up on rewind for this game if it is still slow then.
+        let budget = 0.5 / max(fps, 1)
+        if CACurrentMediaTime() - start > budget {
+            slowCaptures += 1
+            if slowCaptures >= 3 {
+                slowCaptures = 0
+                if historyInterval >= RewindHistory.interval * 8 {
+                    history.markTooSlow()
+                    NSLog("kestrel rewind: turned off for this game, capture too slow")
+                } else {
+                    historyInterval *= 2
+                }
+            }
+        } else if slowCaptures > 0 {
+            slowCaptures -= 1
+        }
     }
 
     private func numberOnDisc(at index: UInt32) -> Int {

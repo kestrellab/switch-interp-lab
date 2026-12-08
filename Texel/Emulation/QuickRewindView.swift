@@ -108,7 +108,9 @@ struct QuickRewindView: View {
             } else {
                 VStack(spacing: 8) {
                     Image(systemName: "clock.arrow.circlepath").font(.title2)
-                    Text(current != nil ? "Preview unavailable" : session.history.isUnavailable
+                    Text(current != nil ? "Preview unavailable" : session.history.wasTooSlow
+                         ? "Rewind is off for this game: saving its state slowed the game down."
+                         : session.history.isUnavailable
                          ? "Rewind isn’t available for this console yet." : "Play a little longer to build rewind history.")
                         .font(.callout).multilineTextAlignment(.center)
                 }

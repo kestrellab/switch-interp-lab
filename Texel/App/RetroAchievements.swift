@@ -32,6 +32,25 @@ final class RetroAchievements {
         var unlockedAt: Date?
         var badgeURL: URL?
         var lockedBadgeURL: URL?
+        /// "3/10" or "30%" for an achievement that counts toward a target.
+        var progress: String?
+        var progressPercent: Double?
+    }
+
+    struct Leaderboard: Codable, Identifiable, Hashable {
+        var id: Int
+        var title: String
+        var description: String
+        var lowerIsBetter: Bool
+    }
+
+    struct LeaderboardEntry: Identifiable, Hashable {
+        var id: String { user }
+        var rank: Int
+        var user: String
+        var score: String
+        var submitted: Date?
+        var isYou: Bool
     }
 
     /// What the game page shows: the achievement list from the last time this game was played.
@@ -39,7 +58,22 @@ final class RetroAchievements {
         var raGameID: Int
         var raTitle: String
         var achievements: [Achievement]
+        var leaderboards: [Leaderboard]?
         var updated: Date
+    }
+
+    /// The counter shown while the player gets closer to an achievement ("3/10"); rcheevos hides it after 2 seconds.
+    struct Progress: Equatable {
+        var achievementID: Int
+        var title: String
+        var text: String
+        var badgeURL: URL?
+    }
+
+    /// An achievement that unlocks if the player keeps it up (a no-damage run, for example): its badge shows meanwhile.
+    struct Challenge: Identifiable, Equatable {
+        var id: Int
+        var badgeURL: URL?
     }
 
     private(set) var account: Account?
@@ -49,6 +83,8 @@ final class RetroAchievements {
     private(set) var signingIn = false
     /// Shown in the player while it is set; cleared by the banner.
     var banner: Unlock?
+    private(set) var progress: Progress?
+    private(set) var challenges: [Challenge] = []
 
     /// Consoles rcheevos can check with the cores Kestrel Lab uses.
     static func consoleID(for system: GameSystem) -> UInt32? {
@@ -149,8 +185,15 @@ final class RetroAchievements {
 
     /// Called with the core still loaded (under the session's core lock).
     func gameStopped() {
+        // Keep the progress counters of this session for the game page.
+        let record = Self.currentRecord()
         kra_unload_game()
-        DispatchQueue.main.async { self.currentGame = nil }
+        DispatchQueue.main.async {
+            if let game = self.currentGame, let record { Self.saveRecord(record, for: game) }
+            self.currentGame = nil
+            self.progress = nil
+            self.challenges = []
+        }
     }
 
     private func gameReady(_ game: UUID) {
@@ -174,9 +217,53 @@ final class RetroAchievements {
             return Achievement(id: Int(item.id), title: text(&item.title), description: text(&item.description),
                                points: Int(item.points), unlocked: item.unlocked != 0,
                                unlockedAt: item.unlock_time > 0 ? Date(timeIntervalSince1970: TimeInterval(item.unlock_time)) : nil,
-                               badgeURL: URL(string: text(&item.badge_url)), lockedBadgeURL: URL(string: text(&item.locked_badge_url)))
+                               badgeURL: URL(string: text(&item.badge_url)), lockedBadgeURL: URL(string: text(&item.locked_badge_url)),
+                               progress: item.progress.0 == 0 ? nil : text(&item.progress),
+                               progressPercent: item.progress.0 == 0 ? nil : Double(item.progress_percent))
         }
-        return GameRecord(raGameID: Int(id), raTitle: String(cString: title), achievements: achievements, updated: Date())
+        let boardCount = Int(kra_leaderboards(nil, 0))
+        var boards = [kra_leaderboard](repeating: kra_leaderboard(), count: boardCount)
+        let boardsFilled = min(boardCount, Int(kra_leaderboards(&boards, Int32(boardCount))))
+        let leaderboards = boards.prefix(boardsFilled).map { item -> Leaderboard in
+            var item = item
+            return Leaderboard(id: Int(item.id), title: text(&item.title), description: text(&item.description),
+                               lowerIsBetter: item.lower_is_better != 0)
+        }
+        return GameRecord(raGameID: Int(id), raTitle: String(cString: title), achievements: achievements,
+                          leaderboards: leaderboards, updated: Date())
+    }
+
+    // MARK: Leaderboards
+
+    /// The top `count` entries of a leaderboard, or the entries around the signed-in user. Works without a game running.
+    static func fetchLeaderboard(_ id: Int, aroundYou: Bool, count: Int = 50) async
+        -> (entries: [LeaderboardEntry], total: Int, problem: String?) {
+        await withCheckedContinuation { continuation in
+            let box = Unmanaged.passRetained(EntriesCompletion { entries, total, result, message in
+                continuation.resume(returning: (entries, total, result == 0 ? nil : (message ?? "Couldn't load this leaderboard.".localized)))
+            }).toOpaque()
+            kra_fetch_leaderboard(UInt32(id), aroundYou ? 1 : 0, UInt32(count), { result, message, entries, count, total, context in
+                guard let context else { return }
+                let completion = Unmanaged<EntriesCompletion>.fromOpaque(context).takeRetainedValue()
+                var list: [LeaderboardEntry] = []
+                if let entries {
+                    for index in 0..<Int(count) {
+                        var entry = entries[index]
+                        list.append(LeaderboardEntry(rank: Int(entry.rank), user: RetroAchievements.text(&entry.user),
+                                                     score: RetroAchievements.text(&entry.score),
+                                                     submitted: entry.submitted > 0 ? Date(timeIntervalSince1970: TimeInterval(entry.submitted)) : nil,
+                                                     isYou: entry.is_user != 0))
+                    }
+                }
+                let text = message.map { String(cString: $0) }
+                completion.run(list, Int(total), result, text)
+            }, box)
+        }
+    }
+
+    private final class EntriesCompletion {
+        let run: ([LeaderboardEntry], Int, Int32, String?) -> Void
+        init(_ run: @escaping ([LeaderboardEntry], Int, Int32, String?) -> Void) { self.run = run }
     }
 
     private static func text<T>(_ tuple: inout T) -> String {
@@ -212,7 +299,19 @@ final class RetroAchievements {
             switch kind {
             case 1: // RC_CLIENT_EVENT_ACHIEVEMENT_TRIGGERED
                 shared.banner = Unlock(title: title, detail: detail, badgeURL: URL(string: badge), points: Int(points))
+                shared.challenges.removeAll { $0.id == Int(achievementID) }
+                if shared.progress?.achievementID == Int(achievementID) { shared.progress = nil }
                 shared.markUnlocked(Int(achievementID))
+            case 5: // RC_CLIENT_EVENT_ACHIEVEMENT_CHALLENGE_INDICATOR_SHOW
+                if !shared.challenges.contains(where: { $0.id == Int(achievementID) }) {
+                    shared.challenges.append(Challenge(id: Int(achievementID), badgeURL: URL(string: badge)))
+                }
+            case 6: // RC_CLIENT_EVENT_ACHIEVEMENT_CHALLENGE_INDICATOR_HIDE
+                shared.challenges.removeAll { $0.id == Int(achievementID) }
+            case 7, 9: // RC_CLIENT_EVENT_ACHIEVEMENT_PROGRESS_INDICATOR_SHOW / _UPDATE
+                shared.progress = Progress(achievementID: Int(achievementID), title: title, text: detail, badgeURL: URL(string: badge))
+            case 8: // RC_CLIENT_EVENT_ACHIEVEMENT_PROGRESS_INDICATOR_HIDE
+                shared.progress = nil
             case 15: // RC_CLIENT_EVENT_GAME_COMPLETED
                 shared.banner = Unlock(title: "All achievements unlocked".localized, detail: title, badgeURL: URL(string: badge), points: 0)
             case 17: // RC_CLIENT_EVENT_DISCONNECTED

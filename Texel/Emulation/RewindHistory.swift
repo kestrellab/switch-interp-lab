@@ -25,19 +25,57 @@ final class RewindHistory {
     static let largestState = 20 << 20
     static let maximumEntries = 120
 
+    /// Kestrel Labs rewind for consoles with large states (N64, PSP, Dreamcast): a bigger size limit, and
+    /// compression on a background queue so the emulation thread only pays for the copy. Set while no capture runs.
+    struct Heavy {
+        static let largestState = 96 << 20
+    }
+    var largestState = RewindHistory.largestState
+    var compressesInBackground = false
+    private let compressQueue = DispatchQueue(label: "kestrel.rewind.compress", qos: .utility)
+    private var compressing = false
+
     private let lock = NSLock()
     private var entries: [Entry] = []
     private var bytesUsed = 0
     private var unavailable = false
+    private var tooSlow = false
 
     var isUnavailable: Bool { lock.withLock { unavailable } }
-    func snapshot() -> [Entry] { lock.withLock { entries } }
+    /// Rewind was turned off for this game because saving states slowed it down.
+    var wasTooSlow: Bool { lock.withLock { tooSlow } }
+    func snapshot() -> [Entry] {
+        if compressesInBackground { compressQueue.sync {} }
+        return lock.withLock { entries }
+    }
+
+    func markTooSlow() {
+        lock.withLock { unavailable = true; tooSlow = true }
+    }
 
     func append(_ state: Data, image: CGImage?, frame: Int, fps: Double) {
-        guard state.count <= Self.largestState else {
+        guard state.count <= largestState else {
             lock.withLock { unavailable = true }
             return
         }
+        if compressesInBackground {
+            // One capture at a time: if the last one is still compressing, this one is skipped.
+            let start = lock.withLock { () -> Bool in
+                guard !compressing else { return false }
+                compressing = true
+                return true
+            }
+            guard start else { return }
+            compressQueue.async { [self] in
+                store(state, image: image, frame: frame, fps: fps)
+                lock.withLock { compressing = false }
+            }
+        } else {
+            store(state, image: image, frame: frame, fps: fps)
+        }
+    }
+
+    private func store(_ state: Data, image: CGImage?, frame: Int, fps: Double) {
         var bytes = state
         if state.count >= 65536, let packed = try? (state as NSData).compressed(using: .lz4), packed.length < state.count {
             bytes = packed as Data
@@ -66,6 +104,7 @@ final class RewindHistory {
     }
 
     func keep(through frame: Int) {
+        if compressesInBackground { compressQueue.sync {} }
         lock.withLock {
             while let last = entries.last, last.frame > frame {
                 bytesUsed -= entries.removeLast().cost
@@ -74,6 +113,16 @@ final class RewindHistory {
     }
 
     func clear() {
-        lock.withLock { entries.removeAll(); bytesUsed = 0; unavailable = false }
+        if compressesInBackground { compressQueue.sync {} }
+        // A game found too slow for rewind stays that way until the session is set up again.
+        lock.withLock { entries.removeAll(); bytesUsed = 0; unavailable = tooSlow }
+    }
+
+    /// Sets up for a game: large-state consoles get the Kestrel Labs limits. Call with no capture running.
+    func configure(heavy: Bool) {
+        clear()
+        largestState = heavy ? Heavy.largestState : Self.largestState
+        compressesInBackground = heavy
+        lock.withLock { tooSlow = false; unavailable = false }
     }
 }
