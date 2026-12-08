@@ -162,7 +162,7 @@ struct SettingsView: View {
                 }
                 Section {
                     NavigationLink { CloudSyncView() } label: { Label("Cloud Sync", systemImage: "icloud") }
-                    NavigationLink { SaveBackupView() } label: { Label("Save backup", systemImage: "archivebox") }
+                    NavigationLink { SaveBackupView() } label: { Label("Backup", systemImage: "archivebox") }
                 }
                 Section {
                     NavigationLink { KestrelLabsView() } label: { Label("Kestrel Labs", systemImage: "flask") }

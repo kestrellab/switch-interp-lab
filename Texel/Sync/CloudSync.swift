@@ -98,6 +98,15 @@ final class CloudSync {
         } catch { problem = error.localizedDescription }
     }
 
+    /// iCloud Sync: the same folder sync, in Kestrel Lab's own iCloud container, so there is no folder to choose.
+    func connectICloud() {
+        guard FileManager.default.ubiquityIdentityToken != nil else {
+            problem = "Sign in to iCloud and turn on iCloud Drive in the Settings app, then try again."
+            return
+        }
+        do { try connect(SyncConnection(service: .icloud)) } catch { problem = error.localizedDescription }
+    }
+
     func connectAccount(_ service: SyncService) async {
         guard !signingIn, !isWorking else { return }
         signingIn = true
@@ -170,6 +179,12 @@ final class CloudSync {
         if connection.service == .folder {
             guard let bookmark = connection.bookmark else { throw SyncProblem("Reconnect your sync folder in Settings.") }
             storage = try FolderSyncStorage(bookmark: bookmark)
+        } else if connection.service == .icloud {
+            // Looked up off the main thread: the first call can wait for iCloud to set the container up.
+            guard let container = FileManager.default.url(forUbiquityContainerIdentifier: nil) else {
+                throw SyncProblem("iCloud isn't available. Check that you're signed in to iCloud with iCloud Drive on.")
+            }
+            storage = FolderSyncStorage(directory: container.appendingPathComponent("Documents", isDirectory: true))
         } else { storage = AccountSyncStorage(connection) }
         let disk = try SyncDisk(support: .applicationSupportDirectory, games: root, writer: connection.id)
         let engine = SyncEngine(storage: storage, disk: disk, writer: connection.id, deviceName: device)

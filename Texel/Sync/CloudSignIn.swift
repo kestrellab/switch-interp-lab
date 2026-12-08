@@ -4,16 +4,16 @@ import Security
 import UIKit
 
 enum SyncService: String, Codable, CaseIterable {
-    case folder, google, dropbox
+    case folder, google, dropbox, icloud
 
     var title: String {
-        switch self { case .folder: "iCloud Drive / Files".localized; case .google: "Google Drive"; case .dropbox: "Dropbox" }
+        switch self { case .folder: "iCloud Drive / Files".localized; case .icloud: "iCloud"; case .google: "Google Drive"; case .dropbox: "Dropbox" }
     }
     private var registration: String {
         let key = self == .google ? "TexelGoogleClientPrefix" : "TexelDropboxAppKey"
         return Bundle.main.object(forInfoDictionaryKey: key) as? String ?? ""
     }
-    var configured: Bool { self != .folder && !registration.isEmpty && registration != "unconfigured" && !registration.contains("$") }
+    var configured: Bool { self != .folder && self != .icloud && !registration.isEmpty && registration != "unconfigured" && !registration.contains("$") }
     var clientID: String { self == .google ? registration + ".apps.googleusercontent.com" : registration }
     var scheme: String { self == .google ? "com.googleusercontent.apps." + registration : "db-" + registration }
     var redirect: String { self == .google ? scheme + ":/oauthredirect" : scheme + "://2/token" }

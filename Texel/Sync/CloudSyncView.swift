@@ -10,9 +10,20 @@ struct CloudSyncView: View {
 
     var body: some View {
         Form {
+            if sync.connection == nil || sync.connection?.service == .icloud {
+                Section {
+                    Toggle(isOn: Binding(get: { sync.connection?.service == .icloud },
+                                         set: { if $0 { sync.connectICloud() } else { confirmDisconnect = true } })) {
+                        Label("iCloud Sync", systemImage: "icloud.fill")
+                    }
+                    .disabled(sync.isWorking)
+                } footer: {
+                    Text("Your games, battery saves and save states stay together on iPhone, iPad and Mac with the same Apple Account. Nothing to set up. Uses your iCloud storage.")
+                }
+            }
             if let connection = sync.connection {
                 Section {
-                    LabeledContent("Service", value: connection.service.title)
+                    if connection.service != .icloud { LabeledContent("Service", value: connection.service.title) }
                     if let folder = connection.folderName { LabeledContent("Folder", value: folder) }
                     Toggle("Sync automatically", isOn: Binding(get: { sync.automatic }, set: { sync.setAutomatic($0) }))
                     if let date = sync.lastSync { LabeledContent("Last sync") { Text(date, format: .dateTime.month().day().hour().minute()) } }
