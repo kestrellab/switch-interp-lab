@@ -171,7 +171,7 @@ struct CrashReportOfferCard: View {
             HStack(alignment: .top, spacing: 12) {
                 artwork(report)
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("TEXEL CLOSED UNEXPECTEDLY")
+                    Text("KESTREL LAB CLOSED UNEXPECTEDLY")
                         .font(.custom("Oxanium-Bold", size: 11, relativeTo: .caption))
                         .tracking(1.4)
                         .foregroundStyle(Theme.v)

@@ -49,7 +49,7 @@ struct PadStyle: Identifiable, Equatable {
     static func == (a: PadStyle, b: PadStyle) -> Bool { a.id == b.id && a.name == b.name }
 
     static let texel = PadStyle(
-        id: "texel", name: "Texel", isPro: false,
+        id: "texel", name: "Kestrel", isPro: false,
         shell: nil, dpad: .white.opacity(0.18), face: .white.opacity(0.2), faceText: .white,
         key: .white.opacity(0.16), keyText: .white, label: .white, stick: .white.opacity(0.2))
 

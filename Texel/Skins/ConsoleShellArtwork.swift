@@ -248,7 +248,7 @@ enum ConsoleShellArtwork {
         // The name is moulded in: raised letters a shade off the shell, lit along the top and shadowed below.
         let stampInk: Color = system == .nes ? .init(hex: 0xD8392F)
             : (dark ? base.mix(with: .white, by: 0.55) : base.mix(with: Color(hex: 0x1C2030), by: 0.62))
-        let face = Text("TEXEL").font(.custom("Oxanium-Bold", fixedSize: layout.wide ? 17 : 21)).tracking(1.0)
+        let face = Text(verbatim: "KESTREL").font(.custom("Oxanium-Bold", fixedSize: layout.wide ? 17 : 21)).tracking(1.0)
         var drop = context
         drop.addFilter(.blur(radius: 0.8))
         // Clear shells may print it elsewhere, where their insides leave room.
