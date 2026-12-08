@@ -69,6 +69,7 @@ extension ScreenshotMode {
         case .snes: (256, 224, 4.0 / 3, 32, 3)
         case .genesis: (320, 224, 4.0 / 3, 8, 2)
         case .saturn: (320, 224, 4.0 / 3, 0, 520)
+        case .segaCD: (320, 224, 4.0 / 3, 0, 300)
         case .sg1000, .masterSystem: (256, 192, 4.0 / 3, 16, 0.25)
         case .gameGear: (160, 144, 10.0 / 9, 32, 0.5)
         case .gb, .gbc: (160, 144, 10.0 / 9, 32, 1)

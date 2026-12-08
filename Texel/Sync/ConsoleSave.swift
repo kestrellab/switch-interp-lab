@@ -57,6 +57,8 @@ struct ConsoleSave {
             Self(id: "dc-vmu", title: "Dreamcast VMU", root: "MemoryCards/Dreamcast/" + id, path: [.extensionOf(["bin"])], singleFile: true),
             // The Saturn cores' own save files: Yabause's backup RAM (.srm), Beetle's cartridge memory (.bcr) and clock (.smpc).
             Self(id: "saturn-save", title: "Saturn save", root: "MemoryCards/Saturn/" + id, path: [.name], singleFile: true),
+            // clownmdemu's Mega CD backup RAM (.brm, and .wp.brm for the RAM cartridge).
+            Self(id: "segacd-save", title: "Sega CD save", root: "MemoryCards/SegaCD/" + id, path: [.extensionOf(["brm"])], singleFile: true),
         ]
     }
 

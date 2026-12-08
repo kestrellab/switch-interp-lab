@@ -143,6 +143,8 @@ final class LibretroCore {
             case .gba, .gb, .gbc: .mgba
             case .ps2: playStation2
             case .saturn: saturn(for: file)
+            // clownmdemu runs Mega CD games with its own stand-in BIOS.
+            case .segaCD: .clownmdemu
             case .sg1000, .masterSystem, .gameGear: .gearsystem
             case .psp: .ppsspp
             case .vita: .vita

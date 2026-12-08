@@ -66,13 +66,14 @@ final class RetroAchievements {
         case .ps1: 12
         case .nds: 18
         case .saturn: 39
+        case .segaCD: 9
         case .dreamcast: 40
         case .psp: 41
         default: nil
         }
     }
 
-    static let supportedSystems: [GameSystem] = [.nes, .sg1000, .masterSystem, .snes, .gb, .gameGear, .gbc, .gba, .genesis, .saturn, .n64, .ps1, .nds, .psp, .dreamcast]
+    static let supportedSystems: [GameSystem] = [.nes, .sg1000, .masterSystem, .snes, .gb, .gameGear, .gbc, .gba, .genesis, .segaCD, .saturn, .n64, .ps1, .nds, .psp, .dreamcast]
 
     private init() {
         kra_init(Self.send, Self.event)

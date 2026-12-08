@@ -120,6 +120,10 @@ struct PadStyle: Identifiable, Equatable {
             // The black Game Gear: dark buttons with pale blue numbers and a blue START.
             return make(shell: [0x2C2C31, 0x111114], corner: 44, dpad: 0x1E1E22, face: 0x25263A, faceText: 0xC9D3F2,
                         key: 0x2F57B8, label: 0x8FA6E0)
+        case .segaCD:
+            // The black six-button Genesis pad sold alongside the Sega CD: dark caps with red letters, a grey START.
+            return make(shell: [0x2A2A2D, 0x121213], corner: 52, dpad: 0x2B2B2E, face: 0x2A2A2D, faceText: 0xE2403A,
+                        key: 0x9C9DA3, keyText: 0x202024, label: 0xC9CACF)
         case .saturn:
             // The black Saturn pad: dark grey caps with pale letters, a grey START.
             return make(shell: [0x2E2E33, 0x151517], corner: 52, dpad: 0x2B2B2F, face: 0x3A3A40, faceText: 0xD9DADF,
@@ -166,7 +170,7 @@ struct PadStyle: Identifiable, Equatable {
         case .dreamcast, .gb, .ps1, .n64: "Classic Gray"
         case .gba: "Indigo"
         case .gbc: "Grape"
-        case .genesis, .saturn, .ps2, .masterSystem, .gameGear: "Carbon Black"
+        case .genesis, .segaCD, .saturn, .ps2, .masterSystem, .gameGear: "Carbon Black"
         case .sg1000: "Classic Gray"
         case .wii: "Porcelain White"
         case .nes: "Classic Two-Tone"
@@ -468,6 +472,17 @@ struct PadSpec {
             return PadSpec(
                 faces: [Face(label: "1", pad: .b, x: -38, y: 14, size: 58), Face(label: "2", pad: .a, x: 38, y: -14, size: 58)],
                 keys: [Key(label: "Start", pad: .start)])
+        case .segaCD:
+            // The six-button pad: A B C along the bottom, the smaller X Y Z above, both rising to the right, MODE beside
+            // START. clownmdemu reads them as on the Genesis.
+            return PadSpec(
+                faces: [
+                    Face(label: "A", pad: .y, x: -54, y: 28, size: 48), Face(label: "B", pad: .b, x: 0, y: 16, size: 48),
+                    Face(label: "C", pad: .a, x: 54, y: 4, size: 48),
+                    Face(label: "X", pad: .l, x: -54, y: -28, size: 38), Face(label: "Y", pad: .x, x: 0, y: -40, size: 38),
+                    Face(label: "Z", pad: .r, x: 54, y: -52, size: 38),
+                ],
+                keys: [Key(label: "Mode", pad: .select), Key(label: "Start", pad: .start)])
         case .saturn:
             // Two rows of three, as on the pad: A B C along the bottom, the smaller X Y Z above, both rising to the right.
             // Both cores take A as libretro B, B as A, C as R, X as Y, Y as X, Z as L, and L and R on the trigger pair.

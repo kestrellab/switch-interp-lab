@@ -2,7 +2,7 @@ import SwiftUI
 
 /// Every console Texel organises games for. Order is release order and drives tab order.
 enum GameSystem: String, Codable, CaseIterable, Identifiable {
-    case nes, sg1000, masterSystem, snes, genesis, gb, gameGear, gbc, n64, saturn, ps1, gba, ps2, gamecube, nds, psp, wii, n3ds, vita,
+    case nes, sg1000, masterSystem, snes, genesis, segaCD, gb, gameGear, gbc, n64, saturn, ps1, gba, ps2, gamecube, nds, psp, wii, n3ds, vita,
          wiiu, dreamcast, nintendoSwitch
 
     var id: String { rawValue }
@@ -13,7 +13,7 @@ enum GameSystem: String, Codable, CaseIterable, Identifiable {
         switch self {
         case .wiiu: 5 // One Wii U GamePad and up to four Pro Controllers.
         case .dreamcast, .gamecube, .wii, .n64: 4
-        case .nes, .sg1000, .masterSystem, .snes, .genesis, .saturn, .ps1, .ps2: 2
+        case .nes, .sg1000, .masterSystem, .snes, .genesis, .segaCD, .saturn, .ps1, .ps2: 2
         default: 1
         }
     }
@@ -29,6 +29,7 @@ enum GameSystem: String, Codable, CaseIterable, Identifiable {
         case .gameGear: "Game Gear"
         case .snes: "Super NES"
         case .genesis: "Genesis"
+        case .segaCD: "Sega CD"
         case .gb: "Game Boy"
         case .gbc: "Game Boy Color"
         case .n64: "Nintendo 64"
@@ -57,6 +58,7 @@ enum GameSystem: String, Codable, CaseIterable, Identifiable {
         case .gameGear: "GG"
         case .snes: "SNES"
         case .genesis: "GEN"
+        case .segaCD: "SCD"
         case .gb: "GB"
         case .gbc: "GBC"
         case .n64: "N64"
@@ -118,7 +120,7 @@ enum GameSystem: String, Codable, CaseIterable, Identifiable {
     var boxAspect: CGFloat {
         switch self {
         case .snes, .n64: 1.4
-        case .gb, .gbc, .gba, .ps1, .dreamcast: 1.0
+        case .gb, .gbc, .gba, .ps1, .dreamcast, .segaCD: 1.0
         case .nds, .n3ds: 1.1
         case .psp, .nintendoSwitch: 0.58
         case .nes, .sg1000, .masterSystem, .gameGear, .genesis, .saturn, .ps2, .gamecube, .wii, .vita, .wiiu: 0.71
@@ -133,6 +135,8 @@ enum GameSystem: String, Codable, CaseIterable, Identifiable {
         case .nes, .snes, .genesis, .gb, .gbc, .gba, .ps1, .nds: true
         // Gearsystem's states are a few tens of kilobytes (8 KB of RAM, 16 KB of video memory, the cartridge's RAM).
         case .sg1000, .masterSystem, .gameGear: true
+        // Not the Sega CD: it runs on the Genesis core, whose states then also carry the Mega CD's 768 KB of RAM and its
+        // second 68000, so continuous capture would cost far more there than on the cartridge consoles.
         default: false
         }
     }

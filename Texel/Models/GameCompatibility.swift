@@ -72,7 +72,7 @@ struct GameCompatibility: Decodable, Equatable {
         switch system {
         case .nes, .snes, .genesis, .gb, .gbc, .gba, .n64, .nds, .sg1000, .masterSystem, .gameGear:
             return GameIdentifier.checksums(of: file, system: system)
-        case .ps1, .ps2, .psp, .dreamcast, .saturn:
+        case .ps1, .ps2, .psp, .dreamcast, .saturn, .segaCD:
             return GameIdentifier.serial(primary: file, extras: [], system: system).map { [GameIdentifier.normalizedSerial($0)] } ?? []
         case .gamecube, .wii:
             // The six-character disc ID; the list keeps its first three (the game, any region).

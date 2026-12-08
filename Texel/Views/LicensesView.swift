@@ -110,7 +110,7 @@ struct OpenSourceComponent: Identifiable, Hashable {
               sourceURL: "https://github.com/SourMesen/Mesen2", frameworkName: "mesen_libretro"),
         .init(id: "mesens", name: "Mesen-S", role: "Super NES core", license: "GPL-3.0",
               sourceURL: "https://github.com/SourMesen/Mesen-S", frameworkName: "mesens_libretro"),
-        .init(id: "clownmdemu", name: "ClownMDEmu", role: "Sega Genesis core", license: "AGPL-3.0",
+        .init(id: "clownmdemu", name: "ClownMDEmu", role: "Sega Genesis & Sega CD core", license: "AGPL-3.0",
               sourceURL: "https://github.com/Clownacy/clownmdemu-libretro", frameworkName: "clownmdemu_libretro"),
         .init(id: "mgba", name: "mGBA", role: "Game Boy, Game Boy Color & GBA core", license: "MPL-2.0",
               sourceURL: "https://github.com/mgba-emu/mgba", frameworkName: "mgba_libretro"),

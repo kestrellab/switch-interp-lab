@@ -33,9 +33,15 @@ enum RomIdentifier {
             guard let discs = try? DiscFiles.companions(of: url), let first = discs.first else { return nil }
             // Only follow disc images here. A playlist can name itself or another playlist.
             if ["gcm", "gcz", "rvz", "wia", "iso", "ciso", "gdi", "cdi", "chd", "cue", "ccd"].contains(first.pathExtension.lowercased()),
-               let console = system(for: first), [.gamecube, .dreamcast, .saturn].contains(console) { return console }
+               let console = system(for: first), [.gamecube, .dreamcast, .saturn, .segaCD].contains(console) { return console }
             return .ps1
-        case "chd": return isGDROM(url) ? .dreamcast : (chdStartsWithMode1Track(url) ? .saturn : .ps1)
+        case "chd":
+            if isGDROM(url) { return .dreamcast }
+            guard chdStartsWithMode1Track(url) else { return .ps1 }
+            // Saturn and Sega CD discs both open with a Mode 1 track; the boot header in the first sector tells them
+            // apart. When that sector can't be read (an unusual codec) the game goes to the Saturn, and the player can
+            // move it with Change system.
+            return CHDFirstSector.bytes(of: url).flatMap(segaDiscSystem) ?? .saturn
         case "cue":
             if let tracks = try? DiscFiles.companions(of: url),
                tracks.contains(where: { track in
@@ -43,6 +49,8 @@ enum RomIdentifier {
                    let magic = "SEGA SEGAKATANA".utf8
                    return header.starts(with: magic) || header.dropFirst(16).starts(with: magic)
                }) { return .dreamcast }
+            if let tracks = try? DiscFiles.companions(of: url), let first = tracks.first,
+               let console = read(first, at: 0, count: 48).flatMap(segaDiscSystem) { return console }
             if let tracks = try? DiscFiles.companions(of: url), tracks.contains(where: isSaturnDisc) { return .saturn }
             return .ps1
         case "ccd":
@@ -69,7 +77,7 @@ enum RomIdentifier {
             if url.lastPathComponent.lowercased() == "eboot.bin" {
                 return VitaContent.inFolder(url.deletingLastPathComponent()) == nil ? nil : .vita
             }
-            if isSaturnDisc(url) { return .saturn }
+            if let console = read(url, at: 0, count: 48).flatMap(segaDiscSystem) { return console }
             // A lone .bin is a cartridge dump when small and a disc track when large.
             let size = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
             return size <= 8 * 1024 * 1024 ? .genesis : .ps1
@@ -144,6 +152,18 @@ enum RomIdentifier {
         return header.starts(with: magic) || header.dropFirst(16).starts(with: magic)
     }
 
+    /// Sega's two CD consoles open their first data sector with a boot header: "SEGADISCSYSTEM" (or "SEGABOOTDISC") on
+    /// the Sega CD, "SEGA SEGASATURN " on the Saturn. It sits at the start of a 2048-byte sector, or after the 16-byte
+    /// sync and header of a raw 2352-byte one.
+    static func segaDiscSystem(_ header: [UInt8]) -> GameSystem? {
+        for start in [0, 16] where header.count >= start + 16 {
+            let text = header[start..<(start + 16)]
+            if text.starts(with: "SEGA SEGASATURN ".utf8) { return .saturn }
+            if text.starts(with: "SEGADISCSYSTEM".utf8) || text.starts(with: "SEGABOOTDISC".utf8) { return .segaCD }
+        }
+        return nil
+    }
+
     /// The sectors of a CHD are compressed, but its track list is plain text in the metadata chain ("TRACK:1 TYPE:MODE1_RAW
     /// ..."). Every Saturn disc starts with a Mode 1 data track; PlayStation discs start with a Mode 2 one.
     private static func chdStartsWithMode1Track(_ url: URL) -> Bool {
@@ -202,9 +222,8 @@ enum RomIdentifier {
             if systemID.contains("PSP GAME") { return .psp }
             if systemID.contains("PLAYSTATION") { return .ps2 }
         }
-        // The Saturn's boot header opens sector zero.
-        let saturn = "SEGA SEGASATURN ".utf8
-        if let head = image.read(at: 0, count: 32), head.starts(with: saturn) || head.dropFirst(16).starts(with: saturn) { return .saturn }
+        // The Saturn's and the Sega CD's boot headers open sector zero.
+        if let head = image.read(at: 0, count: 32) { return segaDiscSystem([UInt8](head)) }
         return nil
     }
 

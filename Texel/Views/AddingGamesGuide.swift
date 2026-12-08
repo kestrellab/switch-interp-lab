@@ -29,6 +29,7 @@ struct AddingGamesGuide: View {
         Console(system: .snes, files: "SFC, SMC", needs: "Nothing."),
         Console(system: .nes, files: "NES, FDS", needs: "Nothing."),
         Console(system: .genesis, files: "MD, GEN, SMD", needs: "Nothing."),
+        Console(system: .segaCD, files: "BIN/CUE, CHD, ISO", needs: "Nothing: the engine has its own stand-in BIOS. Its Sega CD support is still incomplete, so some games may not work."),
         Console(system: .masterSystem, files: "SMS", needs: "Nothing. A BIOS from your own Master System shows the Sega logo first."),
         Console(system: .gameGear, files: "GG", needs: "Nothing. A BIOS from your own Game Gear shows the Sega logo first."),
         Console(system: .sg1000, files: "SG", needs: "Nothing."),

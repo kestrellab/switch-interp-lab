@@ -474,6 +474,10 @@ final class EmulatorSession {
                 // The Saturn cores name their own save files after the game file (Yabause's backup RAM, Beetle's cartridge
                 // memory and clock), so each game gets its own folder.
                 gameSaveDirectory = try CoreSaveDirectory(support.appendingPathComponent("MemoryCards/Saturn/" + game.id.uuidString))
+            } else if kind == .clownmdemu && game.system == .segaCD {
+                // clownmdemu keeps the Mega CD's backup RAM as its own .brm files in the save directory, so each game
+                // gets its own folder, as on the Saturn. Genesis cartridges keep using the app's battery saves.
+                gameSaveDirectory = try CoreSaveDirectory(support.appendingPathComponent("MemoryCards/SegaCD/" + game.id.uuidString))
             } else { gameSaveDirectory = nil }
             activeSession = self
             gamePreferences = GamePreferences.read(game.id)
