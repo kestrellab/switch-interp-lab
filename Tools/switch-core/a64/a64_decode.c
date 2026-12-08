@@ -1279,6 +1279,24 @@ static bool a64_is_cond_branch(A64Handler h) {
            h == a64_op_tbz || h == a64_op_tbnz;
 }
 
+// A constant built in a register over several instructions becomes one record: MOVZ/MOVN/ORR/ADR/ADRP (a64_op_movi64)
+// followed by MOVK, or by ADD/SUB of an immediate to the same register, leaves a value known when decoding, so the
+// first record takes that value and the next instruction needs no record (like a NOP, it still counts). 64-bit
+// constants take up to four instructions (MOVZ and three MOVK), addresses two (ADRP and ADD). Returns true when rec
+// was folded into prev.
+static bool a64_fold_constant(A64Op *prev, const A64Op *rec) {
+    if (prev->handler != a64_op_movi64 || prev->rd >= 31u || rec->rd != prev->rd) return false;
+    A64Handler h = rec->handler;
+    if (h == a64_op_movk64) prev->imm = (prev->imm & rec->imm2) | rec->imm;
+    else if (h == a64_op_movk32) prev->imm = (uint32_t)((prev->imm & rec->imm2) | rec->imm);
+    else if (h == a64_op_add64_imm && rec->rn == prev->rd) prev->imm = prev->imm + rec->imm;
+    else if (h == a64_op_sub64_imm && rec->rn == prev->rd) prev->imm = prev->imm - rec->imm;
+    else if (h == a64_op_add32_imm && rec->rn == prev->rd) prev->imm = (uint32_t)((uint32_t)prev->imm + (uint32_t)rec->imm);
+    else if (h == a64_op_sub32_imm && rec->rn == prev->rd) prev->imm = (uint32_t)((uint32_t)prev->imm - (uint32_t)rec->imm);
+    else return false;
+    return true;
+}
+
 // "CMP (SUBS to the zero register); B.cond" and "FCMP; B.cond" run in one handler: the compare's record becomes the
 // fused one and takes the branch's condition and target. Returns true when cmp and br were fused.
 static bool a64_fuse_compare_branch(A64Op *cmp, const A64Op *br) {
@@ -1484,6 +1502,12 @@ retry:;
             count < A64_MAX_BLOCK_INSNS) {
             cur_pc = rec->imm;
             ended = false;
+            continue;
+        }
+        // A constant's later instructions go into its first record.
+        if (total_ops > 0u && a64_fold_constant(rec - 1, rec)) {
+            done[total_ops - 1u] = (uint8_t)count;
+            if ((cur_pc & 4095u) == 0u) break;
             continue;
         }
         // A compare followed by its B.cond becomes one record.
