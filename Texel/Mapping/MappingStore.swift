@@ -64,7 +64,7 @@ enum PadSource: String, CaseIterable, Codable, Identifiable {
             default: break
             }
         }
-        let extended = system.hasExtendedPad
+        let extended = system.keepsTriggersApart
         return switch self {
         case .south: .b
         case .east: .a
@@ -163,11 +163,13 @@ extension GameSystem {
     var hasExtendedPad: Bool {
         switch self {
         case .dreamcast, .saturn, .ps1, .n64, .ps2, .psp, .gamecube, .wii, .wiiu, .nintendoSwitch, .n3ds: true
-        // Not twin-stick, but they need L2, R2 (and the 2600 L3, R3) apart from L and R.
-        case .atari2600, .wonderSwan, .virtualBoy: true
         default: false
         }
     }
+
+    /// Consoles without sticks whose cores still need L2, R2, L3 and R3 apart from L and R (the 2600's switches, the
+    /// WonderSwan's Y pad, the Virtual Boy's right-hand d-pad). The left stick keeps working as the d-pad on them.
+    var keepsTriggersApart: Bool { hasExtendedPad || [.atari2600, .wonderSwan, .virtualBoy].contains(self) }
 
     func padButtonName(_ button: RetroPad?) -> String {
         guard let button else { return "Nothing" }
