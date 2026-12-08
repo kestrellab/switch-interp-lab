@@ -52,7 +52,7 @@ triple=arm64-apple-ios18.0
 log="$work/iphoneos.log"
 echo "Building MAME ($triple), drivers: $sources"
 # Command-line values win over Makefile.libretro's own: the target triple carries the OS and minimum version.
-if ! make -C "$src" -f Makefile.libretro -j"$jobs" platform=ios-arm64 SUBTARGET=arcade "SOURCES=$sources" \
+if ! make -C "$src" -f Makefile.libretro -j"$jobs" platform=ios-arm64 TARGET=mame SUBTARGET=arcade "SOURCES=$sources" \
     "ARCHOPTS=-target $triple -isysroot $sdk -arch arm64" "LIBRETRO_APPLE_ISYSROOT=$sdk" \
     PYTHON_EXECUTABLE=python3 > "$log" 2>&1; then
   grep -n -B2 -A8 'error:' "$log" | head -150 >&2 || true
