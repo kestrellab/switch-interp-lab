@@ -450,7 +450,7 @@ final class EmulatorSession {
         #else
         let stillPicture = false
         #endif
-        guard let kind = stillPicture ? LibretroCore.Kind.mgba : LibretroCore.Kind.forSystem(game.system) else {
+        guard let kind = stillPicture ? LibretroCore.Kind.mgba : LibretroCore.Kind.forSystem(game.system, file: fileURL) else {
             phase = .failed(String(format: "The %@ core isn't in this build yet.".localized, game.system.name))
             return
         }
@@ -470,6 +470,10 @@ final class EmulatorSession {
             gameSystemDirectory = kind == .armsx2 ? try CoreSaveDirectory(GameMemoryCards.preparePS2(for: game.id, support: support)) : nil
             if kind == .flycast {
                 gameSaveDirectory = try CoreSaveDirectory(support.appendingPathComponent("MemoryCards/Dreamcast/" + game.id.uuidString))
+            } else if kind == .beetleSaturn || kind == .yabause {
+                // The Saturn cores name their own save files after the game file (Yabause's backup RAM, Beetle's cartridge
+                // memory and clock), so each game gets its own folder.
+                gameSaveDirectory = try CoreSaveDirectory(support.appendingPathComponent("MemoryCards/Saturn/" + game.id.uuidString))
             } else { gameSaveDirectory = nil }
             activeSession = self
             gamePreferences = GamePreferences.read(game.id)

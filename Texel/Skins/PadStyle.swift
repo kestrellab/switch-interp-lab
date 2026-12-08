@@ -108,6 +108,10 @@ struct PadStyle: Identifiable, Equatable {
             return make(shell: [0xD4D4D8, 0xB2B2B8], corner: 48, dpad: 0x86878E, face: 0x1C5FD6, key: 0xC8232B, label: 0x55555C, stick: 0xE6E7EC)
         case .dreamcast, .ps1:
             return make(shell: [0xC6C7CD, 0xA4A6AE], corner: 50, dpad: 0x2B2C31, face: 0x2B2C31, key: 0x2B2C31, label: 0x4A4C55)
+        case .saturn:
+            // The black Saturn pad: dark grey caps with pale letters, a grey START.
+            return make(shell: [0x2E2E33, 0x151517], corner: 52, dpad: 0x2B2B2F, face: 0x3A3A40, faceText: 0xD9DADF,
+                        key: 0x8E8F96, keyText: 0x1E1E22, label: 0xC9CACF)
         case .gba:
             return make(shell: [0x5D58C2, 0x3B3690], corner: 44, dpad: 0xDCDDE6, face: 0xDCDDE6, faceText: 0x3B3690, key: 0xC4C6D4, keyText: 0x3B3690, label: 0xFFFFFF)
         case .ps2:
@@ -150,7 +154,7 @@ struct PadStyle: Identifiable, Equatable {
         case .dreamcast, .gb, .ps1, .n64: "Classic Gray"
         case .gba: "Indigo"
         case .gbc: "Grape"
-        case .genesis, .ps2: "Carbon Black"
+        case .genesis, .saturn, .ps2: "Carbon Black"
         case .wii: "Porcelain White"
         case .nes: "Classic Two-Tone"
         case .snes: "Lavender"
@@ -438,6 +442,18 @@ struct PadSpec {
                 ],
                 leftShoulders: [Key(label: "L", pad: .select), Key(label: "Z", pad: .l2)], rightShoulders: [Key(label: "R", pad: .r2)],
                 keys: [Key(label: "Start", pad: .start)], leftStick: true)
+        case .saturn:
+            // Two rows of three, as on the pad: A B C along the bottom, the smaller X Y Z above, both rising to the right.
+            // Both cores take A as libretro B, B as A, C as R, X as Y, Y as X, Z as L, and L and R on the trigger pair.
+            return PadSpec(
+                faces: [
+                    Face(label: "A", pad: .b, x: -54, y: 28, size: 48), Face(label: "B", pad: .a, x: 0, y: 16, size: 48),
+                    Face(label: "C", pad: .r, x: 54, y: 4, size: 48),
+                    Face(label: "X", pad: .y, x: -54, y: -28, size: 38), Face(label: "Y", pad: .x, x: 0, y: -40, size: 38),
+                    Face(label: "Z", pad: .l, x: 54, y: -52, size: 38),
+                ],
+                leftShoulders: [Key(label: "L", pad: .l2)], rightShoulders: [Key(label: "R", pad: .r2)],
+                keys: [Key(label: "Start", pad: .start)])
         case .dreamcast:
             return PadSpec(faces: diamond(top: ("Y", .x), right: ("B", .a), bottom: ("A", .b), left: ("X", .y)),
                            leftShoulders: [Key(label: "L", pad: .l2)], rightShoulders: [Key(label: "R", pad: .r2)],

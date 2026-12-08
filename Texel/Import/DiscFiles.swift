@@ -2,10 +2,11 @@ import Foundation
 
 /// The files a local PlayStation cue sheet or playlist needs, with their paths relative to the descriptor.
 enum DiscFiles {
-    static func isDescriptor(_ url: URL) -> Bool { ["cue", "m3u", "gdi"].contains(url.pathExtension.lowercased()) }
+    static func isDescriptor(_ url: URL) -> Bool { ["cue", "m3u", "gdi", "ccd"].contains(url.pathExtension.lowercased()) }
 
     static func companions(of primary: URL) throws -> [URL] {
         guard isDescriptor(primary) else { return [] }
+        if primary.pathExtension.lowercased() == "ccd" { return try cloneCDFiles(of: primary) }
         let root = primary.deletingLastPathComponent().standardizedFileURL
         let allowed = root.resolvingSymlinksInPath().pathComponents
         var visited: Set<URL> = [primary.standardizedFileURL]
@@ -51,11 +52,34 @@ enum DiscFiles {
                 }
                 guard visited.insert(file).inserted else { continue }
                 result.append(file)
-                if !isCue, !isGDI, isDescriptor(file) { try visit(file) }
+                if !isCue, !isGDI, file.pathExtension.lowercased() == "ccd" {
+                    for image in try cloneCDFiles(of: file) where visited.insert(image).inserted { result.append(image) }
+                } else if !isCue, !isGDI, isDescriptor(file) { try visit(file) }
             }
         }
         try visit(primary)
         return result
+    }
+
+    /// A CloneCD sheet (.ccd) names no files: its image (.img) and subchannel data (.sub) sit beside it under the same
+    /// name. The image is needed; the subchannel file is taken when it is there.
+    private static func cloneCDFiles(of sheet: URL) throws -> [URL] {
+        let folder = sheet.deletingLastPathComponent()
+        let base = sheet.deletingPathExtension().lastPathComponent.lowercased()
+        let neighbors = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.isRegularFileKey])) ?? []
+        func sibling(_ ext: String) -> URL? {
+            neighbors.first { url in
+                url.deletingPathExtension().lastPathComponent.lowercased() == base && url.pathExtension.lowercased() == ext
+                    && (try? url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true
+            }?.standardizedFileURL
+        }
+        guard let image = sibling("img") else {
+            throw NSError(domain: NSCocoaErrorDomain, code: NSFileReadNoSuchFileError, userInfo: [
+                NSLocalizedDescriptionKey: String(format: "Couldn’t import “%@” referenced by %@. Select the folder containing the disc files.".localized,
+                                                  sheet.deletingPathExtension().lastPathComponent + ".img", sheet.lastPathComponent)
+            ])
+        }
+        return [image] + (sibling("sub").map { [$0] } ?? [])
     }
 
     /// A separated track sometimes loses the region or spaces during renaming. Require an
