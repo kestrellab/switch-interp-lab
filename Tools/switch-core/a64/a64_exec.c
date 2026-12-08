@@ -235,12 +235,13 @@ uint32_t g_a64_attention;
 // What empty branch-target entries point at: a block at PC 1, which is not an instruction address. A guest that does
 // jump to 1 lands in this handler, which hands that PC to a64_run's loop like any other miss (and faults there).
 static A64_CC void a64_op_empty_block(A64State *s, const A64Op *op) {
-    s->pc = op[-1].imm;
+    s->pc = A64_HEAD(op)->pc;
 }
-static const A64Op g_a64_empty_block[2] = { { .imm = 1u }, { .handler = a64_op_empty_block } };
+static const struct { A64Head head; A64Op op; } g_a64_empty_block = { { 0u, 0u, 1u }, { .handler = a64_op_empty_block } };
+_Static_assert(offsetof(__typeof__(g_a64_empty_block), op) == sizeof(A64Head), "empty block header must precede its record");
 
 void a64_btb_flush(A64State *s) {
-    for (uint32_t i = 0; i < A64_BTB_SIZE; i++) s->btb[i] = &g_a64_empty_block[1];
+    for (uint32_t i = 0; i < A64_BTB_SIZE; i++) s->btb[i] = &g_a64_empty_block.op;
 }
 
 // The fault report's block trail costs a store per block, so it is only recorded in builds with -DA64_TRAIL_BLOCKS.
@@ -279,12 +280,12 @@ void a64_diag_log(const char *fmt, ...) {
     fprintf(f, "\n");
     fclose(f);
 }
-// ops: the first record of the block that was about to be entered for npc. Its header (ops[-1]) names the PC and the
+// ops: the first record of the block that was about to be entered for npc. Its header (A64_HEAD(ops)) names the PC and the
 // cache epoch it was decoded for.
 static __attribute__((noinline)) void a64_diag_guard(A64State *s, const A64Op *ops, uint64_t npc, const char *where) {
     // Snapshot first: the record may be changing under us.
-    uint64_t hdr_pc = ops[-1].imm, hdr_epoch = ops[-1].imm2;
-    uint32_t count = ops[-1].aux;
+    uint64_t hdr_pc = A64_HEAD(ops)->pc, hdr_epoch = A64_HEAD(ops)->epoch;
+    uint32_t count = A64_HEAD(ops)->count;
     A64_EVENT(s, A64_EV_GUARD, npc, hdr_pc);
     char tail[1400];
     int pos = 0;
@@ -299,7 +300,7 @@ static __attribute__((noinline)) void a64_diag_guard(A64State *s, const A64Op *o
     a64_diag_log("GUARD %s: wanted pc 0x%llx, records %p at check: header pc 0x%llx epoch %llu count %u; now: header pc "
                  "0x%llx epoch %llu; thread cache_epoch %u, cache epoch %u; last events:%s", where, (unsigned long long)npc,
                  (const void *)ops, (unsigned long long)hdr_pc, (unsigned long long)hdr_epoch, count,
-                 (unsigned long long)ops[-1].imm, (unsigned long long)ops[-1].imm2, s->cache_epoch,
+                 (unsigned long long)A64_HEAD(ops)->pc, (unsigned long long)A64_HEAD(ops)->epoch, s->cache_epoch,
                  a64_cache_epoch(s->cache), tail);
 }
 #else
@@ -559,7 +560,7 @@ int a64_run(A64State *s, uint64_t pc, uint32_t limit, uint32_t *trap, uint64_t *
         A64_TRAIL(s, s->pc);
         if (!b) break;
 #ifdef A64_DIAG
-        if (b->start_pc != s->pc || b->ops[-1].imm != s->pc || (uint32_t)b->ops[-1].imm2 != s->cache_epoch)
+        if (b->start_pc != s->pc || A64_HEAD(b->ops)->pc != s->pc || A64_HEAD(b->ops)->epoch != s->cache_epoch)
             a64_diag_guard(s, b->ops, s->pc, "lookup");
         A64_EVENT(s, A64_EV_LOOKUP, s->pc, 0);
 #endif
@@ -591,7 +592,7 @@ int a64_run(A64State *s, uint64_t pc, uint32_t limit, uint32_t *trap, uint64_t *
 // entered for and the thread's cache epoch. A failure means a stale pointer was followed (see a64_cache_sync_epoch).
 #ifdef A64_DIAG
 #define A64_GUARD_CHECK(nt, npc, left, where, kind) do { \
-    if (__builtin_expect((nt)[-1].imm != (npc) || (uint32_t)(nt)[-1].imm2 != s->cache_epoch, 0)) { \
+    if (__builtin_expect(A64_HEAD(nt)->pc != (npc) || A64_HEAD(nt)->epoch != s->cache_epoch, 0)) { \
         a64_diag_guard(s, nt, npc, where); \
         s->budget = (left); \
         s->pc = (npc); \
@@ -619,10 +620,10 @@ int a64_run(A64State *s, uint64_t pc, uint32_t limit, uint32_t *trap, uint64_t *
     uint64_t _npc = (target_pc); \
     int32_t _budget = s->budget + (int32_t)(refund); \
     const A64Op *_nt = s->btb[A64_BTB_INDEX(_npc)]; \
-    if (__builtin_expect(_budget > 0 && _nt[-1].imm == _npc && \
+    if (__builtin_expect(_budget > 0 && A64_HEAD(_nt)->pc == _npc && \
                          __atomic_load_n(&g_a64_attention, __ATOMIC_RELAXED) == s->attention_seen, 1)) { \
         A64_GUARD_CHECK(_nt, _npc, _budget, "table", A64_EV_BTB); \
-        s->budget = _budget - (int32_t)_nt[-1].aux; \
+        s->budget = _budget - (int32_t)A64_HEAD(_nt)->count; \
         A64_TRAIL(s, _npc); \
         A64_PROF_OP(_nt); \
         A64_PROF_BLOCK(_npc); \
@@ -646,7 +647,7 @@ int a64_run(A64State *s, uint64_t pc, uint32_t limit, uint32_t *trap, uint64_t *
     const A64Op *_nt = (const A64Op *)(uintptr_t)__atomic_load_n(&op->imm2, __ATOMIC_RELAXED); \
     if (__builtin_expect(_nt == NULL, 0)) { \
         _nt = s->btb[A64_BTB_INDEX(op->imm)]; \
-        if (_budget <= 0 || _nt[-1].imm != op->imm) { \
+        if (_budget <= 0 || A64_HEAD(_nt)->pc != op->imm) { \
             s->budget = _budget; \
             s->pc = op->imm; \
             return; \
@@ -655,7 +656,7 @@ int a64_run(A64State *s, uint64_t pc, uint32_t limit, uint32_t *trap, uint64_t *
     } \
     if (__builtin_expect(_budget > 0 && __atomic_load_n(&g_a64_attention, __ATOMIC_RELAXED) == s->attention_seen, 1)) { \
         A64_GUARD_CHECK(_nt, op->imm, _budget, "link", A64_EV_LINK); \
-        s->budget = _budget - (int32_t)_nt[-1].aux; \
+        s->budget = _budget - (int32_t)A64_HEAD(_nt)->count; \
         A64_TRAIL(s, op->imm); \
         A64_PROF_OP(_nt); \
         A64_PROF_BLOCK(op->imm); \

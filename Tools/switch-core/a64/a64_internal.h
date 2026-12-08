@@ -93,15 +93,23 @@ _Static_assert(sizeof(A64Op) == 32, "A64Op must be 32 bytes");
 // (see A64_BRANCH_IF in a64_exec.c).
 #define A64_AUX_EXIT_SHIFT 24u
 
-// A block's records sit together in the op arena: one header record, then the instructions.
-//   ops[-1]: header. imm = the block's first guest PC, aux = its instruction count. Never executed.
+// A block's records sit together in the op arena: a 16-byte header (A64Head), then the instructions.
+//   A64_HEAD(ops): the block's first guest PC, its instruction count and the cache epoch it was decoded in.
 //   ops[0..]: one record per instruction, and a64_op_block_end last if the block stops without a branch.
 // A jump between blocks needs only this header and ops[0], which are neighbours in memory.
+typedef struct {
+    uint32_t count; // instructions in the block
+    uint32_t epoch; // cache epoch it was decoded in (the diagnostic build's guard)
+    uint64_t pc;    // the block's first guest PC: what every jump through the branch-target table compares
+} A64Head;
+_Static_assert(sizeof(A64Head) == 16, "A64Head must be 16 bytes");
+#define A64_HEAD(ops) ((const A64Head *)(const void *)((const char *)(ops) - sizeof(A64Head)))
+
 struct A64Block {
     uint64_t start_pc;
     uint32_t insn_count;
     uint32_t epoch;
-    A64Op *ops; // points into A64BlockCache op arena (ops[-1] is the header)
+    A64Op *ops; // points into A64BlockCache op arena (A64_HEAD(ops) is the header)
 #ifdef A64_PROFILE
     uint32_t op_total; // records in ops[], including a trailing a64_op_block_end
 #endif

@@ -1528,7 +1528,7 @@ uint64_t a64_cache_page_of(A64BlockCache *cache, uint32_t epoch, const A64Op *op
     }
     for (;; lo--) {
         const A64Block *b = &cache->blocks[lo];
-        if (b->epoch == epoch && (uintptr_t)b->ops <= (uintptr_t)op && b->ops[-1].imm == b->start_pc)
+        if (b->epoch == epoch && (uintptr_t)b->ops <= (uintptr_t)op && A64_HEAD(b->ops)->pc == b->start_pc)
             return b->start_pc & ~UINT64_C(4095);
         if (lo == 0u) return 0;
     }
@@ -1643,10 +1643,11 @@ retry:;
 #ifdef A64_COMPACT
     _Alignas(16) uint8_t packed[(A64_MAX_BLOCK_INSNS + 1u) * sizeof(A64Op)];
     uint32_t packed_bytes = a64_compact_block(tmp_ops, total_ops, consumed, pc & ~UINT64_C(4095), packed);
-    uint32_t arena_ops = (packed_bytes + (uint32_t)sizeof(A64Op) - 1u) / (uint32_t)sizeof(A64Op); // whole 32-byte units
 #else
-    uint32_t arena_ops = total_ops;
+    uint32_t packed_bytes = total_ops * (uint32_t)sizeof(A64Op);
 #endif
+    // The arena hands out whole 32-byte units: the 16-byte header and the records.
+    uint32_t arena_ops = ((uint32_t)sizeof(A64Head) + packed_bytes + (uint32_t)sizeof(A64Op) - 1u) / (uint32_t)sizeof(A64Op);
 
     // Release reader count BEFORE taking cache->lock so a concurrent cache reset
     // waiting for active_readers == 0 can never deadlock against a cache miss.
@@ -1671,7 +1672,7 @@ retry:;
         }
     }
     if (cache->block_used >= A64_CACHE_MAX_BLOCKS - 1u ||
-        cache->op_used + arena_ops + 1u >= A64_CACHE_MAX_OPS) {
+        cache->op_used + arena_ops >= A64_CACHE_MAX_OPS) {
         g_full_resets++;
         a64_cache_reset_locked(cache, false);
         epoch = cache->epoch;
@@ -1683,14 +1684,13 @@ retry:;
         a64_diag_log("REALLOC: block %u (%p) for pc 0x%llx already holds pc 0x%llx in this epoch %u", cache->block_used - 1u,
                      (void *)b, (unsigned long long)pc, (unsigned long long)b->start_pc, epoch);
 #endif
-    // Header record first (see struct A64Block), then the instructions. Its PC is what every jump through the
-    // branch-target table compares; its epoch is for the diagnostic build's guard.
-    A64Op *dst = &cache->ops[cache->op_used] + 1;
-    cache->op_used += arena_ops + 1u;
-    memset(dst - 1, 0, sizeof(A64Op));
-    dst[-1].imm = pc;
-    dst[-1].imm2 = epoch;
-    dst[-1].aux = count;
+    // Header first (see struct A64Block), then the instructions.
+    A64Head *head = (A64Head *)(void *)&cache->ops[cache->op_used];
+    A64Op *dst = (A64Op *)(void *)(head + 1);
+    cache->op_used += arena_ops;
+    head->pc = pc;
+    head->epoch = epoch;
+    head->count = count;
 #ifdef A64_COMPACT
     memcpy(dst, packed, packed_bytes);
 #else
