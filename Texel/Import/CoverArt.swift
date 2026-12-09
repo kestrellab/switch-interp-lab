@@ -144,6 +144,23 @@ enum CoverFiles {
     }
 }
 
+/// Collects which artwork sources failed to answer during one game's lookup (a timeout, no connection, a server
+/// error or a rate limit). A 404 or an empty search is a normal "not found" and isn't recorded.
+final class ArtProbe: @unchecked Sendable {
+    enum Source: String, CaseIterable { case libretro = "the box art database (GitHub)", steamGridDB = "SteamGridDB" }
+    private let lock = NSLock()
+    private var failed: Set<Source> = []
+
+    func report(_ source: Source) {
+        lock.lock(); failed.insert(source); lock.unlock()
+    }
+
+    var problems: Set<Source> {
+        lock.lock(); defer { lock.unlock() }
+        return failed
+    }
+}
+
 /// Finds box art by matching a game's name against the libretro-thumbnails database on GitHub.
 /// The match is by name: the file's own name is tried first, then the closest title in that system's list.
 actor CoverArt {
@@ -155,7 +172,58 @@ actor CoverArt {
         let data: Data
     }
 
-    private var listings: [GameSystem: [String]] = [:]
+    /// The probe for the lookup running in the current task, if the caller wants to know about failing sources.
+    @TaskLocal static var probe: ArtProbe?
+
+    /// Artwork requests give up instead of waiting a minute on a stalled connection (URLSession's default).
+    static let session: URLSession = {
+        let configuration = URLSessionConfiguration.default
+        configuration.timeoutIntervalForRequest = 12
+        configuration.timeoutIntervalForResource = 45
+        configuration.waitsForConnectivity = false
+        configuration.httpMaximumConnectionsPerHost = 4
+        return URLSession(configuration: configuration)
+    }()
+
+    /// One request. Returns the body and status code when the server answered; reports a source that didn't answer,
+    /// answered with a server error, or refused because of a rate limit (403/429) to the current probe.
+    static func load(_ request: URLRequest, source: ArtProbe.Source) async -> (data: Data, status: Int)? {
+        do {
+            let (data, response) = try await session.data(for: request)
+            let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+            if status == 403 || status == 429 || status >= 500 { probe?.report(source) }
+            return (data, status)
+        } catch {
+            if !Task.isCancelled, (error as? URLError)?.code != .cancelled { probe?.report(source) }
+            return nil
+        }
+    }
+
+    /// Runs `work`, giving up after `seconds`. Nil when the time ran out (the work is cancelled).
+    static func withTimeout<T: Sendable>(_ seconds: Double, _ work: @escaping @Sendable () async -> T) async -> T? {
+        await withTaskGroup(of: T?.self) { group in
+            group.addTask { await work() }
+            group.addTask {
+                try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+                return nil
+            }
+            let first = await group.next() ?? nil
+            group.cancelAll()
+            return first
+        }
+    }
+
+    /// A box art name and its matching key, worked out once per listing rather than once per game.
+    struct Listed: Sendable {
+        let name: String
+        let key: String
+    }
+
+    private var listings: [GameSystem: [Listed]] = [:]
+    /// One listing request per system at a time, shared by every game of that system that asks meanwhile.
+    private var listingTasks: [GameSystem: Task<[Listed]?, Never>] = [:]
+    /// A listing that failed isn't asked for again for a few minutes: GitHub allows 60 unsigned API calls an hour.
+    private var listingFailedAt: [GameSystem: Date] = [:]
 
     private static func repository(for system: GameSystem) -> String {
         switch system {
@@ -263,9 +331,9 @@ actor CoverArt {
         }
         let wanted = Self.key(title)
         guard wanted.count >= 3 else { return [] }
-        let names = await listing(for: system)
-        var matches = names.filter { Self.key($0) == wanted }
-        if matches.isEmpty, wanted.count >= 6 { matches = names.filter { Self.key($0).hasPrefix(wanted) } }
+        let listed = await listing(for: system)
+        var matches = listed.filter { $0.key == wanted }.map(\.name)
+        if matches.isEmpty, wanted.count >= 6 { matches = listed.filter { $0.key.hasPrefix(wanted) }.map(\.name) }
         if let exact = matches.firstIndex(of: originalName) { matches.swapAt(0, exact) }
         var options: [Option] = []
         for name in matches.prefix(6) {
@@ -305,8 +373,8 @@ actor CoverArt {
     /// Downloads one image. The libretro database stores some names as symbolic links to another file in the same
     /// folder (about one PSP box in eight); GitHub serves those as the target's name, so that file is fetched instead.
     static func image(at url: URL, followingLinks: Int = 2) async -> Data? {
-        guard let (data, response) = try? await URLSession.shared.data(from: url),
-              (response as? HTTPURLResponse)?.statusCode == 200 else { return nil }
+        let source: ArtProbe.Source = url.host?.contains("steamgriddb") == true ? .steamGridDB : .libretro
+        guard let (data, status) = await load(URLRequest(url: url), source: source), status == 200 else { return nil }
         if let image = CoverFiles.normalized(data) { return image }
         guard followingLinks > 0, data.count < 512, let target = String(data: data, encoding: .utf8)?
                 .trimmingCharacters(in: .whitespacesAndNewlines),
@@ -334,11 +402,15 @@ actor CoverArt {
     }
 
     static func bestMatch(for title: String, in names: [String]) -> String? {
+        bestMatch(for: title, in: names.map { Listed(name: $0, key: key($0)) })
+    }
+
+    static func bestMatch(for title: String, in listed: [Listed]) -> String? {
         let wanted = key(title)
         guard wanted.count >= 3 else { return nil }
-        var candidates = names.filter { key($0) == wanted }
+        var candidates = listed.filter { $0.key == wanted }.map(\.name)
         if candidates.isEmpty, wanted.count >= 6 {
-            candidates = names.filter { key($0).hasPrefix(wanted) }
+            candidates = listed.filter { $0.key.hasPrefix(wanted) }.map(\.name)
         }
         func rank(_ name: String) -> Int {
             if name.contains("(USA") { return 0 }
@@ -356,19 +428,44 @@ actor CoverArt {
         return await Self.image(at: url)
     }
 
-    /// The list of box art names for one system, cached on disk for two weeks.
-    private func listing(for system: GameSystem) async -> [String] {
+    /// The list of box art names for one system, cached on disk for two weeks. Empty when it can't be had.
+    private func listing(for system: GameSystem) async -> [Listed] {
         if let cached = listings[system] { return cached }
+        if let failed = listingFailedAt[system], Date().timeIntervalSince(failed) < 300 {
+            Self.probe?.report(.libretro)
+            return []
+        }
+        let task: Task<[Listed]?, Never>
+        if let running = listingTasks[system] {
+            task = running
+        } else {
+            task = Task { await Self.loadListing(for: system) }
+            listingTasks[system] = task
+        }
+        let result = await task.value
+        listingTasks[system] = nil
+        guard let result else {
+            listingFailedAt[system] = Date()
+            Self.probe?.report(.libretro)
+            return []
+        }
+        listings[system] = result
+        listingFailedAt[system] = nil
+        return result
+    }
+
+    /// Reads the cached listing or asks GitHub for it. Nil when GitHub couldn't be reached and nothing is cached.
+    private static func loadListing(for system: GameSystem) async -> [Listed]? {
         let fm = FileManager.default
         let folder = fm.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("CoverIndex", isDirectory: true)
         try? fm.createDirectory(at: folder, withIntermediateDirectories: true)
         let file = folder.appendingPathComponent(system.rawValue + ".json")
+        let saved = (try? Data(contentsOf: file)).flatMap { try? JSONDecoder().decode([String].self, from: $0) }
+        func keyed(_ names: [String]) -> [Listed] { names.map { Listed(name: $0, key: key($0)) } }
 
-        if let modified = (try? fm.attributesOfItem(atPath: file.path))?[.modificationDate] as? Date,
-           Date().timeIntervalSince(modified) < 14 * 86_400,
-           let data = try? Data(contentsOf: file), let names = try? JSONDecoder().decode([String].self, from: data) {
-            listings[system] = names
-            return names
+        if let saved, let modified = (try? fm.attributesOfItem(atPath: file.path))?[.modificationDate] as? Date,
+           Date().timeIntervalSince(modified) < 14 * 86_400 {
+            return keyed(saved)
         }
 
         // Only the box art folder is listed: a recursive listing of the whole repository is too large for GitHub to
@@ -377,21 +474,24 @@ actor CoverArt {
             struct Entry: Decodable { let path: String; let sha: String }
             let tree: [Entry]
         }
+        /// Nil when GitHub didn't answer properly; a tree when it did.
         func tree(_ reference: String) async -> Tree? {
-            guard let url = URL(string: "https://api.github.com/repos/libretro-thumbnails/\(Self.repository(for: system))/git/trees/\(reference)") else { return nil }
+            guard let url = URL(string: "https://api.github.com/repos/libretro-thumbnails/\(repository(for: system))/git/trees/\(reference)") else { return nil }
             var request = URLRequest(url: url)
             request.setValue("Texel", forHTTPHeaderField: "User-Agent")
-            guard let (data, response) = try? await URLSession.shared.data(for: request),
-                  (response as? HTTPURLResponse)?.statusCode == 200 else { return nil }
+            guard let (data, status) = await load(request, source: .libretro), status == 200 else { return nil }
             return try? JSONDecoder().decode(Tree.self, from: data)
         }
-        guard let root = await tree("master"), let folder = root.tree.first(where: { $0.path == "Named_Boxarts" }),
-              let boxes = await tree(folder.sha) else { return [] }
+        guard let root = await tree("master") else {
+            // An expired list is better than none while GitHub is unreachable or rate limited.
+            return saved.map(keyed)
+        }
+        guard let boxFolder = root.tree.first(where: { $0.path == "Named_Boxarts" }) else { return [] }
+        guard let boxes = await tree(boxFolder.sha) else { return saved.map(keyed) }
         let names = boxes.tree.compactMap { entry -> String? in
             entry.path.hasSuffix(".png") ? String(entry.path.dropLast(4)) : nil
         }
-        listings[system] = names
         if let encoded = try? JSONEncoder().encode(names) { try? encoded.write(to: file) }
-        return names
+        return keyed(names)
     }
 }

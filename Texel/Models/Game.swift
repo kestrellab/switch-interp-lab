@@ -18,6 +18,9 @@ struct Game: Identifiable, Codable, Hashable {
     var syncCopyID: UUID?
     /// Set when a cover image exists on disk for this game.
     var coverUpdatedAt: Date?
+    /// Artwork kinds (ArtKind raw values) the player picked themselves. "Fetch all artwork again" leaves these alone;
+    /// "Reset to automatic artwork" clears them. Nil when every kind is automatic.
+    var customArt: Set<String>?
     /// True for placeholder entries created by the `-seedDemoLibrary` launch argument.
     var isDemo = false
 
