@@ -251,6 +251,8 @@ static bool RETRO_CALLCONV environment(unsigned cmd, void *data) {
         cb->get_proc_address = glProcAddress;
         glRequest = *cb;
         glRequested = true;
+        fprintf(stderr, "boottest: core asked for OpenGL ES (context type %d, version %u.%u)\n", (int)cb->context_type,
+                cb->version_major, cb->version_minor);
         return true;
     }
     default:
@@ -619,7 +621,13 @@ int main(int argc, char **argv) {
             if (loaded) {
                 stage = "run";
                 t0 = now();
-                for (int f = 0; f < frames; f++) { runFrame = (uint64_t)f; p_retro_run(); }
+                for (int f = 0; f < frames; f++) {
+                    runFrame = (uint64_t)f;
+                    p_retro_run();
+                    // Progress in the log, so a hang shows how far the core got.
+                    if (f % 60 == 0) fprintf(stderr, "boottest: frame %d, %.1f s, pictures %llu, audio %llu\n",
+                                             f, now() - t0, framesWithData, audioFrames);
+                }
                 runSeconds = now() - t0;
 
                 stage = "state";

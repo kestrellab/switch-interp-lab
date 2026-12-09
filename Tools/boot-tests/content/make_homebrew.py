@@ -3,6 +3,7 @@
 
   stripes.a26  Atari 2600, 4 KB: colour bars that scroll every frame and a steady tone on channel 0.
   stripes.sms  Master System, 32 KB: palette colour 0 rewritten all through the frame (moving stripes) and a PSG tone.
+  stripes.nds  Nintendo DS, 128 KB: the top screen in VRAM display mode, refilled with moving colour stripes (silent).
 
 Run it from anywhere: python Tools/boot-tests/content/make_homebrew.py. The files are committed; this is their source.
 """
@@ -107,9 +108,68 @@ def master_system():
     return bytes(rom)
 
 
+def nintendo_ds():
+    """ARM9 code at 0x02000000; the ARM7 just waits. Direct boot only: no Nintendo logo, no secure area."""
+    code = []
+
+    def at():
+        return 0x02000000 + 4 * len(code)
+
+    literals = [0x04000304, 0x8003, 0x04000240, 0x04000000, 0x00020000, 0x06800000]
+    pool = 0x02000000 + 4 * 18          # the literal pool follows the 18 instructions below
+
+    def ldr(rd, index):                  # ldr rd, [pc, #offset] (pc = this instruction + 8)
+        offset = pool + 4 * index - (at() + 8)
+        assert 0 <= offset < 4096
+        code.append(0xE59F0000 | rd << 12 | offset)
+
+    def branch(cond, target):
+        code.append(cond << 28 | 0x0A000000 | (((target - (at() + 8)) >> 2) & 0xFFFFFF))
+
+    ldr(0, 0); ldr(1, 1)
+    code.append(0xE1C010B0)              # strh r1, [r0]       POWCNT1 = LCDs on, 2D engine A, A on top
+    ldr(0, 2)
+    code.append(0xE3A01080)              # mov r1, #0x80
+    code.append(0xE5C01000)              # strb r1, [r0]       VRAMCNT_A = on, LCDC
+    ldr(0, 3); ldr(1, 4)
+    code.append(0xE5801000)              # str r1, [r0]        DISPCNT = display mode 2 (VRAM A)
+    code.append(0xE3A03000)              # mov r3, #0
+    loop = at()
+    ldr(0, 5)                            # r0 = VRAM A
+    code.append(0xE3A02903)              # mov r2, #0xC000     256 x 192 pixels
+    inner = at()
+    code.append(0xE0831322)              # add r1, r3, r2, lsr #6
+    code.append(0xE0C010B2)              # strh r1, [r0], #2
+    code.append(0xE2522001)              # subs r2, r2, #1
+    branch(0x1, inner)                   # bne inner
+    code.append(0xE2833001)              # add r3, r3, #1
+    branch(0xE, loop)                    # b loop
+    assert len(code) == 18
+    arm9 = b"".join(x.to_bytes(4, "little") for x in code + literals)
+    arm7 = (0xEAFFFFFE).to_bytes(4, "little")  # b .
+    rom = bytearray(131072)
+    rom[0:12] = b"BOOTTEST".ljust(12, b"\0")
+    rom[0x0C:0x10] = b"####"
+    rom[0x14] = 0x07                     # 128 KB device capacity
+    for offset, value in ((0x20, 0x200), (0x24, 0x02000000), (0x28, 0x02000000), (0x2C, len(arm9)),
+                          (0x30, 0x400), (0x34, 0x037F8000), (0x38, 0x037F8000), (0x3C, len(arm7)),
+                          (0x80, len(rom)), (0x84, 0x200)):
+        rom[offset:offset + 4] = value.to_bytes(4, "little")
+    rom[0x200:0x200 + len(arm9)] = arm9
+    rom[0x400:0x400 + len(arm7)] = arm7
+    crc = 0xFFFF                         # header CRC-16 (MODBUS) over 0x000-0x15D
+    for byte in rom[:0x15E]:
+        crc ^= byte
+        for _ in range(8):
+            crc = (crc >> 1) ^ 0xA001 if crc & 1 else crc >> 1
+    rom[0x15E:0x160] = crc.to_bytes(2, "little")
+    return bytes(rom)
+
+
 def main():
     out = os.path.dirname(os.path.abspath(__file__))
-    for name, data in (("stripes.a26", atari2600()), ("stripes.sms", master_system())):
+    for name, data in (("stripes.a26", atari2600()), ("stripes.sms", master_system()),
+                       ("stripes.nds", nintendo_ds())):
         with open(os.path.join(out, name), "wb") as f:
             f.write(data)
         print(name, len(data))
