@@ -34,13 +34,13 @@ enum RomIdentifier {
     /// MSX (cartridges, disks, tapes), Commodore 64 (disks, tapes, cartridges, programs), Amiga (floppies, hard disks,
     /// WHDLoad archives) and DOS (a ZIP of the game's folder renamed .dosz; plain ZIPs are checked by `DOSGames`; floppy
     /// and hard disk images; PCjr cartridges). IPF floppies aren't taken: the library that reads them isn't free software.
-    static let computerExtensions: Set<String> = [
+    static let computerExtensions: Set<String> = Set<String>([
         "mx1", "mx2", "rom", "dsk", "cas", "ri",
         "d64", "d71", "d81", "g64", "x64", "t64", "tap", "prg", "crt",
         "d80", "d82", "g41", "p00", "d6z", "d7z", "d8z", "g6z", "g4z", "x6z", "nib", "nbz", "d2m", "d4m", "tcrt",
         "adf", "adz", "dms", "hdf", "hdz", "lha", "fdi",
         "dosz", "ima", "vhd", "jrc",
-    ].union(secondComputerExtensions)
+    ]).union(secondComputerExtensions)
 
     /// The second set of home computers: ZX Spectrum (tapes, snapshots, +3 and TR-DOS disks, cartridges), Amstrad CPC
     /// (tapes, cartridges; disks and snapshots share .dsk and .sna), Atari 8-bit (disks, programs, cartridges), Atari ST
@@ -189,9 +189,9 @@ enum RomIdentifier {
         case "tfd", "2hd", "hdm", "xdf", "dup": return (.pc98, false)
         case "d88", "88d":
             // The D88 header's media byte: 00 is a 2D disk (the X1's), 10 2DD and 20 2HD (the PC-98's).
-            return read(url, at: 0x1B, count: 1) == [0] ? (.x1, true) : (.pc98, true)
+            return read(url, at: 0x1B, count: 1) == [0] ? (GameSystem.x1, true) : (GameSystem.pc98, true)
         case "sna":
-            return starts("MV - SNA") ? (.amstradCPC, true) : (.zxSpectrum, true)
+            return starts("MV - SNA") ? (GameSystem.amstradCPC, true) : (GameSystem.zxSpectrum, true)
         case "tap":
             if starts("C64-TAPE-RAW") { return (.c64, true) }
             if starts("C16-TAPE-RAW") { return (.plus4, true) }
@@ -200,13 +200,13 @@ enum RomIdentifier {
             return (.c64, false)
         case "cas":
             // Atari 8-bit tapes open with "FUJI"; the rest are MSX tapes.
-            return starts("FUJI") ? (.atari8bit, true) : nil
+            return starts("FUJI") ? (GameSystem.atari8bit, true) : nil
         case "nib":
             // A C64 nibbler image says so; the rest are Apple II nibble images.
-            return starts("MNIB-1541-RAW") ? (.c64, true) : (.appleII, true)
+            return starts("MNIB-1541-RAW") ? (GameSystem.c64, true) : (GameSystem.appleII, true)
         case "fdi":
             // Disk2FDI's Amiga images say so; the rest are the PC-98's FDI.
-            return starts("Formatted Disk Image") ? (.amiga, true) : (.pc98, true)
+            return starts("Formatted Disk Image") ? (GameSystem.amiga, true) : (GameSystem.pc98, true)
         case "crt":
             if starts("C128 CARTRIDGE") { return (.c128, true) }
             if starts("VIC20 CARTRIDGE") { return (.vic20, true) }
@@ -228,7 +228,7 @@ enum RomIdentifier {
             // or 41 (system), the +3's from 01.
             if starts("MV - CPC") || starts("EXTENDED CPC DSK") {
                 guard let sector = read(url, at: 0x100 + 0x18 + 2, count: 1)?.first else { return (.amstradCPC, false) }
-                return sector & 0xC0 != 0 ? (.amstradCPC, true) : (.zxSpectrum, true)
+                return sector & 0xC0 != 0 ? (GameSystem.amstradCPC, true) : (GameSystem.zxSpectrum, true)
             }
             // A 140 KB DOS 3.3 or ProDOS order floppy is the Apple II's.
             if fileSize(url) == 143_360 { return (.appleII, true) }
@@ -243,7 +243,10 @@ enum RomIdentifier {
     /// header (84 bytes).
     private static func isMacDiskImage(_ url: URL) -> Bool {
         let signatures: [[UInt8]] = [[0x42, 0x44], [0xD2, 0xD7], [0x48, 0x2B]]
-        return [UInt64(1024), 1024 + 84].contains { offset in read(url, at: offset, count: 2).map(signatures.contains) == true }
+        for offset: UInt64 in [1024, 1024 + 84] {
+            if let bytes = read(url, at: offset, count: 2), signatures.contains(bytes) { return true }
+        }
+        return false
     }
 
     /// .rom is used by several consoles; the file's own header tells most of them apart.

@@ -248,18 +248,18 @@ extension Computers {
     static func modelChoices(for system: GameSystem) -> (key: String, models: [(id: String, title: String)])? {
         switch system {
         case .zxSpectrum:
-            ("fuse_machine", [("Spectrum 48K", "48K"), ("Spectrum 128K", "128K"), ("Spectrum +2", "+2"), ("Spectrum +2A", "+2A"),
+            return ("fuse_machine", [("Spectrum 48K", "48K"), ("Spectrum 128K", "128K"), ("Spectrum +2", "+2"), ("Spectrum +2A", "+2A"),
                               ("Spectrum +3", "+3"), ("Pentagon 128K", "Pentagon 128 (TR-DOS)")])
         case .amstradCPC:
-            ("cap32_model", [("6128", "CPC 6128"), ("464", "CPC 464"), ("664", "CPC 664"), ("6128+", "CPC 6128 Plus")])
+            return ("cap32_model", [("6128", "CPC 6128"), ("464", "CPC 464"), ("664", "CPC 664"), ("6128+", "CPC 6128 Plus")])
         case .atari8bit:
-            ("atari800_system", [("130XE (128K)", "130XE"), ("800XL (64K)", "800XL"), ("400/800 (OS B)", "400/800"), ("XEGS", "XE Game System")])
+            return ("atari800_system", [("130XE (128K)", "130XE"), ("800XL (64K)", "800XL"), ("400/800 (OS B)", "400/800"), ("XEGS", "XE Game System")])
         case .atariST:
-            ("hatari_machinetype", [("st", "ST"), ("ste", "STE"), ("megast", "Mega ST"), ("megaste", "Mega STE")])
+            return ("hatari_machinetype", [("st", "ST"), ("ste", "STE"), ("megast", "Mega ST"), ("megaste", "Mega STE")])
         case .appleII:
-            ("applewin_machine", [("Apple //e (enhanced)", "Apple IIe Enhanced"), ("Apple //e (original)", "Apple IIe"), ("Apple II Plus", "Apple II Plus")])
+            return ("applewin_machine", [("Apple //e (enhanced)", "Apple IIe Enhanced"), ("Apple //e (original)", "Apple IIe"), ("Apple II Plus", "Apple II Plus")])
         default:
-            nil
+            return nil
         }
     }
 
@@ -279,15 +279,15 @@ extension Computers {
     /// Disk images each core writes into the file it was given: the game plays its own copy, kept in its save folder.
     private static func writtenDisks(_ kind: LibretroCore.Kind) -> Set<String> {
         switch kind {
-        case .viceVIC20, .viceC128, .vicePlus4, .vicePET: c64DiskExtensions
-        case .hatari: ["st", "msa", "dim", "stx"]
-        case .atari800: ["atr", "xfd", "atx"]
-        case .minivmac: ["dsk", "img", "hvf", "image"]
-        case .xmil: ["d88", "88d", "2d", "2hd", "hdm", "xdf", "dup", "dx1"]
-        case .np2kai: ["d88", "88d", "d98", "98d", "fdi", "xdf", "hdm", "dup", "2hd", "nfd", "fdd", "hdi", "nhd", "thd", "hdd"]
-        case .cap32: ["dsk"]
-        case .applewin: ["dsk", "do", "po", "nib", "woz", "2mg", "2img", "hdv"]
-        default: []
+        case .viceVIC20, .viceC128, .vicePlus4, .vicePET: return c64DiskExtensions
+        case .hatari: return ["st", "msa", "dim", "stx"]
+        case .atari800: return ["atr", "xfd", "atx"]
+        case .minivmac: return ["dsk", "img", "hvf", "image"]
+        case .xmil: return ["d88", "88d", "2d", "2hd", "hdm", "xdf", "dup", "dx1"]
+        case .np2kai: return ["d88", "88d", "d98", "98d", "fdi", "xdf", "hdm", "dup", "2hd", "nfd", "fdd", "hdi", "nhd", "thd", "hdd"]
+        case .cap32: return ["dsk"]
+        case .applewin: return ["dsk", "do", "po", "nib", "woz", "2mg", "2img", "hdv"]
+        default: return []
         }
     }
 
@@ -457,9 +457,9 @@ extension Computers {
     /// Ports past the players' that hold the keyboard: Fuse reads it on port 3, 81 on port 2.
     static func keyboardPorts(_ kind: LibretroCore.Kind) -> [(port: UInt32, device: UInt32)] {
         switch kind {
-        case .fuse: [(2, 0x103)]
-        case .zx81: [(1, 0x103)]
-        default: []
+        case .fuse: return [(2, 0x103)]
+        case .zx81: return [(1, 0x103)]
+        default: return []
         }
     }
 }
