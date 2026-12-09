@@ -48,6 +48,9 @@ struct GameDetailView: View {
     @State private var n3dsDecryption: N3DSDecryptionJob?
     /// Bumped when a BIOS is added, so the screen notices the file the core choice depends on.
     @State private var biosRevision = 0
+    /// A Genesis .bin without the Mega Drive header whose checksum is in another console's list (an older build filed
+    /// headerless Atari 7800 and 2600 dumps under the Genesis by size).
+    @State private var misfiled: (id: UUID, system: GameSystem, name: String)?
 
     private var game: Game? { library.games.first { $0.id == gameID } }
 
@@ -386,8 +389,39 @@ struct GameDetailView: View {
         .accessibilityIdentifier("detail.play")
     }
 
-    @ViewBuilder
     private func notices(_ game: Game) -> some View {
+        VStack(spacing: 12) {
+            if let misfiled, misfiled.id == game.id, game.system == .genesis {
+                VStack(alignment: .leading, spacing: 10) {
+                    Label(String(format: "This looks like a %@ game: %@.".localized, misfiled.system.name, misfiled.name), systemImage: "arrow.left.arrow.right")
+                        .font(.callout.weight(.semibold))
+                    Text("It has no Genesis header, and its checksum is in that console's game list.")
+                        .font(.footnote).foregroundStyle(.secondary)
+                    Button {
+                        library.setSystem(misfiled.system, for: game)
+                        self.misfiled = nil
+                    } label: { Label(String(format: "Move to %@".localized, misfiled.system.name), systemImage: "arrow.right") }
+                        .buttonStyle(.bordered)
+                }
+                .padding(14)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .glassCard(cornerRadius: 18)
+            }
+            setupNotices(game)
+        }
+        .task(id: game.id) {
+            guard game.system == .genesis, !game.isDemo else { return }
+            let file = library.fileURL(for: game)
+            guard file.pathExtension.lowercased() == "bin", game.sizeBytes <= 16 << 20, !RomIdentifier.isMegaDriveCartridge(file) else { return }
+            let others = RomIdentifier.systems(opening: "bin").filter { $0 != .genesis }
+            if let match = await GameIdentifier.shared.consoles(matching: file, among: others).first {
+                misfiled = (game.id, match.system, match.name)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func setupNotices(_ game: Game) -> some View {
         let _ = biosRevision
         if ScreenshotMode.isOn {
             // Invented games need no system files, so their page shows no setup notice.

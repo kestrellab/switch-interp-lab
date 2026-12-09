@@ -338,9 +338,11 @@ enum RomIdentifier {
                 return VitaContent.inFolder(url.deletingLastPathComponent()) == nil ? nil : (GameSystem.vita, true)
             }
             if let console = read(url, at: 0, count: 48).flatMap(segaDiscSystem) { return (console, true) }
-            // Cartridge headers: Mega Drive ("SEGA" at 0x100), Master System and Game Gear ("TMR SEGA"), Nintendo 64
-            // (its boot word in any byte order), Atari 7800 ("ATARI7800"), Jaguar (the width word), ColecoVision (AA 55).
-            if read(url, at: 0x100, count: 4) == Array("SEGA".utf8) { return (.genesis, true) }
+            // Cartridge headers: Mega Drive ("SEGA" in its header at 0x100, or a Super Magic Drive copier header),
+            // Master System and Game Gear ("TMR SEGA"), Nintendo 64 (its boot word in any byte order), Atari 7800
+            // ("ATARI7800"), Jaguar (the width word), ColecoVision (AA 55). The Genesis is only ever chosen on this
+            // evidence; the DAT lookup at import (GameIdentifier.consoles) can still overrule a header.
+            if isMegaDriveCartridge(url) { return (.genesis, true) }
             if let sega = segaCartridge(url) { return (sega, true) }
             if let boot = read(url, at: 0, count: 4), [[0x80, 0x37, 0x12, 0x40], [0x37, 0x80, 0x40, 0x12], [0x40, 0x12, 0x37, 0x80]].contains(boot) {
                 return (.n64, true)
@@ -358,9 +360,8 @@ enum RomIdentifier {
                 default: return (.ps1, false)
                 }
             }
-            // A small headerless cartridge: every Mega Drive game since the TMSS carries "SEGA" at 0x100, so one under
-            // 128 KB is most likely an Atari 2600 game; larger ones stay with the Genesis, as before. Both are guesses.
-            return size < 128 * 1024 ? (GameSystem.atari2600, false) : (GameSystem.genesis, false)
+            // Headerless Atari cartridges, by size and the 6502's vectors at the end (likeliest console, still asked).
+            return atariCartridge(url, size: size)
         default: return nil
         }
     }
@@ -626,6 +627,31 @@ enum RomIdentifier {
         case [0, 0, 0, 2]: return .wii
         default: return nil
         }
+    }
+
+    /// A Mega Drive cartridge: "SEGA" in the system name field at 0x100 (" SEGA" on a few), or a Super Magic Drive
+    /// copier dump (512-byte header, AA BB at 8) whose first interleaved block holds it.
+    static func isMegaDriveCartridge(_ url: URL) -> Bool {
+        if let name = read(url, at: 0x100, count: 16), name.starts(with: "SEGA".utf8) || name.dropFirst().starts(with: "SEGA".utf8) { return true }
+        if let copier = read(url, at: 8, count: 2), copier == [0xAA, 0xBB], fileSize(url) % 16384 == 512 { return true }
+        return false
+    }
+
+    /// Headerless Atari 7800 and 2600 dumps (No-Intro keeps both without headers). The 7800's carts end at $FFFF with the
+    /// BIOS's signature check byte at $FFF9, whose low nibble is 3 or 7; 7800 carts are 16, 32, 48, 64, 128 or 144 KB.
+    /// 2600 carts are 2-32 KB with the reset vector at the end pointing into $F000-$FFFF. Sizes both use (16, 32 KB)
+    /// go to the 7800 only with its check byte. A guess either way: the importer asks, and the DATs can settle it.
+    private static func atariCartridge(_ url: URL, size: Int) -> Verdict? {
+        guard size >= 2048, size % 1024 == 0, let tail = read(url, at: UInt64(size - 8), count: 8) else { return nil }
+        let kb = size / 1024
+        let check7800 = [3, 7].contains(tail[1] & 0x0F)
+        let resetHigh = tail[5]
+        if [48, 64, 128, 144].contains(kb) && check7800 { return (.atari7800, false) }
+        if [2, 4, 8, 12, 16, 32].contains(kb), resetHigh >= 0xF0 {
+            return [16, 32].contains(kb) && check7800 ? (.atari7800, false) : (.atari2600, false)
+        }
+        if [16, 32].contains(kb) && check7800 { return (.atari7800, false) }
+        return nil
     }
 
     // MARK: Arcade ROM chips

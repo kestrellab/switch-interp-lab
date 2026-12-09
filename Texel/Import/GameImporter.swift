@@ -189,6 +189,17 @@ final class ImportSession {
         let root = scratch
         let games = await Task.detached { GameCubeDiscSet.combine(batch, in: root) }.value
         for var game in games {
+            // Cartridge dumps in shared formats (.bin, .rom): a checksum match in a console's No-Intro list beats the
+            // header guess, and settles a guess the importer would otherwise ask about.
+            let ext = game.primary.pathExtension.lowercased()
+            if game.root == nil, ["bin", "rom"].contains(ext), game.sizeBytes <= 16 << 20,
+               ![.ps1, .ps2, .segaCD, .saturn, .vita, .dreamcast].contains(game.system) {
+                let matches = await GameIdentifier.shared.consoles(matching: game.primary, among: RomIdentifier.systems(opening: ext))
+                if let match = matches.first(where: { $0.system == game.system }) ?? matches.first {
+                    game.system = match.system
+                    game.systemChoices = []
+                }
+            }
             let disc = game.system == .gamecube ? GameCubeDiscHeader(game.primary) : nil
             let baseTitle = game.title
             if let disc, disc.number > 0 || game.originalName.range(of: #"(?i)\b(?:disc|disk)[\s_-]*\d+\b"#, options: .regularExpression) != nil {

@@ -55,6 +55,17 @@ actor GameIdentifier {
         }
     }
 
+    /// The consoles whose cartridge list (No-Intro, by checksum) has this file, with its name there, in the order given.
+    /// The strongest sign of which console a shared-extension file (.bin, .rom) is for.
+    func consoles(matching url: URL, among systems: [GameSystem]) async -> [(system: GameSystem, name: String)] {
+        var found: [(system: GameSystem, name: String)] = []
+        for system in systems {
+            guard let source = Self.source(for: system), case .checksum = source.method else { continue }
+            if let name = await identify(primary: url, extras: [], system: system) { found.append((system, name)) }
+        }
+        return found
+    }
+
     /// The database name for this game, for example "Some Game (USA)", or nil when it isn't recognised.
     func identify(primary: URL, extras: [URL], system: GameSystem) async -> String? {
         guard let source = Self.source(for: system) else { return nil }
