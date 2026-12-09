@@ -70,6 +70,7 @@ python3 Tools/boot-tests/run.py --runner build/boot_runner --udid "$udid" --only
 | `ws-144p-test.wsc.gz` | WonderSwan Color | 144p Test Suite for WS v0.2.4 by asie | https://github.com/asiekierka/240p-test-ws/releases/tag/v0.2.4 (`144p-test-ws.wsc`) | GPL-3.0 |
 | `gc-240psuite.dol.gz` | GameCube | 240p Test Suite 1.10b (GameCube) by Artemio Urbina | https://sourceforge.net/projects/testsuite240p/files/OldFiles/Gamecube/GameCube-240pSuite-1.10b.zip | GPL-2.0-or-later |
 | `ps1-animated-triangle.exe.gz` | PS1 | `gpu/animated-triangle` from ps1-tests build-158 by Jakub Czekański | https://github.com/JaCzekanski/ps1-tests/releases/tag/build-158 (`tests.zip`) | MIT |
+| `jaguar-jag_ball.j64.gz` | Atari Jaguar | `jag_ball` from JaguarDemos by Bastian Schick (42Bastian), the demo Virtual Jaguar's own CI boots under its HLE BIOS | https://codeberg.org/42Bastian/JaguarDemos at commit 36afa5572757471470b7a12ff1d856648d47591f (`jag_ball/jag_ball.j64`, source `jag_ball_68k.S` beside it) | Unlicense (public domain; asks for credit), in `content/LICENSE-JaguarDemos-Unlicense.txt` |
 | `stripes.a26`, `stripes.sms`, `stripes.nds.gz` | Atari 2600, Master System, Nintendo DS | colour stripes (and a tone on 2600 and Master System), written for these tests | `content/make_homebrew.py` (the source) | CC0-1.0 |
 
 The GPL programs are unchanged binaries from their authors' releases; their complete source is at the linked
