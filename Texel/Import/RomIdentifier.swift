@@ -607,7 +607,7 @@ enum RomIdentifier {
             let systemID = String(decoding: descriptor, as: UTF8.self)
             if systemID.contains("PSP GAME") { return .psp }
             // PS1 discs say PLAYSTATION too; their SYSTEM.CNF names the program with BOOT rather than BOOT2.
-            if systemID.contains("PLAYSTATION") { return GameIdentifier.playStationSystem(in: url) == .ps1 ? .ps1 : .ps2 }
+            if systemID.contains("PLAYSTATION") { return GameIdentifier.playStationSystem(in: url) == .ps1 ? GameSystem.ps1 : GameSystem.ps2 }
         }
         // The Saturn's and the Sega CD's boot headers open sector zero.
         if let head = image.read(at: 0, count: 32) { return segaDiscSystem([UInt8](head)) }
