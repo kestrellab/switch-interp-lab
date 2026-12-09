@@ -150,6 +150,9 @@ struct WiiUPlayerView: View {
     @State private var screenshotStatus: String?
     @State private var showControlSettings = false
     @State private var showPreferences = false
+    /// The game's manual (ManualLibrary), looked up once when the game opens; nil hides the menu's Manual item.
+    @State private var manualURL: URL?
+    @State private var showManual = false
     @State private var menuIndex = 0
     @State private var showMusicProviders = false
     @State private var showPauseSound = false
@@ -184,11 +187,17 @@ struct WiiUPlayerView: View {
     }
 
     private enum MenuItem: Int, CaseIterable {
-        case resume, musicSource, track, playback, brightness, sound, preferences, exit, gamePadScreen, touchControls, screenshot
+        case resume, musicSource, track, playback, brightness, sound, preferences, exit, gamePadScreen, manual, touchControls, screenshot
     }
 
     private var menuItems: [MenuItem] {
-        MenuItem.allCases.filter { $0 != .gamePadScreen || (session.supportsGamePadScreen && !onTV) }
+        MenuItem.allCases.filter { item in
+            switch item {
+            case .gamePadScreen: session.supportsGamePadScreen && !onTV
+            case .manual: manualURL != nil
+            default: true
+            }
+        }
     }
 
     var body: some View {
@@ -300,6 +309,8 @@ struct WiiUPlayerView: View {
         .modifier(InGameControls(game: game, presented: $showControlSettings, supportsImports: false))
         .onChange(of: showMenu) { if !showMenu { exitConfirmation.dismiss() } }
         .sheet(isPresented: $showPreferences, onDismiss: applyControllerPreference) { Group { GamePreferencesView(game: game) }.texelEnvironment() }
+        // Over the paused game; closing it returns to the game menu.
+        .gameManualReader(game: game, url: manualURL, isPresented: $showManual)
         .onChange(of: pad.portRevision) { session.updatePlayers(pad.playerControllers, touchPlayerOne: touchPlayerOne) }
         .onChange(of: pad.navigationControllerID) {
             menuHold?.cancel()
@@ -317,6 +328,7 @@ struct WiiUPlayerView: View {
         .focused($keyboardFocus)
         .onKeyPress(phases: [.down, .up]) { press in
             // Simulator convenience, as in PlayerView: arrows, Z = B, X = A, A/S = L/R, Return = +, Tab = −, Escape = menu.
+            guard !showManual else { return .ignored }
             let button: RetroPad? = switch press.key {
             case .upArrow: .up
             case .downArrow: .down
@@ -386,6 +398,7 @@ struct WiiUPlayerView: View {
                     if session.supportsGamePadScreen && !onTV {
                         menuRow(.gamePadScreen, String(format: "Display · %@".localized, (showGamePadScreen ? "Both screens" : padOnly ? "GamePad" : "TV").localized), "rectangle.on.rectangle")
                     }
+                    if manualURL != nil { menuRow(.manual, "Manual", "book.closed") }
                     if showsTouchPad { PauseLookPicker(system: game.system, supportsImports: false) }
                     menuRow(.touchControls, "Touch controls", "gamecontroller")
                     menuRow(.screenshot, "Save screenshot", "camera")
@@ -429,6 +442,7 @@ struct WiiUPlayerView: View {
             syncOutputs()
             toggleMenu()
         case .preferences: showPreferences = true
+        case .manual: showManual = true
         case .screenshot:
             let image = session.screenshot()
             Task { screenshotStatus = await GameScreenshot.save(image) }
@@ -460,6 +474,7 @@ struct WiiUPlayerView: View {
     }
 
     private func begin() {
+        manualURL = game.isDemo ? nil : ManualLibrary.shared.url(for: library.games.first { $0.id == game.id } ?? game)
         ExternalGameDisplay.shared.wiiU = session
         keyboardFocus = true
         library.markPlayed(game)
@@ -510,7 +525,7 @@ struct WiiUPlayerView: View {
 
         pad.suppressNavigation = true
         pad.push("player") { command in
-            guard showMenu, !showPreferences, !showControlSettings else { return }
+            guard showMenu, !showPreferences, !showControlSettings, !showManual else { return }
             if exitConfirmation.isShown {
                 if exitConfirmation.handle(command) { exit() }
                 return
@@ -538,6 +553,7 @@ struct WiiUPlayerView: View {
         }
         // The core reads the controller itself, so a tap on Menu already reaches the game as +. Holding it opens this menu.
         pad.onRawMenu = { pressed in
+            if showManual { return }
             if showMenu {
                 if pressed { toggleMenu() }
                 return

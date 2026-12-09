@@ -115,6 +115,15 @@ final class LibraryStore {
         games.append(contentsOf: new)
         save()
         NotificationCenter.default.post(name: .texelLibraryContentsChanged, object: self)
+        // Off by default; does nothing until ScreenScraper is set up in Settings › Manuals.
+        ManualLibrary.shared.gamesAdded(new, library: self)
+    }
+
+    /// Stores the manual a game uses: a file name inside the Manuals folder, or nil to go back to matching by name.
+    func setManual(_ fileName: String?, for id: Game.ID) {
+        guard let index = games.firstIndex(where: { $0.id == id }) else { return }
+        games[index].manualFile = fileName
+        save()
     }
 
     /// Publish the library entry only after the complete ROM folder has arrived.

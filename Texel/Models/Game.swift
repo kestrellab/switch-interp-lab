@@ -21,6 +21,9 @@ struct Game: Identifiable, Codable, Hashable {
     /// Artwork kinds (ArtKind raw values) the player picked themselves. "Fetch all artwork again" leaves these alone;
     /// "Reset to automatic artwork" clears them. Nil when every kind is automatic.
     var customArt: Set<String>?
+    /// The manual the player chose or downloaded for this game: a file name inside Files › Kestrel Lab › Manuals
+    /// (ManualFolder). Nil when the manual is matched by name instead, or there is none.
+    var manualFile: String?
     /// True for placeholder entries created by the `-seedDemoLibrary` launch argument.
     var isDemo = false
     /// Seconds played on this device, counted only while the game runs in front and isn't paused (PlaytimeRecorder).

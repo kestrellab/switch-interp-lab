@@ -56,6 +56,7 @@ struct TexelApp: App {
                     if phase == .active && !ScreenshotMode.isOn {
                         ImportFolder.prepare()
                         BIOSFolder.changed()
+                        ManualLibrary.shared.refresh()
                         DispatchQueue.global(qos: .utility).async { TexturePacks.linkFolders() }
                         refreshGamesFolder()
                         if !cloudSync.isPlaying && !app.showAddGames { app.importGames(ImportFolder.takeWaiting()) }

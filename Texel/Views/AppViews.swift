@@ -157,6 +157,12 @@ struct SettingsView: View {
                     Text("Each game keeps wide art for an upright phone, portrait art for landscape grids, and its console's box scan for when one system is selected. Fetching again keeps artwork you picked yourself; a game's Artwork menu can reset it to automatic.")
                 }
                 Section {
+                    NavigationLink { ManualSettingsView() } label: { Label("Manuals", systemImage: "book.closed") }
+                        .accessibilityIdentifier("settings.manuals")
+                } footer: {
+                    Text("Game manuals from Files › Kestrel Lab › Manuals, matched to games by name like artwork, or found online. Open one from a game's page or its game menu.")
+                }
+                Section {
                     NavigationLink { CloudSyncView() } label: { Label("Cloud Sync", systemImage: "icloud") }
                     NavigationLink { SaveBackupView() } label: { Label("Backup", systemImage: "archivebox") }
                     NavigationLink { RetroAchievementsView() } label: { Label("RetroAchievements", systemImage: "trophy") }

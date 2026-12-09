@@ -161,6 +161,9 @@ struct PlayerView: View {
     /// Tips for the game menu's symbol buttons, one at a time, for the buttons this console has (TexelTips).
     @State private var menuTips: TipGroup?
     @FocusState private var keyboardFocus: Bool
+    /// The game's manual (ManualLibrary), looked up once when the game opens; nil hides the menu's Manual item.
+    @State private var manualURL: URL?
+    @State private var showManual = false
 
     /// Keep touch available when the first player's controller is unplugged.
     private var showsTouchPad: Bool {
@@ -175,7 +178,7 @@ struct PlayerView: View {
         // game column.
         case resume, musicSource, track, playback, brightness, sound, preferences, restart, exit, quickRewind, save, load, rewind, disc, lynxRotation, tvSwap
         case translate, ambientGlow, fastForward, sourceLanguage, targetLanguage, rearTouch, wiiController, motionPlus, phoneMotion, stickSwing
-        case cheats, controllerLook, skinChoice, touchControls, screenshot, pictureInPicture
+        case cheats, manual, controllerLook, skinChoice, touchControls, screenshot, pictureInPicture
     }
 
     private var menuItems: [MenuItem] {
@@ -184,6 +187,7 @@ struct PlayerView: View {
             case .quickRewind: game.system.rewindAvailable
             case .rewind: game.system.supportsSaveStates
             case .cheats: game.system.cheatDirectory != nil
+            case .manual: manualURL != nil
             case .controllerLook: showsTouchPad
             case .skinChoice: showsTouchPad && skins.display(for: game.system) == .skin
                 && PauseLookPicker.entries(for: game.system, skins: skins, supportsImports: true).count > 1
@@ -385,7 +389,7 @@ struct PlayerView: View {
         .focused($keyboardFocus)
         .onKeyPress(phases: [.down, .up]) { press in
             // Simulator convenience: arrows, Z = B, X = A, A/S = L/R, Return = Start, Tab = Select, Escape = menu.
-            guard !showCheats else { return .ignored }
+            guard !showCheats, !showManual else { return .ignored }
             // A computer takes every key as itself (ControllerManager.onRawKey); Command-Escape opens the menu there.
             if game.system.hasKeyboard { return .ignored }
             let button: RetroPad? = switch press.key {
@@ -442,6 +446,8 @@ struct PlayerView: View {
         } message: { Text("Progress since your last save will be lost.") }
         .sheet(isPresented: $showPreferences, onDismiss: applyControllerPreference) { Group { GamePreferencesView(game: game) }.texelEnvironment() }
         .sheet(isPresented: $showCheats) { Group { GameCheatsView(game: game, rom: library.fileURL(for: game), session: session) }.texelEnvironment() }
+        // Over the paused game; closing it returns to the game menu.
+        .gameManualReader(game: game, url: manualURL, isPresented: $showManual)
         .onAppear(perform: begin)
         .overlay {
             if translateGame && sourceLanguage != targetLanguage && !showMenu {
@@ -752,6 +758,7 @@ struct PlayerView: View {
                 }
             }
             if game.system.cheatDirectory != nil { menuRow(.cheats, "Cheats", "list.bullet") }
+            if manualURL != nil { menuRow(.manual, "Manual", "book.closed") }
             if showsTouchPad {
                 PauseLookPicker(system: game.system,
                                 focus: focusedMenuItem == .controllerLook ? .display : focusedMenuItem == .skinChoice ? .skin : nil)
@@ -972,6 +979,7 @@ struct PlayerView: View {
         case .tvSwap: ExternalGameDisplay.shared.swapsScreens.toggle()
         case .preferences: showPreferences = true
         case .cheats: showCheats = true
+        case .manual: showManual = true
         case .touchControls:
             showControlSettings = true
         case .exit:
@@ -1214,6 +1222,8 @@ struct PlayerView: View {
     }
 
     private func begin() {
+        // The library's copy has the latest manual choice; no folder listing here (ManualLibrary keeps it in memory).
+        manualURL = game.isDemo ? nil : ManualLibrary.shared.url(for: library.games.first { $0.id == game.id } ?? game)
         if game.system == .vita {
             vitaTouchMode = GamePreferences.read(game.id).vitaTouchMode ?? .front
             session.setRearTouch(vitaTouchMode == .rear)
@@ -1276,7 +1286,7 @@ struct PlayerView: View {
             }
         }
         pad.push("player") { command in
-            guard showMenu, !showRewind, !showQuickRewind, !showCheats else { return }
+            guard showMenu, !showRewind, !showQuickRewind, !showCheats, !showManual else { return }
             if exitConfirmation.isShown {
                 if exitConfirmation.handle(command) { exit() }
                 return
@@ -1323,7 +1333,7 @@ struct PlayerView: View {
         }
         // The controller's Menu button does two jobs here: a tap is Start, a hold opens this menu.
         pad.onRawMenu = { pressed in
-            if showRewind || showQuickRewind || showCheats { return }
+            if showRewind || showQuickRewind || showCheats || showManual { return }
             if showMenu {
                 if pressed { toggleMenu() }
                 return

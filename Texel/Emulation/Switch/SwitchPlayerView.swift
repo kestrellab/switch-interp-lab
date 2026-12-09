@@ -133,6 +133,9 @@ struct SwitchPlayerView: View {
     @State private var exitConfirmation = ExitConfirmation()
     @State private var showControlSettings = false
     @State private var showPreferences = false
+    /// The game's manual (ManualLibrary), looked up once when the game opens; nil hides the menu's Manual item.
+    @State private var manualURL: URL?
+    @State private var showManual = false
     @State private var showMusicProviders = false
     @State private var showPauseSound = false
     @State private var menuIndex = 0
@@ -323,14 +326,17 @@ struct SwitchPlayerView: View {
         .sheet(isPresented: $showPreferences, onDismiss: {
             session.input.mapping = mappings.active(for: game, isPro: pro.isPro)
         }) { Group { GamePreferencesView(game: game) }.texelEnvironment() }
+        // Over the paused game; closing it returns to the game menu.
+        .gameManualReader(game: game, url: manualURL, isPresented: $showManual)
         .onAppear {
+            manualURL = game.isDemo ? nil : ManualLibrary.shared.url(for: library.games.first { $0.id == game.id } ?? game)
             pad.suppressNavigation = !showMenu
             // The controller's Menu button is the game's + (SwitchCore reads it directly). Here, as on the other
             // consoles, holding it opens Texel's pause menu and pressing it in the menu closes it. Before, every press
             // also beeped and opened the app's quick panel under the game.
             pad.onRawMenu = { pressed in
                 if showMenu {
-                    if pressed, !showPreferences, !showControlSettings, !showMusicProviders, !showPauseSound {
+                    if pressed, !showPreferences, !showControlSettings, !showMusicProviders, !showPauseSound, !showManual {
                         showMenu = false
                     }
                     return
@@ -348,7 +354,7 @@ struct SwitchPlayerView: View {
                 }
             }
             pad.push("switch-player") { command in
-                guard showMenu, !showPreferences, !showControlSettings, !showMusicProviders, !showPauseSound else { return }
+                guard showMenu, !showPreferences, !showControlSettings, !showMusicProviders, !showPauseSound, !showManual else { return }
                 if exitConfirmation.isShown {
                     if exitConfirmation.handle(command) { session.stop(); dismiss() }
                     return
@@ -398,11 +404,17 @@ struct SwitchPlayerView: View {
             }
         }
     }
-    private enum MenuItem: Int, CaseIterable { case resume, preferences, exit, touchScreen, touchControls }
+    private enum MenuItem: Int, CaseIterable { case resume, preferences, exit, manual, touchScreen, touchControls }
 
     /// The pause menu's rows in order, for controller navigation.
     private var menuItems: [MenuItem] {
-        MenuItem.allCases.filter { $0 != .touchScreen || (session.takesTouches && !pad.isConnected) }
+        MenuItem.allCases.filter { item in
+            switch item {
+            case .touchScreen: session.takesTouches && !pad.isConnected
+            case .manual: manualURL != nil
+            default: true
+            }
+        }
     }
 
     private var focusedMenuItem: MenuItem? {
@@ -423,6 +435,7 @@ struct SwitchPlayerView: View {
                         menuRow(.exit, "Exit game", "xmark")
                     }
                     .environment(\.pauseTiles, true)
+                    if manualURL != nil { menuRow(.manual, "Manual", "book.closed") }
                     if showsTouchPad { PauseLookPicker(system: game.system, supportsImports: false) }
                     if menuItems.contains(.touchScreen) {
                         menuRow(.touchScreen, touchScreenMode ? "Show the controls" : "Touch screen mode",
@@ -449,6 +462,7 @@ struct SwitchPlayerView: View {
         switch item {
         case .resume: showMenu = false
         case .preferences: showPreferences = true
+        case .manual: showManual = true
         case .touchControls: showControlSettings = true
         case .touchScreen: touchScreenMode.toggle(); showMenu = false
         case .exit: session.stop(); dismiss()

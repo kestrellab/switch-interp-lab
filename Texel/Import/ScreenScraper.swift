@@ -1,0 +1,296 @@
+import CryptoKit
+import Foundation
+import Security
+
+/// Game manuals from ScreenScraper.fr (the source ES-DE, Batocera and Skyscraper use), found by console plus the game
+/// file's name, size and MD5. Its API needs two logins:
+/// - the app's developer login (devid and devpassword), which ScreenScraper gives to a program's developer on request.
+///   It is read from Secrets.plist (ScreenScraperDevID / ScreenScraperDevPassword, from the build's secrets) or, for a
+///   personal build, typed in Settings › Manuals. Kestrel Lab ships none.
+/// - the player's own free ScreenScraper account, typed in Settings › Manuals.
+/// Until both are there, online search is off and nothing is sent anywhere. Only the player's choice of manual is kept;
+/// no manual is bundled with the app.
+enum ScreenScraper {
+    /// The name ScreenScraper knows this program by (its `softname`).
+    static let softwareName = "KestrelLab"
+
+    struct Login: Codable, Equatable {
+        var user: String
+        var password: String
+        var isComplete: Bool {
+            !user.trimmingCharacters(in: .whitespaces).isEmpty && !password.isEmpty
+        }
+    }
+
+    // MARK: Logins
+
+    /// The developer login built into this copy of the app, when the build had one.
+    static let bundledDeveloper: Login? = {
+        guard let url = Bundle.main.url(forResource: "Secrets", withExtension: "plist"),
+              let values = NSDictionary(contentsOf: url) as? [String: Any],
+              let id = values["ScreenScraperDevID"] as? String, !id.isEmpty,
+              let password = values["ScreenScraperDevPassword"] as? String, !password.isEmpty else { return nil }
+        return Login(user: id, password: password)
+    }()
+
+    static var developer: Login? {
+        if let bundledDeveloper { return bundledDeveloper }
+        return Keychain.read("developer").flatMap { $0.isComplete ? $0 : nil }
+    }
+
+    static var account: Login? {
+        Keychain.read("account").flatMap { $0.isComplete ? $0 : nil }
+    }
+
+    static func saveDeveloper(_ login: Login?) { Keychain.write(login, as: "developer") }
+    static func saveAccount(_ login: Login?) { Keychain.write(login, as: "account") }
+
+    /// Both logins are there, so online search can run.
+    static var isReady: Bool { developer != nil && account != nil }
+
+    // MARK: Consoles
+
+    /// ScreenScraper's console number (`systemeid`). Nil for a console it has no list for, or one not mapped yet.
+    static func systemID(for system: GameSystem, fileName: String) -> Int? {
+        let ext = (fileName as NSString).pathExtension.lowercased()
+        switch system {
+        case .genesis: return 1
+        case .masterSystem: return 2
+        case .nes: return 3
+        case .snes: return 4
+        case .gb: return 9
+        case .gbc: return 10
+        case .virtualBoy: return 11
+        case .gba: return 12
+        case .gamecube: return 13
+        case .n64: return 14
+        case .nds: return 15
+        case .wii: return 16
+        case .n3ds: return 17
+        case .wiiu: return 18
+        case .segaCD: return 20
+        case .gameGear: return 21
+        case .saturn: return 22
+        case .dreamcast: return 23
+        // Black-and-white Neo Geo Pocket games (.ngp) have their own list; colour ones (.ngc) another.
+        case .ngp: return ext == "ngp" ? 25 : 82
+        case .atari2600: return 26
+        case .jaguar: return 27
+        case .lynx: return 28
+        case .pcEngine: return 31
+        case .atari5200: return 40
+        case .atari7800: return 41
+        case .atariST: return 42
+        case .atari8bit: return 43
+        case .wonderSwan: return ext == "ws" ? 45 : 46
+        case .colecoVision: return 48
+        case .gameAndWatch: return 52
+        case .atomiswave: return 53
+        case .naomi: return 56
+        case .ps1: return 57
+        case .ps2: return 58
+        case .psp: return 61
+        case .vita: return 62
+        case .amiga: return 64
+        case .amstradCPC: return 65
+        case .c64: return 66
+        case .superCassetteVision: return 67
+        case .neoGeoCD: return 70
+        case .pcfx: return 72
+        case .vic20: return 73
+        case .arcade: return 75
+        case .zxSpectrum: return 76
+        case .zx81: return 77
+        case .channelF: return 80
+        case .appleII: return 86
+        case .megaDuck: return 90
+        case .plus4: return 99
+        case .vectrex: return 102
+        case .odyssey2: return 104
+        case .sg1000: return 109
+        case .msx: return 113
+        case .intellivision: return 115
+        case .scummvm: return 123
+        case .cd32: return 130
+        case .cdi: return 133
+        case .dos: return 135
+        case .neoGeo: return 142
+        case .mac: return 146
+        case .supervision: return 207
+        case .pc98: return 208
+        case .pokemonMini: return 211
+        case .x1: return 220
+        case .tic80: return 222
+        case .nintendoSwitch: return 225
+        case .pico8: return 234
+        case .creatiVision: return 241
+        case .arduboy: return 263
+        case .vircon32: return 272
+        default: return nil
+        }
+    }
+
+    // MARK: Search
+
+    enum Failure: Error {
+        case notSetUp, unsupportedConsole, notFound, noManual, login(String), busy(String), unreachable
+
+        var message: String {
+            switch self {
+            case .notSetUp: "Set up online search in Settings › Manuals first.".localized
+            case .unsupportedConsole: "ScreenScraper has no list for this console.".localized
+            case .notFound: "ScreenScraper doesn't know this game file.".localized
+            case .noManual: "ScreenScraper has no manual for this game yet.".localized
+            case .login(let detail): String(format: "ScreenScraper refused the login: %@".localized, detail)
+            case .busy(let detail): String(format: "ScreenScraper is busy: %@".localized, detail)
+            case .unreachable: "Couldn't reach ScreenScraper. Check the connection and try again.".localized
+            }
+        }
+    }
+
+    /// Files up to this size are hashed (MD5) so ScreenScraper can recognise the exact dump; larger ones (disc images)
+    /// are looked up by name and size only, so finding a manual never reads gigabytes.
+    private static let hashLimit: Int64 = 96 * 1024 * 1024
+
+    private static let session: URLSession = {
+        let configuration = URLSessionConfiguration.default
+        configuration.timeoutIntervalForRequest = 20
+        configuration.timeoutIntervalForResource = 120
+        configuration.waitsForConnectivity = false
+        return URLSession(configuration: configuration)
+    }()
+
+    /// Finds the manual for one game file and downloads it. Returns PDF data.
+    static func manual(for system: GameSystem, file: URL) async -> Result<Data, Failure> {
+        guard let developer, let account else { return .failure(.notSetUp) }
+        guard let consoleID = systemID(for: system, fileName: file.lastPathComponent) else { return .failure(.unsupportedConsole) }
+        let (size, md5) = await Task.detached(priority: .utility) { () -> (Int64, String?) in
+            let size = Self.size(of: file)
+            return (size, size > 0 && size <= Self.hashLimit ? Self.md5(of: file) : nil)
+        }.value
+
+        var parts = URLComponents(string: "https://api.screenscraper.fr/api2/jeuInfos.php")!
+        var query = [
+            URLQueryItem(name: "devid", value: developer.user),
+            URLQueryItem(name: "devpassword", value: developer.password),
+            URLQueryItem(name: "softname", value: softwareName),
+            URLQueryItem(name: "ssid", value: account.user),
+            URLQueryItem(name: "sspassword", value: account.password),
+            URLQueryItem(name: "output", value: "json"),
+            URLQueryItem(name: "systemeid", value: String(consoleID)),
+            URLQueryItem(name: "romtype", value: isFolder(file) ? "dossier" : "rom"),
+            URLQueryItem(name: "romnom", value: file.lastPathComponent),
+            URLQueryItem(name: "romtaille", value: String(size)),
+        ]
+        if let md5 { query.append(URLQueryItem(name: "md5", value: md5)) }
+        parts.queryItems = query
+        // `+` is legal in a query but PHP reads it as a space; passwords may contain one.
+        parts.percentEncodedQuery = parts.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
+        guard let url = parts.url else { return .failure(.unreachable) }
+
+        let answer: (Data, Int)
+        switch await load(url) {
+        case .success(let value): answer = value
+        case .failure(let failure): return .failure(failure)
+        }
+        let (body, status) = answer
+        if let refusal = problem(status: status, body: body) { return .failure(refusal) }
+
+        guard let root = try? JSONSerialization.jsonObject(with: body) as? [String: Any],
+              let response = root["response"] as? [String: Any],
+              let game = response["jeu"] as? [String: Any] else { return .failure(.notFound) }
+        let medias = (game["medias"] as? [[String: Any]]) ?? []
+        let manuals = medias.filter { ($0["type"] as? String) == "manuel" && ($0["url"] as? String) != nil }
+        guard !manuals.isEmpty else { return .failure(.noManual) }
+
+        // The player's own region first, then the usual English ones, then whatever there is.
+        let own = Locale.current.region?.identifier.lowercased() ?? "us"
+        let order = [own, "us", "wor", "uk", "eu", "ss", "jp"]
+        let ranked = manuals.sorted { left, right in
+            let l = order.firstIndex(of: (left["region"] as? String) ?? "") ?? order.count
+            let r = order.firstIndex(of: (right["region"] as? String) ?? "") ?? order.count
+            return l < r
+        }
+        for media in ranked {
+            guard let link = (media["url"] as? String).flatMap(URL.init(string:)) else { continue }
+            if case .success(let (data, status)) = await load(link), status == 200, isPDF(data) {
+                return .success(data)
+            }
+        }
+        return .failure(.noManual)
+    }
+
+    private static func load(_ url: URL) async -> Result<(Data, Int), Failure> {
+        var request = URLRequest(url: url)
+        request.setValue(softwareName, forHTTPHeaderField: "User-Agent")
+        do {
+            let (data, response) = try await session.data(for: request)
+            return .success((data, (response as? HTTPURLResponse)?.statusCode ?? 0))
+        } catch {
+            return .failure(.unreachable)
+        }
+    }
+
+    /// ScreenScraper's answers other than a game (its API documentation lists them).
+    private static func problem(status: Int, body: Data) -> Failure? {
+        let text = String(decoding: body.prefix(300), as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+        switch status {
+        case 200: return nil
+        case 404: return .notFound
+        case 401, 403, 426: return .login(text.isEmpty ? "HTTP \(status)" : text)
+        case 423, 429, 430, 431: return .busy(text.isEmpty ? "HTTP \(status)" : text)
+        default: return .unreachable
+        }
+    }
+
+    private static func isPDF(_ data: Data) -> Bool {
+        data.count > 4 && data.prefix(4) == Data("%PDF".utf8)
+    }
+
+    private static func isFolder(_ url: URL) -> Bool {
+        (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true
+    }
+
+    private static func size(of url: URL) -> Int64 {
+        Int64((try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
+    }
+
+    private static func md5(of url: URL) -> String? {
+        guard let handle = try? FileHandle(forReadingFrom: url) else { return nil }
+        defer { try? handle.close() }
+        var hash = Insecure.MD5()
+        while let chunk = try? handle.read(upToCount: 1 << 20), !chunk.isEmpty {
+            hash.update(data: chunk)
+        }
+        return hash.finalize().map { String(format: "%02x", $0) }.joined()
+    }
+
+    // MARK: Keychain
+
+    /// The logins stay on this device (not synced), like the RetroAchievements login.
+    private enum Keychain {
+        static let service = "com.samgoldsteinm.kestrellab.screenscraper"
+
+        static func read(_ name: String) -> Login? {
+            let query: [String: Any] = [kSecClass as String: kSecClassGenericPassword,
+                                        kSecAttrService as String: service,
+                                        kSecAttrAccount as String: name,
+                                        kSecReturnData as String: true]
+            var result: CFTypeRef?
+            guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess, let data = result as? Data else { return nil }
+            return try? JSONDecoder().decode(Login.self, from: data)
+        }
+
+        static func write(_ login: Login?, as name: String) {
+            let match: [String: Any] = [kSecClass as String: kSecClassGenericPassword,
+                                        kSecAttrService as String: service,
+                                        kSecAttrAccount as String: name]
+            SecItemDelete(match as CFDictionary)
+            guard let login, login.isComplete, let data = try? JSONEncoder().encode(login) else { return }
+            var values = match
+            values[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+            values[kSecValueData as String] = data
+            SecItemAdd(values as CFDictionary, nil)
+        }
+    }
+}

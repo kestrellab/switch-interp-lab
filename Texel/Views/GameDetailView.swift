@@ -126,6 +126,9 @@ struct GameDetailView: View {
             .onAppear { PlaySessions.shared.begin(reportCount: CrashReporter.shared.reports.count) }
             .onAppear { menuAudio.setGamePlaying(true) }
             .onDisappear { menuAudio.setGamePlaying(false) }
+            // No manual folder listing or automatic manual downloads while a game runs.
+            .onAppear { ManualLibrary.shared.gameRunning = true }
+            .onDisappear { ManualLibrary.shared.gameRunning = false }
         }.texelEnvironment() }
         .sheet(isPresented: $showProOffer) { Group { PaywallView() }.texelEnvironment() }
         .sheet(isPresented: $editingFacts) { Group {
@@ -256,6 +259,7 @@ struct GameDetailView: View {
                 LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
                     if game.system.supportsMapping { controlsMenu(game, height: 56, compact: true) }
                     artworkMenu(game, height: 56, compact: true)
+                    GameManualCell(game: game, height: 56)
                     if hasSaveFiles(game) { saveFilesButton(height: 56) }
                     if RetroAchievements.consoleID(for: game.system) != nil { GameAchievementsButton(game: game, height: 56) }
                     if game.system == .nintendoSwitch { switchAddOnsButton(game, height: 56) }
@@ -325,6 +329,7 @@ struct GameDetailView: View {
                         LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
                             if game.system.supportsMapping { controlsMenu(game, height: 52, compact: true) }
                             artworkMenu(game, height: 52, compact: true)
+                            GameManualCell(game: game, height: 52)
                             if hasSaveFiles(game) { saveFilesButton(height: 52) }
                             if RetroAchievements.consoleID(for: game.system) != nil { GameAchievementsButton(game: game, height: 52) }
                             if game.system == .nintendoSwitch { switchAddOnsButton(game, height: 52) }

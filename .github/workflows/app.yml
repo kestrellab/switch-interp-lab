@@ -117,17 +117,32 @@ jobs:
       # ---- the app ----
       # Cover art: wide, portrait and banner art, and every Switch cover, come from SteamGridDB, which needs an API key
       # (the STEAMGRIDDB_KEY secret). project.yml's preGenCommand picks up Texel/Resources/Secrets.plist when it exists.
+      # Manuals: online search uses ScreenScraper, whose API needs the developer login it issues for Kestrel Lab
+      # (SCREENSCRAPER_DEV_ID and SCREENSCRAPER_DEV_PASSWORD secrets, optional). Without them the app asks for one in
+      # Settings › Manuals, and manuals from the Files folder still work.
       - name: Artwork key
         env:
           STEAMGRIDDB_KEY: ${{ secrets.STEAMGRIDDB_KEY }}
+          SCREENSCRAPER_DEV_ID: ${{ secrets.SCREENSCRAPER_DEV_ID }}
+          SCREENSCRAPER_DEV_PASSWORD: ${{ secrets.SCREENSCRAPER_DEV_PASSWORD }}
         run: |
+          plist=Texel/Resources/Secrets.plist
           key=$(printf '%s' "$STEAMGRIDDB_KEY" | tr -d '[:space:]')
           if [[ -n "$key" ]]; then
-            plutil -create xml1 Texel/Resources/Secrets.plist
-            plutil -insert SteamGridDBKey -string "$key" Texel/Resources/Secrets.plist
+            [[ -f "$plist" ]] || plutil -create xml1 "$plist"
+            plutil -insert SteamGridDBKey -string "$key" "$plist"
             echo "Artwork: SteamGridDB key included" >> "$GITHUB_STEP_SUMMARY"
           else
             echo "::warning::no STEAMGRIDDB_KEY secret: Switch covers and wide/portrait art won't be found"
+          fi
+          devid=$(printf '%s' "$SCREENSCRAPER_DEV_ID" | tr -d '[:space:]')
+          if [[ -n "$devid" && -n "$SCREENSCRAPER_DEV_PASSWORD" ]]; then
+            [[ -f "$plist" ]] || plutil -create xml1 "$plist"
+            plutil -insert ScreenScraperDevID -string "$devid" "$plist"
+            plutil -insert ScreenScraperDevPassword -string "$SCREENSCRAPER_DEV_PASSWORD" "$plist"
+            echo "Manuals: ScreenScraper developer login included" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "Manuals: no ScreenScraper developer login (online manual search is set up in the app)" >> "$GITHUB_STEP_SUMMARY"
           fi
       - name: Generate the Xcode project
         run: xcodegen generate
