@@ -1529,6 +1529,11 @@ static void a64_p16_hash_build(void) {
         A64_P16_FIRST(A64_P16_ROW_1)
 #undef A64_P16_ROW_1
 #undef A64_P16_ROW_2
+#define A64_W16_ROW_2(a, b) { a64_op_##a, a64_op_##b, a64_op_w16_##a##__##b },
+#define A64_W16_ROW_1(a) A64_W16_SECOND(A64_W16_ROW_2, a)
+        A64_W16_FIRST(A64_W16_ROW_1)
+#undef A64_W16_ROW_1
+#undef A64_W16_ROW_2
     };
     _Static_assert(sizeof(pairs) / sizeof(pairs[0]) * 2u <= A64_P16_HASH_SIZE, "16-byte pair hash table too small");
     for (uint32_t k = 0; k < sizeof(pairs) / sizeof(pairs[0]); k++) {
@@ -1538,8 +1543,18 @@ static void a64_p16_hash_build(void) {
     }
 }
 
-// The handler for first and second as a 16-byte pair, or NULL: the pair must be in the lists and each record must
-// have a 16-byte form that holds it (the second may instead be one of the branches that keep 32 bytes).
+// Whether rec has a 16-byte form: -1 none, 0 one that can't hold this record, 1 one that does (then in *out).
+static int a64_c16_form(const A64Op *rec, uint64_t page, A64Op *out) {
+    pthread_once(&g_c16_hash_once, a64_c16_hash_build);
+    for (uint32_t j = a64_c16_slot(rec->handler);; j = (j + 1u) & (A64_C16_HASH_SIZE - 1u)) {
+        if (!g_c16_hash[j].wide) return -1;
+        if (g_c16_hash[j].wide == rec->handler) return a64_c16_pack(rec, page, out) ? 1 : 0;
+    }
+}
+
+// The handler for first and second as a pair of the lists A64_P16_FIRST or A64_W16_FIRST, or NULL. A record with a
+// 16-byte form must be able to take it (the pair's handler reads that layout); the branches without one keep their
+// 32-byte records.
 static A64Handler a64_p16_match(const A64Op *first, const A64Op *second, uint64_t page) {
     pthread_once(&g_p16_hash_once, a64_p16_hash_build);
     A64Handler both = NULL;
@@ -1551,14 +1566,7 @@ static A64Handler a64_p16_match(const A64Op *first, const A64Op *second, uint64_
     }
     if (!both) return NULL;
     A64Op c;
-    if (!a64_c16_pack(first, page, &c)) return NULL;
-    // The second: a record with a 16-byte form must take it (its handler reads the 16-byte layout); the branches
-    // without one stay as they are.
-    pthread_once(&g_c16_hash_once, a64_c16_hash_build);
-    for (uint32_t j = a64_c16_slot(second->handler);; j = (j + 1u) & (A64_C16_HASH_SIZE - 1u)) {
-        if (!g_c16_hash[j].wide) break;
-        if (g_c16_hash[j].wide == second->handler) return a64_c16_pack(second, page, &c) ? both : NULL;
-    }
+    if (a64_c16_form(first, page, &c) == 0 || a64_c16_form(second, page, &c) == 0) return NULL;
     return both;
 }
 
@@ -1576,6 +1584,7 @@ static uint32_t a64_compact_block(const A64Op *ops, uint32_t count, const uint8_
             bytes += 16u;
         } else {
             memcpy(out + bytes, rec, sizeof(A64Op));
+            if (p16[i]) memcpy(out + bytes, &p16[i], sizeof(A64Handler)); // a branch heading a pair (A64_W16_FIRST)
             bytes += (uint32_t)sizeof(A64Op);
         }
     }

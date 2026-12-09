@@ -3197,4 +3197,18 @@ A64_CC void a64_op_p16_##a##__##b(A64State *s, const A64Op *op) { \
 }
 #define A64_DEFINE_P16_1(a) A64_P16_SECOND(A64_DEFINE_P16_2, a)
 A64_P16_FIRST(A64_DEFINE_P16_1)
+
+// A conditional branch, then (not taken) the 16-byte record 32 bytes on.
+#define A64_W16_cbz32 { A64_BRANCH_OUT_IF((uint32_t)s->x[op->rn] == 0u); }
+#define A64_W16_cbnz32 { A64_BRANCH_OUT_IF((uint32_t)s->x[op->rn] != 0u); }
+#define A64_W16_cbz64 { A64_BRANCH_OUT_IF(s->x[op->rn] == 0u); }
+#define A64_W16_cbnz64 { A64_BRANCH_OUT_IF(s->x[op->rn] != 0u); }
+#define A64_W16_tbz { A64_BRANCH_OUT_IF(((s->x[op->rn] >> (op->aux & 63u)) & 1u) == 0u); }
+#define A64_W16_tbnz { A64_BRANCH_OUT_IF(((s->x[op->rn] >> (op->aux & 63u)) & 1u) != 0u); }
+#define A64_W16_cmp32_imm_bcond {     (void)a64_subs32((uint32_t)s->x[op->rn], op->aux & 0xFFFFFFu, &s->nzcv);     A64_BRANCH_OUT_IF(a64_cond_ok(s->nzcv, op->rd)); }
+#define A64_W16_cmp32_rr_bcond {     (void)a64_subs32((uint32_t)s->x[op->rn], (uint32_t)s->x[op->rm], &s->nzcv);     A64_BRANCH_OUT_IF(a64_cond_ok(s->nzcv, op->rd)); }
+#define A64_W16_cmp64_rr_bcond {     (void)a64_subs64(s->x[op->rn], s->x[op->rm], &s->nzcv);     A64_BRANCH_OUT_IF(a64_cond_ok(s->nzcv, op->rd)); }
+#define A64_DEFINE_W16_2(a, b) A64_CC void a64_op_w16_##a##__##b(A64State *s, const A64Op *op) {     A64_W16_##a     op++;     A64_P16T_##b }
+#define A64_DEFINE_W16_1(a) A64_W16_SECOND(A64_DEFINE_W16_2, a)
+A64_W16_FIRST(A64_DEFINE_W16_1)
 #endif // A64_COMPACT
