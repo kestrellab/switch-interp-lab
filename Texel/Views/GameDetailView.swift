@@ -658,6 +658,7 @@ struct GameDetailView: View {
             }
             .pickerStyle(.menu)
             if game.coverUpdatedAt != nil {
+                Button { resetCover(game) } label: { Label("Reset to automatic artwork", systemImage: "arrow.uturn.backward") }
                 Button(role: .destructive) { library.removeArt(for: game) } label: { Label("Remove artwork", systemImage: "trash") }
             }
         } label: {
@@ -799,6 +800,17 @@ struct GameDetailView: View {
             }
             secondary("Home Screen", "plus.app") { showShortcutHelp = true }
             secondary("Delete", "trash") { confirmDelete = true }
+        }
+    }
+
+    private func resetCover(_ game: Game) {
+        coverNote = "Searching"
+        Task {
+            switch await library.resetArt(for: game) {
+            case .found: coverNote = nil
+            case .noneFound: coverNote = "No match"
+            case .unreachable: coverNote = "Offline"
+            }
         }
     }
 

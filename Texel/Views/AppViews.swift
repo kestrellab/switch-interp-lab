@@ -87,7 +87,6 @@ struct SettingsView: View {
     @Environment(AppModel.self) private var app
     @Environment(LibraryStore.self) private var library
     @Environment(\.dismiss) private var dismiss
-    @State private var coverStatus: String?
     @State private var showPaywall = false
     @State private var paywallHighlight: ProFeature?
     @Environment(ProStore.self) private var pro
@@ -101,7 +100,6 @@ struct SettingsView: View {
     @AppStorage(ScreenEffect.handheldPreferenceKey) private var handheldEffect = ScreenEffect.none
     @AppStorage(ScreenEffect.tvPreferenceKey) private var tvEffect = ScreenEffect.none
     @AppStorage(RunAhead.preferenceKey) private var runAhead = RunAhead.off
-    @State private var searchingCovers = false
     @State private var showOnboarding = false
 
     var body: some View {
@@ -128,38 +126,35 @@ struct SettingsView: View {
                     Text("Automatic switches to the grid when a controller connects and back to touch when it disconnects.")
                 }
                 Section {
-                    Button {
-                        searchingCovers = true
-                        coverStatus = nil
-                        Task {
-                            let found = await library.findMissingArt()
-                            coverStatus = found == 0 ? "Nothing new found" : found == 1 ? "Updated 1 game" : String(format: "Updated %lld games".localized, found)
-                            searchingCovers = false
+                    if let progress = library.artProgress {
+                        HStack(spacing: 12) {
+                            if progress.total > 0 {
+                                ProgressView(value: Double(progress.done), total: Double(progress.total))
+                                Text(String(format: "%lld of %lld".localized, progress.done, progress.total))
+                                    .monospacedDigit().foregroundStyle(.secondary)
+                            } else {
+                                ProgressView()
+                                Spacer()
+                            }
+                            Button("Stop", role: .destructive) { library.cancelArtBatch() }
+                                .buttonStyle(.borderless)
                         }
-                    } label: {
-                        HStack {
-                            Text("Find missing artwork")
-                            Spacer()
-                            if searchingCovers { ProgressView() } else if let coverStatus { Text(coverStatus.localized).foregroundStyle(.secondary) }
-                        }
+                        .accessibilityElement(children: .combine)
+                        .accessibilityLabel(progress.total > 0
+                            ? String(format: "Looking for artwork, %lld of %lld".localized, progress.done, progress.total)
+                            : "Looking for artwork".localized)
                     }
-                    .disabled(searchingCovers)
-                    Button {
-                        searchingCovers = true
-                        coverStatus = nil
-                        Task {
-                            let found = await library.refreshAllArt()
-                            coverStatus = String(format: "Updated %lld of %lld".localized, found, library.games.count)
-                            searchingCovers = false
-                        }
-                    } label: {
-                        Text("Fetch all artwork again")
+                    Button { library.startArtBatch(.missing) } label: { Text("Find missing artwork") }
+                        .disabled(library.artProgress != nil)
+                    Button { library.startArtBatch(.all) } label: { Text("Fetch all artwork again") }
+                        .disabled(library.artProgress != nil)
+                    if let report = library.artReport, library.artProgress == nil {
+                        Text(report).font(.footnote).foregroundStyle(.secondary)
                     }
-                    .disabled(searchingCovers)
                 } header: {
                     Text("Artwork")
                 } footer: {
-                    Text("Each game keeps wide art for an upright phone, portrait art for landscape grids, and its console's box scan for when one system is selected.")
+                    Text("Each game keeps wide art for an upright phone, portrait art for landscape grids, and its console's box scan for when one system is selected. Fetching again keeps artwork you picked yourself; a game's Artwork menu can reset it to automatic.")
                 }
                 Section {
                     NavigationLink { CloudSyncView() } label: { Label("Cloud Sync", systemImage: "icloud") }

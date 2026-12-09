@@ -10,10 +10,17 @@ struct ChangeArtworkButton: View {
     let game: Game
     let slot: ArtKind
     @Environment(AppModel.self) private var app
+    @Environment(LibraryStore.self) private var library
 
     var body: some View {
         Button("Change artwork", systemImage: "photo.on.rectangle") {
             app.artworkSelection = ArtworkSelection(id: game.id, slot: slot)
+        }
+        if game.coverUpdatedAt != nil, !game.isDemo {
+            Button("Reset to automatic artwork", systemImage: "arrow.uturn.backward") {
+                let game = game
+                Task { _ = await library.resetArt(for: game) }
+            }
         }
     }
 }
@@ -32,6 +39,8 @@ struct CoverPickerSheet: View {
     @State private var loadingPhoto = false
     @State private var showSaveError = false
     @State private var photo: PhotosPickerItem?
+    @State private var resetting = false
+    @State private var resetNote: String?
 
     init(game: Game, initialSlot: ArtKind = .wide) {
         self.game = game
@@ -84,6 +93,7 @@ struct CoverPickerSheet: View {
                     }
                     .pickerStyle(.segmented)
                     Text(slotNote.localized).font(.footnote).foregroundStyle(.secondary)
+                    resetRow
                     catalog
                 }
                 .padding(20)
@@ -100,7 +110,7 @@ struct CoverPickerSheet: View {
             loadingPhoto = true
             Task {
                 if let data = try? await item.loadTransferable(type: Data.self), let cover = CoverFiles.normalized(data),
-                   library.setArt(cover, kind: destination, for: game.id) {
+                   library.setArt(cover, kind: destination, for: game.id, custom: true) {
                     selectedSources[destination] = nil
                 } else {
                     showSaveError = true
@@ -115,6 +125,33 @@ struct CoverPickerSheet: View {
             Button("OK") {}
         } message: {
             Text("Try the image again or choose another cover.")
+        }
+    }
+
+    /// Drops the player's own picks for every shape and fetches the automatic artwork again.
+    @ViewBuilder
+    private var resetRow: some View {
+        if library.games.first(where: { $0.id == game.id })?.coverUpdatedAt != nil || resetNote != nil {
+            HStack(spacing: 10) {
+                Button {
+                    resetting = true
+                    resetNote = nil
+                    Task {
+                        defer { resetting = false }
+                        switch await library.resetArt(for: game) {
+                        case .found: resetNote = "Automatic artwork restored."
+                        case .noneFound: resetNote = "No automatic artwork found; the console's placeholder is shown."
+                        case .unreachable(let sources): resetNote = "Couldn’t reach \(sources). Your artwork wasn’t changed."
+                        }
+                        selectedSources.removeAll()
+                    }
+                } label: {
+                    Label("Reset to automatic artwork", systemImage: "arrow.uturn.backward")
+                }
+                .disabled(resetting || applying != nil || loadingPhoto)
+                if resetting { ProgressView() }
+            }
+            if let resetNote { Text(resetNote.localized).font(.footnote).foregroundStyle(.secondary) }
         }
     }
 
@@ -204,7 +241,7 @@ struct CoverPickerSheet: View {
     private func apply(_ option: CoverArt.Option, to destination: ArtKind) {
         applying = option.url
         Task {
-            if let data = await CoverArt.shared.download(option), library.setArt(data, kind: destination, for: game.id) {
+            if let data = await CoverArt.shared.download(option), library.setArt(data, kind: destination, for: game.id, custom: true) {
                 selectedSources[destination] = option.url
             } else {
                 showSaveError = true

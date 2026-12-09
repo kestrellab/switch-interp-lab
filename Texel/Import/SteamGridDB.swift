@@ -14,8 +14,7 @@ enum SteamGridDB {
         guard let key, let url = URL(string: "https://www.steamgriddb.com/api/v2/" + path) else { return nil }
         var request = URLRequest(url: url)
         request.setValue("Bearer \(key)", forHTTPHeaderField: "Authorization")
-        guard let (data, response) = try? await URLSession.shared.data(for: request),
-              (response as? HTTPURLResponse)?.statusCode == 200 else { return nil }
+        guard let (data, status) = await CoverArt.load(request, source: .steamGridDB), status == 200 else { return nil }
         return try? JSONDecoder().decode(type, from: data)
     }
 

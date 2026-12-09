@@ -169,13 +169,16 @@ final class LibraryStore {
         update(game) { $0.lastPlayedAt = Date() }
     }
 
-    /// Stores JPEG data as one kind of artwork for a game.
+    /// Stores JPEG data as one kind of artwork for a game. `custom` marks it as the player's own choice.
     @discardableResult
-    func setArt(_ data: Data, kind: ArtKind, for id: Game.ID) -> Bool {
+    func setArt(_ data: Data, kind: ArtKind, for id: Game.ID, custom: Bool = false) -> Bool {
         guard let index = games.firstIndex(where: { $0.id == id }) else { return false }
         do {
             try data.write(to: CoverFiles.url(for: id, kind: kind), options: .atomic)
             games[index].coverUpdatedAt = Date()
+            var chosen = games[index].customArt ?? []
+            if custom { chosen.insert(kind.rawValue) } else { chosen.remove(kind.rawValue) }
+            games[index].customArt = chosen.isEmpty ? nil : chosen
             save()
             return true
         } catch { return false }
@@ -183,10 +186,14 @@ final class LibraryStore {
 
     func removeArt(for game: Game) {
         CoverFiles.removeAll(for: game.id)
-        update(game) { $0.coverUpdatedAt = nil }
+        update(game) {
+            $0.coverUpdatedAt = nil
+            $0.customArt = nil
+        }
     }
 
     /// Fetches every kind of artwork for one game. Returns how many kinds were found.
+    @MainActor
     @discardableResult
     func fetchArt(for game: Game) async -> Int {
         let art = await CoverArt.shared.fetchAll(
@@ -197,20 +204,39 @@ final class LibraryStore {
         return art.count + own.count
     }
 
+    enum ResetOutcome { case found(Int), noneFound, unreachable(String) }
+
+    /// Forgets the player's own artwork choices and replaces every kind with what the catalogs offer automatically
+    /// (box scan, wide, portrait and banner). Kinds the catalogs don't have are left empty and fall back as usual.
+    /// When the sources can't be reached nothing is removed.
+    @MainActor
+    func resetArt(for entry: Game) async -> ResetOutcome {
+        guard let game = games.first(where: { $0.id == entry.id }) else { return .noneFound }
+        let probe = ArtProbe()
+        let art = await CoverArt.$probe.withValue(probe) {
+            await CoverArt.shared.fetchAll(originalName: game.originalName ?? game.title, title: game.title, system: game.system)
+        }
+        let problems = probe.problems
+        if art.isEmpty, !problems.isEmpty {
+            return .unreachable(problems.map(\.rawValue).sorted().joined(separator: " and "))
+        }
+        guard let current = games.first(where: { $0.id == game.id }) else { return .noneFound }
+        CoverFiles.removeAll(for: game.id)
+        update(current) {
+            $0.coverUpdatedAt = nil
+            $0.customArt = nil
+        }
+        var found = art
+        for (kind, data) in packageArt(for: game) where found[kind] == nil { found[kind] = data }
+        for (kind, data) in found { setArt(data, kind: kind, for: game.id) }
+        return found.isEmpty ? .noneFound : .found(found.count)
+    }
+
     /// Artwork inside the game's own files, used for the kinds no catalog has: a Vita game's icon and LiveArea
     /// background. Box scans for most Vita games aren't in any database.
     func packageArt(for game: Game) -> [ArtKind: Data] {
         guard game.system == .vita, !game.isDemo, !ScreenshotMode.isOn else { return [:] }
         return VitaContent.packageArt(for: fileURL(for: game))
-    }
-
-    /// Fetches artwork again for every game. Returns how many games got at least one image.
-    func refreshAllArt() async -> Int {
-        var found = 0
-        for game in games where !game.isDemo {
-            if await fetchArt(for: game) > 0 { found += 1 }
-        }
-        return found
     }
 
     /// Visible mixed-library tiles share one serial queue. A missing catalog match is tried once per session.
@@ -240,27 +266,174 @@ final class LibraryStore {
         guard !missing.isEmpty else { return 0 }
         let art = await CoverArt.shared.fetchAll(originalName: game.originalName ?? game.title,
                                                 title: game.title, system: game.system, kinds: missing)
-        // A picker edit, removal or reclassification can happen while the requests are in flight.
+        return applyFetched(art, to: game, kinds: missing, replacing: false)
+    }
+
+    /// Saves fetched artwork for a game if it is still the same game (a picker edit, removal or reclassification can
+    /// happen while requests are in flight). With `replacing`, existing automatic art is overwritten; the player's own
+    /// choices never are. Returns how many kinds were added.
+    @MainActor
+    private func applyFetched(_ art: [ArtKind: Data], to game: Game, kinds: Set<ArtKind>, replacing: Bool) -> Int {
         guard let current = games.first(where: { $0.id == game.id }),
               current.title == game.title, current.system == game.system,
               game.coverUpdatedAt == nil || current.coverUpdatedAt != nil else { return 0 }
-        var additions = art.filter { !CoverFiles.has($0.key, for: game.id) }
-        for (kind, data) in packageArt(for: game) where missing.contains(kind) && additions[kind] == nil
-            && !CoverFiles.has(kind, for: game.id) {
+        let custom = current.customArt ?? []
+        func open(_ kind: ArtKind) -> Bool {
+            !custom.contains(kind.rawValue) && (replacing || !CoverFiles.has(kind, for: game.id))
+        }
+        var additions = art.filter { kinds.contains($0.key) && open($0.key) }
+        for (kind, data) in packageArt(for: game) where kinds.contains(kind) && additions[kind] == nil
+            && !CoverFiles.has(kind, for: game.id) && open(kind) {
             additions[kind] = data
         }
         for (kind, data) in additions { setArt(data, kind: kind, for: game.id) }
         return additions.count
     }
 
-    /// Fetches artwork for games that are missing a kind. Returns how many games gained something.
+    // MARK: Artwork for the whole library
+
+    enum ArtBatchMode {
+        /// Games missing a box scan, wide or portrait art. Banners only come with "Fetch all", since most older
+        /// games have none and would be searched again every time.
+        case missing
+        /// Every game, every kind the player didn't choose themselves.
+        case all
+    }
+
+    struct ArtProgress: Equatable {
+        var done: Int
+        var total: Int
+    }
+
+    /// The running library-wide artwork search, shown in Settings with a Stop button.
+    private(set) var artProgress: ArtProgress?
+    /// The last search's result line, such as "Found art for 9 games; 3 not found".
+    private(set) var artReport: String?
+    @ObservationIgnored private var artTask: Task<Void, Never>?
+
+    /// Each game gets this long before its lookup is abandoned and counted as not checked.
+    static let artTimeLimit: Double = 15
+    /// Games looked up at the same time.
+    static let artConcurrency = 4
+
+    /// Fetches artwork again for every game (the `-refreshArt` launch argument). Returns the result line.
     @MainActor
-    func findMissingArt() async -> Int {
-        var found = 0
-        for game in games where !game.isDemo {
-            if await fetchMissingArt(for: game) > 0 { found += 1 }
+    @discardableResult
+    func refreshAllArt() async -> String {
+        await runArtBatch(.all)
+    }
+
+    @MainActor
+    func startArtBatch(_ mode: ArtBatchMode) {
+        guard artTask == nil else { return }
+        artReport = nil
+        artProgress = ArtProgress(done: 0, total: 0)
+        artTask = Task { @MainActor in
+            defer {
+                artProgress = nil
+                artTask = nil
+            }
+            artReport = await runArtBatch(mode)
         }
-        return found
+    }
+
+    @MainActor
+    func cancelArtBatch() {
+        artTask?.cancel()
+    }
+
+    private struct ArtJob: Sendable {
+        let game: Game
+        let kinds: Set<ArtKind>
+    }
+
+    private struct ArtOutcome: Sendable {
+        let job: ArtJob
+        let art: [ArtKind: Data]
+        let timedOut: Bool
+        let problems: Set<ArtProbe.Source>
+    }
+
+    /// Looks games up four at a time, each with a time limit, and returns a line describing the result.
+    @MainActor
+    private func runArtBatch(_ mode: ArtBatchMode) async -> String {
+        let jobs: [ArtJob] = games.filter { !$0.isDemo }.compactMap { game in
+            let custom = game.customArt ?? []
+            switch mode {
+            case .missing:
+                let kinds = Set<ArtKind>([.box, .wide, .portrait]).filter { !CoverFiles.has($0, for: game.id) }
+                return kinds.isEmpty ? nil : ArtJob(game: game, kinds: kinds)
+            case .all:
+                let kinds = Set(ArtKind.allCases).filter { !custom.contains($0.rawValue) }
+                return kinds.isEmpty ? nil : ArtJob(game: game, kinds: kinds)
+            }
+        }
+        guard !jobs.isEmpty else {
+            return mode == .missing ? "Every game already has its artwork." : "No games to look up."
+        }
+        artProgress = ArtProgress(done: 0, total: jobs.count)
+
+        var found = 0, notFound = 0, unchecked = 0
+        var problems: Set<ArtProbe.Source> = []
+        await withTaskGroup(of: ArtOutcome.self) { group in
+            var next = 0
+            func lookUp(_ job: ArtJob) -> @Sendable () async -> ArtOutcome {
+                {
+                    let probe = ArtProbe()
+                    let art = await CoverArt.$probe.withValue(probe) {
+                        await CoverArt.withTimeout(LibraryStore.artTimeLimit) {
+                            await CoverArt.shared.fetchAll(originalName: job.game.originalName ?? job.game.title,
+                                                           title: job.game.title, system: job.game.system, kinds: job.kinds)
+                        }
+                    }
+                    return ArtOutcome(job: job, art: art ?? [:], timedOut: art == nil, problems: probe.problems)
+                }
+            }
+            while next < min(jobs.count, Self.artConcurrency) {
+                group.addTask(operation: lookUp(jobs[next]))
+                next += 1
+            }
+            while let outcome = await group.next() {
+                // After Stop the remaining lookups end early; they aren't counted.
+                if Task.isCancelled {
+                    group.cancelAll()
+                    continue
+                }
+                let added = applyFetched(outcome.art, to: outcome.job.game, kinds: outcome.job.kinds, replacing: mode == .all)
+                if added > 0 {
+                    found += 1
+                } else if outcome.timedOut || !outcome.problems.isEmpty {
+                    unchecked += 1
+                } else {
+                    notFound += 1
+                }
+                problems.formUnion(outcome.problems)
+                artProgress?.done += 1
+                if next < jobs.count {
+                    group.addTask(operation: lookUp(jobs[next]))
+                    next += 1
+                }
+            }
+        }
+
+        func gameCount(_ count: Int) -> String { count == 1 ? "1 game" : "\(count) games" }
+        let sources = problems.map(\.rawValue).sorted().joined(separator: " and ")
+        if Task.isCancelled {
+            let done = found + notFound + unchecked
+            return "Stopped after \(done) of \(jobs.count). Found art for \(gameCount(found))."
+        }
+        if found == 0, notFound == 0 {
+            return sources.isEmpty
+                ? "The artwork sources didn’t answer in time. Check your connection and try again."
+                : "Couldn’t reach \(sources). Check your connection and try again."
+        }
+        var line = "Found art for \(gameCount(found)); \(notFound) not found"
+        if unchecked > 0 {
+            line += sources.isEmpty
+                ? "; \(gameCount(unchecked)) timed out"
+                : "; \(gameCount(unchecked)) not checked (\(sources) not answering)"
+        }
+        return line + "."
     }
 
     func setSystem(_ system: GameSystem, for game: Game) {
