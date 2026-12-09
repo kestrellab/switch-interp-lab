@@ -21,18 +21,18 @@ Ideas to add over time, in the order agreed. Checked items are done; the rest ar
 
 ## Arcade
 - [x] Arcade CHD support (CPS3 / Street Fighter III, Gottlieb laserdiscs); American Laser Games driver added (alg; MAME has no good laserdisc dumps yet, patch wiring the LDP-1450 untested); touch light gun
-- [ ] RetroAchievements for arcade games
+- [x] RetroAchievements for arcade games (build 92, experimental: RA writes arcade sets for FinalBurn Neo)
 - [x] Check .7z sets' checksums like .zip sets (build 87)
 
 ## Play on the big screen and with controllers
-- [ ] AirPlay / HDMI TV mode, with the phone as controller or second screen (DS, 3DS, Wii U)
+- [x] AirPlay / HDMI TV mode, with the phone as controller or second screen (DS, 3DS, Wii U, Switch) (build 94; "Game on the TV" switch in Play on a TV)
 - [ ] Controller layouts saved per game
 - [ ] Proper iPad layouts
 - [ ] Custom controller artwork for the 11 new consoles (they use the plain layout)
 
 ## Polish
 - [ ] Home screen widgets ("continue playing"), Siri and Shortcuts to start a game, per-game home screen icons
-- [ ] Library: collections, playtime, recently played across devices, auto-filled year, genre and players
+- [x] Library (build 91): collections, playtime, recently played across devices, auto-filled year, genre and players
 - [x] HD texture packs and upscaling for N64, GameCube and PS2 (build 86; extends the existing Enhancements texture packs; Files › Texture Packs)
 - [x] CRT and handheld screen filters: already in the app (Screen effect: LCD grid, CRT, Scanlines) — don't add a second one
 - [ ] Link cable play between two phones: Game Boy, GBA, DS
@@ -41,7 +41,7 @@ Ideas to add over time, in the order agreed. Checked items are done; the rest ar
 - [x] Arcade rewind (on by default) and GameCube slow rewind (Labs, every 2 s)
 - [x] Neo Geo rewind (cartridges)
 - [x] Neo Geo CD rewind (build 87) (states about 7 MB)
-- [ ] RetroAchievements for Neo Geo cartridges (RA matches MAME zips, not converted .neo files)
+- [x] RetroAchievements for Neo Geo cartridges (build 92; .neo looked up by set name when unknown)
 - [ ] Maybe later: Wii and PS2 slow rewind as Labs experiments (states near 100 MB; expect hitches)
 - [ ] Not now: 3DS (states over 100 MB). Switch, Wii U and Vita first need save states at all (a big project each)
 
@@ -50,9 +50,12 @@ Ideas to add over time, in the order agreed. Checked items are done; the rest ar
 - [ ] Add tests for Arcade (needs a simulator build of MAME), Neo Geo, Lynx, Neo Geo Pocket, Virtual Boy, PSP, Saturn (Yabause), PS2 (Play!)
 
 ## Smaller follow-ups
-- [ ] RetroAchievements for Intellivision and Atari 5200
+- [x] RetroAchievements for Intellivision (build 92); Atari 5200 not possible (core gives no memory, no RA hash)
 - [x] PC-FX CHD files recognised (build 87) (now filed as PC Engine)
-- [ ] RetroAchievements for PC Engine CD games
+- [x] RetroAchievements for PC Engine CD games (build 92, .cue only), GameCube, Wii (raw .iso) and PS2 on Play!
+- [ ] RetroAchievements for PS2 on ARMSX2 (needs a small core patch exposing EE RAM)
+- [x] Picture in Picture for software-drawn games (build 88)
+- [x] "Show challenge badges" switch (build 92)
 - [x] Atari 2600/7800 games named `.bin` recognised automatically (checksum lists, build 79)
 - [x] Sega CD CHD files compressed with zstd (build 87) recognised (now filed as Saturn)
 - [x] Lynx screen-rotate button (build 87)
@@ -77,10 +80,16 @@ Ideas to add over time, in the order agreed. Checked items are done; the rest ar
 ## Done in build 85
 - [x] Every file type the cores take (build 79); Games folder in Files; artwork reset, progress and time limits; Mario Kart load prediction table (+35% at the start straight)
 
+## Combined builds
+- [x] Build 95: build 85 + HD textures, small gaps, Picture in Picture, library, teal tint
+- [ ] Build 99: build 95 + more RetroAchievements + TV mode (building)
+- [ ] In progress: game engines (ScummVM, Doom, Quake, Wolf3D, Cave Story, EasyRPG), 20 more consoles, 13 more home computers, MK8 longer fusion, CPS3 NVRAM
+
 ## Next
 - [ ] Switch speed, next steps: longer fused blocks, return-address misses, native timer reads, GPU thread, pipeline cache budget
 - [ ] Online play (after Switch speed)
   - In person: host shows a QR code; a friend scans it and their phone joins as Player 2. Because the app is internal TestFlight only (no App Store, so no App Clip for strangers), the friend's phone opens a web controller page in Safari (no install), connected over the local network/WebRTC; friends who have Kestrel Lab join in the app instead.
   - Remote: invite link / room code for playing over the internet (netplay for libretro cores with rollback where supported).
 - [ ] American Laser Games: test the new laserdisc wiring with a player's own disc image
-- [ ] Settings icons sometimes turn system blue instead of teal (fix on branch fix/tint, goes in the next combined build)
+- [x] Settings icons sometimes turned system blue instead of teal (build 95)
+- [ ] CPS3 asks to install every launch (NVRAM not kept; fix/mame-nvram in progress)
