@@ -21,7 +21,7 @@ with one arm per exhaustive GameSystem switch.
 | Doom 3 | boom3 | GPL-3.0 + id terms | 19 MB | the game's data |
 | Quake II (+3 mission packs) | vitaquake2 x4 | GPL-2.0 | 3.3-3.8 MB each | the game's data |
 | Free Games | mrboom, jumpnbump, craft, 2048 | MIT, GPL-2.0, MIT, Unlicense | 17, 1.0, 2.2, 0.2 MB | nothing |
-| Game Music | gme | GPL-3.0 / LGPL-2.1 | see Cores/ | music files |
+| Game Music | gme | GPL-3.0 / LGPL-2.1 | 1.4 MB | music files |
 
 ## Dropped (see the handback report for reasons)
 
