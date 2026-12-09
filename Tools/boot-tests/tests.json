@@ -1,0 +1,39 @@
+{
+  "_comment": [
+    "One entry per boot test. core = framework name in Cores/ (its ios-arm64-simulator slice is tested).",
+    "content = files in Tools/boot-tests/content (a .gz is unpacked first); the first is the one loaded.",
+    "fullpath and init_first mirror LibretroCore.Kind.needsFullPath and EmulatorSession (Mesen, Mesen-S).",
+    "options mirror LibretroCore.Kind.optionDefaults / optionDefaults(for:file:) for that console.",
+    "require: checks that fail the job. Known checks: loaded, frames, picture, audio, tone, state, state_same.",
+    "  frames: pictures were delivered; picture: the last one has 2+ colours; audio: samples were delivered;",
+    "  tone: some were not silent; state: serialize + unserialize succeeded; state_same: after loading the state",
+    "  the next frames repeat exactly. Everything is measured and shown either way.",
+    "allow_fail: shown in the table but never fails the job (for tests still being brought up)."
+  ],
+  "defaults": {"frames": 300, "state_frames": 60, "timeout": 240,
+               "require": ["loaded", "frames", "picture", "audio", "state"]},
+  "tests": [
+    {"id": "nes", "system": "NES", "core": "mesen_libretro", "content": ["nes-240pee.nes.gz"],
+     "fullpath": true, "init_first": true},
+    {"id": "snes", "system": "SNES", "core": "mesens_libretro", "content": ["snes-240psuite.sfc.gz"],
+     "init_first": true},
+    {"id": "genesis", "system": "Genesis", "core": "clownmdemu_libretro", "content": ["md-240psuite.bin.gz"],
+     "fullpath": true},
+    {"id": "segacd", "system": "Sega CD", "core": "clownmdemu_libretro",
+     "content": ["segacd-240psuite.cue", "segacd-240psuite.iso.gz"], "fullpath": true, "frames": 600},
+    {"id": "gb", "system": "Game Boy", "core": "mgba_libretro", "content": ["gb-240p.gb.gz"]},
+    {"id": "gba", "system": "GBA", "core": "mgba_libretro", "content": ["gba-240pee_mb.gba.gz"]},
+    {"id": "ps1", "system": "PS1 (HLE BIOS)", "core": "pcsx_rearmed_libretro", "content": ["ps1-animated-triangle.exe.gz"],
+     "fullpath": true, "options": {"pcsx_rearmed_bios": "auto"}},
+    {"id": "pce", "system": "PC Engine", "core": "mednafen_pce_fast_libretro", "content": ["pce-240psuite.pce.gz"],
+     "fullpath": true},
+    {"id": "sms", "system": "Master System", "core": "gearsystem_libretro", "content": ["stripes.sms"],
+     "options": {"gearsystem_aspect_ratio": "4:3 DAR"}, "require": ["loaded", "frames", "picture", "audio", "tone", "state"]},
+    {"id": "a2600", "system": "Atari 2600", "core": "stella_libretro", "content": ["stripes.a26"],
+     "require": ["loaded", "frames", "picture", "audio", "tone", "state"]},
+    {"id": "dreamcast", "system": "Dreamcast (HLE BIOS, GLES3)", "core": "flycast_libretro", "content": ["dc-240psuite.cdi.gz"],
+     "fullpath": true, "gles3": true, "frames": 900, "allow_fail": true,
+     "options": {"reicast_internal_resolution": "640x480", "reicast_device_port1_slot1": "VMU",
+                 "reicast_per_content_vmus": "All VMUs"}}
+  ]
+}

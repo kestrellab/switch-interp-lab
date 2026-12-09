@@ -1,0 +1,77 @@
+# Core boot tests
+
+`.github/workflows/boot-tests.yml` boots a small, freely licensed test program on each libretro core and fails when a
+core stops working. It runs on pushes to `app` and on pull requests that touch `Cores/`, the core build scripts and
+patches, or these files, and by hand (Actions > Core boot tests > Run workflow, optionally with a list of test ids).
+It is a separate workflow from `app.yml`, so it never holds up a TestFlight build.
+
+## How it works
+
+- Every `Cores/*_libretro.xcframework` holds an `ios-arm64-simulator` slice next to the device slice, built by the same
+  script from the same pinned sources and patches. The test runs that slice: nothing is rebuilt, and what is tested
+  is what was committed.
+- `boot_runner.m` is a small headless libretro frontend built for the iOS Simulator (`build_runner.sh`). `run.py`
+  boots a simulator and starts the runner once per test with `xcrun simctl spawn`, so a crash fails one test only.
+- The runner answers the core the way the app does (`EmulatorSession.swift`, `LibretroHost.swift`,
+  `OpenGLRender.swift`): core options v2 with the app's presets (from `tests.json`), OpenGL ES 3 in an offscreen
+  framebuffer for cores that ask for it, no Vulkan.
+- Per test it loads the program, runs 300 frames (more for CD systems), then saves a state, runs 60 frames, loads the
+  state and runs the same 60 frames again.
+
+Checks (see `tests.json`; `require` lists the ones that fail the job for a test):
+
+| Check | Meaning |
+|---|---|
+| loaded | `retro_load_game` returned true (and the GL context, if asked for, was made) |
+| frames | the core delivered pictures |
+| picture | the last picture has at least two colours (not a blank screen) |
+| audio | the core delivered audio samples |
+| tone | some audio was not silence (only for programs known to play sound at once) |
+| state | `retro_serialize` and `retro_unserialize` both succeeded |
+| state_same | after loading the state, the next 60 pictures repeat exactly |
+
+The job summary shows a table of every check, the emulated speed, and any app option preset the core no longer
+offers (that usually means an option was renamed). The `boot-results` artifact has each test's last picture
+(`last-frame.png`), its log, and `results.json`.
+
+## Running it on a Mac
+
+```sh
+Tools/boot-tests/build_runner.sh build/boot_runner
+udid=$(xcrun simctl create boot-tests "iPhone 16" ) && xcrun simctl boot "$udid"
+python3 Tools/boot-tests/run.py --runner build/boot_runner --udid "$udid" --only nes,gb
+```
+
+## Adding a test
+
+1. Put the program in `content/` (gzip it with `gzip -9n` if it compresses well; `run.py` unpacks `.gz`). Only
+   programs whose licence allows committing them: public domain, CC0, MIT/BSD/zlib, GPL. Never commercial games, BIOS
+   or firmware. Record it in the table below.
+2. Add an entry to `tests.json`: the core's framework name, `fullpath` if the core is in
+   `LibretroCore.Kind.needsFullPath`, the option presets from `optionDefaults`, and the checks to require. A new test
+   can start with `"allow_fail": true` until it has passed once.
+
+## Test programs
+
+| File | System | Program | Source | Licence |
+|---|---|---|---|---|
+| `nes-240pee.nes.gz` | NES | 240p Test Suite (NES port) v0.23 by Damian Yerrick | https://github.com/pinobatch/240p-test-mini/releases/tag/v0.23 (`240pee.nes`) | GPL-2.0-or-later |
+| `gb-240p.gb.gz` | Game Boy | 144p Test Suite v0.23 by Damian Yerrick | same release (`gb240p.gb`) | GPL-2.0-or-later |
+| `gba-240pee_mb.gba.gz` | GBA | 160p Test Suite v0.23 by Damian Yerrick | same release (`240pee_mb.gba`) | GPL-2.0-or-later |
+| `snes-240psuite.sfc.gz` | SNES | 240p Test Suite 1.03 by Artemio Urbina | https://sourceforge.net/projects/testsuite240p/files/OldFiles/SNES_SFC/240pSuite-SNES-1.03.zip (source: https://github.com/ArtemioUrbina/240pTestSuite) | GPL-2.0-or-later |
+| `md-240psuite.bin.gz` | Genesis | 240p Test Suite 1.21 by Artemio Urbina | https://sourceforge.net/projects/testsuite240p/files/OldFiles/Sega_Genesis-MegaDrive-SegaCD_MegaCD/240pSuite-GenesisMD-1.21.zip | GPL-2.0-or-later |
+| `segacd-240psuite.iso.gz`, `segacd-240psuite.cue` | Sega CD | 240p Test Suite 1.21 (Sega CD, USA data track; the cue is ours and leaves out the two audio tracks) | https://sourceforge.net/projects/testsuite240p/files/OldFiles/Sega_Genesis-MegaDrive-SegaCD_MegaCD/240pSuite-SegaCD-1.21.zip | GPL-2.0-or-later |
+| `pce-240psuite.pce.gz` | PC Engine | 240p Test Suite 1.10 (HuCard) by Artemio Urbina | https://sourceforge.net/projects/testsuite240p/files/OldFiles/PCE-TG16-SCD/240pSuite_1.10_HuCard.zip | GPL-2.0-or-later |
+| `dc-240psuite.cdi.gz` | Dreamcast | 240p Test Suite 1.25 (PVR) by Artemio Urbina | https://sourceforge.net/projects/testsuite240p/files/OldFiles/Dreamcast/240p-DC-PVR-1.25.zip | GPL-2.0-or-later |
+| `ps1-animated-triangle.exe.gz` | PS1 | `gpu/animated-triangle` from ps1-tests build-158 by Jakub Czekański | https://github.com/JaCzekanski/ps1-tests/releases/tag/build-158 (`tests.zip`) | MIT |
+| `stripes.a26`, `stripes.sms` | Atari 2600, Master System | colour stripes and a tone, written for these tests | `content/make_homebrew.py` (the source) | CC0-1.0 |
+
+The GPL programs are unchanged binaries from their authors' releases; their complete source is at the linked
+repositories (240p-test-mini at tag v0.23; 240pTestSuite on GitHub), and the GPL text is in
+`content/LICENSE-240p-GPL-2.0.txt`. The ps1-tests licence is in `content/LICENSE-ps1-tests-MIT.txt`.
+
+## Not covered yet
+
+See the table in the latest run's summary, and the notes in the report that came with this change:
+hardware-rendered cores (Dolphin, PPSSPP, Azahar, ARMSX2) need Vulkan through MoltenVK; MAME has no simulator slice;
+Beetle Saturn needs a BIOS; Vita and Switch have their own engines (Switch has lab tests).
