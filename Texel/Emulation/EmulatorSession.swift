@@ -87,6 +87,14 @@ private let environmentCallback: RetroEnvironment = { command, data in
     case RetroEnv.getCanDupe:
         data?.storeBytes(of: true, as: Bool.self)
         return true
+    case 47 | 0x10000: // RETRO_ENVIRONMENT_GET_AUDIO_VIDEO_ENABLE
+        // Answered only inside a run-ahead frame, so nothing changes for a game playing without it: the picture is
+        // wanted only from the frame that is shown and the sound only from the real frame.
+        guard let session = activeSession, session.runAheadActive, let data else {
+            return LibretroHost.environment(command, data) ?? false
+        }
+        data.storeBytes(of: Int32((session.presentFrame ? 1 : 0) | (session.mutesAudio ? 0 : 2)), as: Int32.self)
+        return true
     case RetroEnv.getVariableUpdate:
         let changed = LibretroHost.options.consumeLayoutChange()
         data?.storeBytes(of: changed, as: Bool.self)
@@ -142,17 +150,20 @@ private let videoCallback: RetroVideoRefresh = { data, width, height, pitch in
 }
 
 private let audioSampleCallback: RetroAudioSample = { left, right in
+    guard let session = activeSession, !session.mutesAudio else { return }
     var pair = [left, right]
-    activeSession?.audio.push(&pair, frames: 1)
+    session.audio.push(&pair, frames: 1)
 }
 
 private let audioBatchCallback: RetroAudioSampleBatch = { samples, frames in
-    if let samples { activeSession?.audio.push(samples, frames: frames) }
+    if let samples, let session = activeSession, !session.mutesAudio { session.audio.push(samples, frames: frames) }
     return frames
 }
 
 private let inputPollCallback: RetroInputPoll = {
-    activeSession?.pollPlayers()
+    // Run-ahead's hidden frames see the same buttons as the real frame they follow.
+    guard let session = activeSession, !session.holdsInput else { return }
+    session.pollPlayers()
 }
 
 private let inputStateCallback: RetroInputState = { port, device, index, id in
@@ -363,7 +374,7 @@ final class EmulatorSession {
     @ObservationIgnored private var stopFlag = false
     @ObservationIgnored private var pauseFlag = false
     @ObservationIgnored private var speedFlag = 1
-    @ObservationIgnored private var presentFrame = true
+    @ObservationIgnored fileprivate var presentFrame = true
     @ObservationIgnored private var fps = 60.0
     @ObservationIgnored private var pixels = [UInt32]()
     @ObservationIgnored private var lastImage: CGImage?
@@ -393,6 +404,41 @@ final class EmulatorSession {
     /// RetroAchievements runs for this game (signed in and a supported console); only then does each frame check it.
     @ObservationIgnored private var achievementsActive = false
     var rewindTime: Double { withCore { Double(self.rewindFrame) / self.fps } }
+
+    // Run-ahead (see `RunAhead`). Read and changed on the emulation thread, or elsewhere under `coreLock`.
+    /// The game's core and console can run ahead (set when the game starts).
+    @ObservationIgnored private var runAheadAllowed = false
+    /// Frames the player chose, 0 for off.
+    @ObservationIgnored private var runAheadChoice = 0
+    /// Frames run ahead now: the choice, or fewer once it proved too slow. 0 skips all run-ahead work.
+    @ObservationIgnored private var runAheadFrames = 0
+    /// Rises with each frame that took too long and falls with each that didn't.
+    @ObservationIgnored private var runAheadSlowFrames = 0
+    /// Frames in a row the core couldn't save or had no state to save.
+    @ObservationIgnored private var runAheadFailures = 0
+    @ObservationIgnored private var runAheadState = Data()
+    /// True during a run-ahead frame; the callbacks then follow the two flags below.
+    @ObservationIgnored fileprivate var runAheadActive = false
+    @ObservationIgnored fileprivate var mutesAudio = false
+    @ObservationIgnored fileprivate var holdsInput = false
+    /// A message for the player when run-ahead stepped back or stopped. The player shows it and clears it.
+    private(set) var runAheadNotice: String?
+
+    func clearRunAheadNotice() { runAheadNotice = nil }
+
+    /// The player's choice for this game, from the main thread. Applies from the next frame.
+    func setRunAhead(_ choice: RunAhead) {
+        guard core != nil else { runAheadChoice = choice.rawValue; return }
+        withCore {
+            // Unchanged (Game settings closed without touching it): keep any step back already made.
+            guard choice.rawValue != self.runAheadChoice else { return }
+            self.runAheadChoice = choice.rawValue
+            self.runAheadFrames = self.runAheadAllowed ? choice.rawValue : 0
+            self.runAheadSlowFrames = 0
+            self.runAheadFailures = 0
+            if self.runAheadFrames == 0 { self.runAheadState = Data() }
+        }
+    }
 
     // MARK: Lifecycle
 
@@ -647,6 +693,13 @@ final class EmulatorSession {
             fps = av.fps > 1 ? av.fps : 60
             if usesReportedAspect, reportedAspect <= 0 { reportedAspect = Double(av.aspectRatio) }
             frameSize = displaySize(width: Int(av.baseWidth), height: Int(av.baseHeight))
+            runAheadAllowed = !stillPicture && game.system.supportsRunAhead && kind.supportsRunAhead
+                && !usesHardwareRender && openGLHooks == nil
+            runAheadChoice = gamePreferences.runAhead(for: game.system).rawValue
+            runAheadFrames = runAheadAllowed ? runAheadChoice : 0
+            runAheadSlowFrames = 0
+            runAheadFailures = 0
+            runAheadState = Data()
             self.core = core
             achievementsActive = RetroAchievements.shared.gameLoaded(game, path: fileURL, core: core)
             discCount = Int(LibretroHost.discs?.get_num_images?() ?? 0)
@@ -733,6 +786,8 @@ final class EmulatorSession {
                 hardwareLayer = nil
             }
             core.deinitialize()
+            runAheadFrames = 0
+            runAheadState = Data()
             coreLock.unlock()
         }
         audio.stop()
@@ -805,10 +860,15 @@ final class EmulatorSession {
             let steps = speedFlag
             coreLock.lock()
             if !stopFlag, let core {
-                for step in 0..<steps {
-                    presentFrame = step == steps - 1
-                    core.run()
-                    if achievementsActive { kra_do_frame() }
+                if runAheadFrames > 0 && steps == 1 {
+                    // Not while fast-forwarding; pausing and rewinding stop the loop before this.
+                    runAheadFrame(core)
+                } else {
+                    for step in 0..<steps {
+                        presentFrame = step == steps - 1
+                        core.run()
+                        if achievementsActive { kra_do_frame() }
+                    }
                 }
                 if let message = core.bootError?() {
                     bootFailure = String(cString: message)
@@ -864,6 +924,93 @@ final class EmulatorSession {
                 next = CACurrentMediaTime()
             }
         }
+    }
+
+    /// One shown frame with run-ahead, as RetroArch's single-instance mode: the real frame moves the game on with its
+    /// sound but isn't shown; its state is saved; the game runs `runAheadFrames` more frames on the same buttons with no
+    /// sound, showing only the last; then the saved state comes back. Emulation thread, holding `coreLock`.
+    private func runAheadFrame(_ core: LibretroCore) {
+        let start = CACurrentMediaTime()
+        let size = core.serializeSize()
+        guard size > 0 else {
+            // No state to save (yet): an ordinary frame.
+            presentFrame = true
+            core.run()
+            if achievementsActive { kra_do_frame() }
+            runAheadFailed()
+            return
+        }
+        if runAheadState.count < size { runAheadState = Data(count: size) }
+        runAheadActive = true
+        defer {
+            runAheadActive = false
+            mutesAudio = false
+            holdsInput = false
+            presentFrame = true
+        }
+        presentFrame = false
+        core.run()
+        if achievementsActive { kra_do_frame() }
+        let saved = runAheadState.withUnsafeMutableBytes { core.serialize($0.baseAddress, size) }
+        guard saved else {
+            runAheadFailed()
+            return
+        }
+        runAheadFailures = 0
+        mutesAudio = true
+        holdsInput = true
+        let ahead = runAheadFrames
+        for frame in 1...ahead {
+            presentFrame = frame == ahead
+            core.run()
+        }
+        mutesAudio = false
+        holdsInput = false
+        presentFrame = true
+        let restored = runAheadState.withUnsafeBytes { core.unserialize($0.baseAddress, size) }
+        guard restored else {
+            // The game carries on from the frame shown; run-ahead stops so it can't happen again.
+            stopRunAhead(String(localized: "Run-ahead is off: this game couldn't go back a frame"))
+            return
+        }
+        // The first two seconds load the game and warm up; they don't count.
+        guard frameCount >= 120 else { return }
+        if CACurrentMediaTime() - start > 1 / max(fps, 1) {
+            runAheadSlowFrames += 1
+        } else if runAheadSlowFrames > 0 {
+            runAheadSlowFrames -= 1
+        }
+        // Too slow for several frames: one frame fewer, then off for this game.
+        guard runAheadSlowFrames >= 6 else { return }
+        runAheadSlowFrames = 0
+        if runAheadFrames > 1 {
+            runAheadFrames -= 1
+            NSLog("kestrel run-ahead: down to %d frame, too slow", runAheadFrames)
+            postRunAheadNotice(String(localized: "Run-ahead set to 1 frame: 2 frames slowed the game down"))
+        } else {
+            stopRunAhead(String(localized: "Run-ahead is off for this game: it slowed the game down"))
+        }
+    }
+
+    /// The core had no state or couldn't save it: an occasional miss is skipped, a run of them turns run-ahead off.
+    private func runAheadFailed() {
+        runAheadFailures += 1
+        if runAheadFailures >= 30 {
+            stopRunAhead(String(localized: "Run-ahead is off: this game can't use it"))
+        }
+    }
+
+    private func stopRunAhead(_ message: String) {
+        NSLog("kestrel run-ahead: off for this game (%@)", message)
+        runAheadFrames = 0
+        runAheadSlowFrames = 0
+        runAheadFailures = 0
+        runAheadState = Data()
+        postRunAheadNotice(message)
+    }
+
+    private func postRunAheadNotice(_ message: String) {
+        DispatchQueue.main.async { [weak self] in self?.runAheadNotice = message }
     }
 
     /// Reads back the frame an OpenGL ES core drew and shows it the way a software core's frame is shown.

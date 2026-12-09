@@ -387,6 +387,11 @@ struct PlayerView: View {
             NSLog("texel-emu game volume=%.2f", level)
             #endif
         }
+        .onChange(of: session.runAheadNotice) { _, message in
+            guard let message else { return }
+            show(message, seconds: 3)
+            session.clearRunAheadNotice()
+        }
         .onChange(of: pro.isPro) { _, enabled in
             session.setRewindEnabled(enabled && game.system.rewindAvailable)
         }
@@ -1063,10 +1068,10 @@ struct PlayerView: View {
         withAnimation { session.dismissScreenEffectSlowdown() }
     }
 
-    private func show(_ text: String) {
+    private func show(_ text: String, seconds: Double = 1.4) {
         let text = text.localized
         withAnimation { notice = text }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.4) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + seconds) {
             withAnimation { if notice == text { notice = nil } }
         }
     }
@@ -1089,6 +1094,8 @@ struct PlayerView: View {
         if let side = UserDefaults.standard.string(forKey: "dsBook"), game.system == .nds { dsBook = DSBook(rawValue: side) }
         #endif
         touchPlayerOne = game.system.supportsTouchMultiplayer && preferences.touchPlayerOne == true
+        // Game settings can change run-ahead while the game runs.
+        session.setRunAhead(preferences.runAhead(for: game.system))
         // Game settings can change the Wii controller while the game runs.
         if game.system == .wii { wiiPreferences = preferences }
         updateControllerSeats()

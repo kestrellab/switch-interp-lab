@@ -90,6 +90,8 @@ struct GamePreferences: Codable, Equatable {
     var screenEffect: ScreenEffect?
     /// True once the player chose to keep the effect when the game ran below full speed: no more notices for this game.
     var keepsScreenEffectWhenSlow: Bool?
+    /// Frames the game runs ahead out of sight to answer buttons sooner (`RunAhead`). Nil follows Settings' default.
+    var runAhead: RunAhead?
 
     func profile(global: PerformanceProfile = .global()) -> PerformanceProfile { performanceProfile ?? global }
 
@@ -162,7 +164,7 @@ struct GamePreferences: Codable, Equatable {
 struct GamePreferencesView: View {
     private enum Row: String, Identifiable {
         case performanceProfile, aspect, smooth, resolution, wiiuScreens, dualLayout, dsSwap, dsBook, ps2EEFloat, ps2GSQueue, ps2Speedups, tv, dsTopScreenOnTV, touchPlayerOne, wiiController, switchController, profile, controls
-        case gameLanguage, screenEffect
+        case gameLanguage, screenEffect, runAhead
         case widescreen, noInterlacing, hdTextures, texturePack, metalFX
         var id: Self { self }
         var title: String {
@@ -192,6 +194,7 @@ struct GamePreferencesView: View {
             case .metalFX: "Sharper upscaling (MetalFX)"
             case .gameLanguage: "Game language"
             case .screenEffect: "Screen effect"
+            case .runAhead: "Run-ahead"
             }
         }
     }
@@ -276,7 +279,12 @@ struct GamePreferencesView: View {
         GameLanguage.supports(game.system) && !game.usesWebPS2Core ? [.gameLanguage] : []
     }
 
-    private var allRows: [Row] { displayRows + languageRows + enhancementRows + ps2Rows + controllerRows }
+    /// Run-ahead, on the lighter consoles that support it.
+    private var responseRows: [Row] {
+        game.system.supportsRunAhead ? [.runAhead] : []
+    }
+
+    private var allRows: [Row] { displayRows + responseRows + languageRows + enhancementRows + ps2Rows + controllerRows }
 
     var body: some View {
         NavigationStack {
@@ -293,6 +301,13 @@ struct GamePreferencesView: View {
                                  : game.system == .n3ds ? "Screen layout is for every 3DS game, in landscape. Other display changes apply the next time you start this game."
                                  : ScreenEffect.supports(game.system) ? "The screen effect changes when you go back to the game. Other display changes apply the next time you start this game."
                                  : "Display changes apply the next time you start this game.")
+                        }
+                    }
+                    if !responseRows.isEmpty {
+                        Section {
+                            ForEach(responseRows) { row($0) }
+                        } footer: {
+                            Text("Runs the game a frame or two ahead out of sight so buttons answer sooner. It takes more power; if the game slows down, run-ahead steps back on its own. Changes when you go back to the game.")
                         }
                     }
                     if !languageRows.isEmpty {
@@ -374,7 +389,7 @@ struct GamePreferencesView: View {
                 .accessibilityLabel(item.title.localized)
                 .accessibilityValue(current)
                 .accessibilityHint(effectiveProfile.summary.localized)
-            case .aspect, .resolution, .wiiuScreens, .dualLayout, .dsBook, .wiiController, .switchController, .ps2EEFloat, .ps2GSQueue, .ps2Speedups, .profile, .gameLanguage, .screenEffect:
+            case .aspect, .resolution, .wiiuScreens, .dualLayout, .dsBook, .wiiController, .switchController, .ps2EEFloat, .ps2GSQueue, .ps2Speedups, .profile, .gameLanguage, .screenEffect, .runAhead:
                 let current = (choices(item).first { $0.id == selected(item) }?.title ?? "").localized
                 Button {
                     open(item)
@@ -570,6 +585,10 @@ struct GamePreferencesView: View {
             let global = ScreenEffect.global(for: game.system)
             return [Choice(id: "", title: String(format: "Use default (%@)".localized, global.title.localized))]
                 + ScreenEffect.allCases.map { Choice(id: $0.rawValue, title: $0.title, detail: $0.summary) }
+        case .runAhead:
+            let global = RunAhead.global()
+            return [Choice(id: "", title: String(format: "Use default (%@)".localized, global.title.localized))]
+                + RunAhead.allCases.map { Choice(id: String($0.rawValue), title: $0.title) }
         case .profile:
             return [Choice(id: "", title: "Console default")] + mappings.profiles(for: game.system).map {
                 Choice(id: $0.id.uuidString, title: $0.name)
@@ -595,6 +614,7 @@ struct GamePreferencesView: View {
         case .switchController: preferences.switchController?.rawValue ?? ""
         case .gameLanguage: preferences.gameLanguage?.rawValue ?? ""
         case .screenEffect: preferences.screenEffect?.rawValue ?? ""
+        case .runAhead: preferences.runAhead.map { String($0.rawValue) } ?? ""
         default: ""
         }
     }
@@ -646,6 +666,8 @@ struct GamePreferencesView: View {
             preferences.screenEffect = ScreenEffect(rawValue: id)
             // A new choice gets a new chance to warn about speed.
             preferences.keepsScreenEffectWhenSlow = nil
+        case .runAhead:
+            preferences.runAhead = Int(id).flatMap(RunAhead.init(rawValue:))
         case .profile:
             if selected(row) != id {
                 if pro.isPro { mappings.setChoice(mappings.profile(UUID(uuidString: id)), for: game) }
@@ -714,7 +736,7 @@ struct GamePreferencesView: View {
         case .back: dismiss()
         case .confirm:
             switch focus {
-            case .performanceProfile, .aspect, .resolution, .wiiuScreens, .dualLayout, .dsBook, .wiiController, .switchController, .ps2EEFloat, .ps2GSQueue, .ps2Speedups, .profile, .gameLanguage, .screenEffect: open(focus)
+            case .performanceProfile, .aspect, .resolution, .wiiuScreens, .dualLayout, .dsBook, .wiiController, .switchController, .ps2EEFloat, .ps2GSQueue, .ps2Speedups, .profile, .gameLanguage, .screenEffect, .runAhead: open(focus)
             case .smooth: preferences.smoothPixels.toggle()
             case .dsSwap: preferences.dsSwapScreens = preferences.dsSwapScreens != true
             case .tv: tvExpanded.toggle()
@@ -730,7 +752,7 @@ struct GamePreferencesView: View {
         case .left, .right:
             let forward = command == .right
             switch focus {
-            case .performanceProfile, .aspect, .resolution, .wiiuScreens, .dualLayout, .dsBook, .wiiController, .switchController, .ps2EEFloat, .ps2GSQueue, .ps2Speedups, .profile, .gameLanguage, .screenEffect:
+            case .performanceProfile, .aspect, .resolution, .wiiuScreens, .dualLayout, .dsBook, .wiiController, .switchController, .ps2EEFloat, .ps2GSQueue, .ps2Speedups, .profile, .gameLanguage, .screenEffect, .runAhead:
                 let ids = choices(focus).map(\.id)
                 if let index = ids.firstIndex(of: selected(focus)) {
                     choose(ids[min(max(index + (forward ? 1 : -1), 0), ids.count - 1)], for: focus)

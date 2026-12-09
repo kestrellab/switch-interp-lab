@@ -100,6 +100,7 @@ struct SettingsView: View {
     @AppStorage(SwitchPlayerName.key) private var switchPlayerName = ""
     @AppStorage(ScreenEffect.handheldPreferenceKey) private var handheldEffect = ScreenEffect.none
     @AppStorage(ScreenEffect.tvPreferenceKey) private var tvEffect = ScreenEffect.none
+    @AppStorage(RunAhead.preferenceKey) private var runAhead = RunAhead.off
     @State private var searchingCovers = false
     @State private var showOnboarding = false
 
@@ -243,6 +244,14 @@ struct SettingsView: View {
                     Text("Screen effect")
                 } footer: {
                     Text("LCD grid shows the lines between a handheld screen's pixels; CRT adds a tube TV's scanlines, colour mask, glow and curve; Scanlines is a lighter CRT look. Handhelds are Game Boy, Game Boy Color, Game Boy Advance, DS and PSP; TV consoles are NES, Super NES, Genesis, Nintendo 64 and PlayStation. Each game can choose its own in its settings.")
+                }
+                Section {
+                    Picker("Run-ahead", selection: $runAhead) {
+                        ForEach(RunAhead.allCases) { Text($0.title.localized).tag($0) }
+                    }
+                    .accessibilityIdentifier("settings.runAhead")
+                } footer: {
+                    Text("Makes buttons answer sooner by running the game a frame or two ahead out of sight. It takes more power; if a game slows down, run-ahead steps back on its own. For NES, Super NES, Genesis, Game Boy, PlayStation, DS and the other lighter consoles. Each game can choose its own in its settings.")
                 }
                 Section {
                     DualScreenPicker(system: .nds)
