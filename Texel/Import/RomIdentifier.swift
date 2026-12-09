@@ -28,12 +28,29 @@ enum RomIdentifier {
         switch url.pathExtension.lowercased() {
         case "mx1", "mx2", "dsk", "cas": return .msx
         // An MSX cartridge opens with "AB" at its start (or at 16 KB, for those that start at page 2).
-        case "rom": return isMSXCartridge(url) ? .msx : nil
+        case "rom": return romSystem(url)
         case "d64", "d71", "d81", "g64", "x64", "t64", "tap", "prg", "crt": return .c64
         case "adf", "adz", "dms", "hdf", "hdz", "lha": return .amiga
         case "dosz": return .dos
         default: return nil
         }
+    }
+
+    /// .rom is used by several consoles; the file's own header tells most of them apart.
+    static func romSystem(_ url: URL) -> GameSystem? {
+        if isMSXCartridge(url) { return .msx }
+        let size = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+        // Jaguar cartridges carry the boot ROM's memory-width word, 04 04 04 04, at 0x400 (0x2400 with a copier header).
+        let width: [UInt8] = [4, 4, 4, 4]
+        if read(url, at: 0x400, count: 4) == width || read(url, at: 0x2400, count: 4) == width { return .jaguar }
+        if let head = read(url, at: 0, count: 2), head.count == 2 {
+            // ColecoVision cartridges open with AA 55 (or 55 AA for the test cartridge), and are at most 32 KB.
+            if (head == [0xAA, 0x55] || head == [0x55, 0xAA]) && size <= 32 * 1024 { return .colecoVision }
+            // Intellicart .rom images open with A8.
+            if head[0] == 0xA8 && size <= 256 * 1024 { return .intellivision }
+        }
+        // Anything else this large is a Jaguar dump without the usual header; smaller ones are left for Change system.
+        return size >= 1 << 20 ? .jaguar : nil
     }
 
     private static func isMSXCartridge(_ url: URL) -> Bool {
@@ -46,7 +63,7 @@ enum RomIdentifier {
         // An arcade ROM set (a ZIP named and filled the way MAME expects) is opened by the core as it is, never unpacked.
         // A ZIP that isn't an arcade set can still be a DOS game, opened by DOSBox Pure as it is.
         if ArcadeSets.extensions.contains(ext) { return ArcadeSets.isArcadeFile(url) || DOSGames.isGame(url) }
-        if ext == "rom" { return isMSXCartridge(url) }
+        if ext == "rom" { return romSystem(url) != nil }
         return ext == "md" ? isMegaDriveImage(url) : romExtensions.contains(ext)
     }
 
