@@ -2,11 +2,13 @@ import Foundation
 
 /// The files a local PlayStation cue sheet or playlist needs, with their paths relative to the descriptor.
 enum DiscFiles {
-    static func isDescriptor(_ url: URL) -> Bool { ["cue", "m3u", "gdi", "ccd"].contains(url.pathExtension.lowercased()) }
+    /// Cue sheets, playlists, GDI and CloneCD sheets, cdrdao tables of contents (.toc) and Alcohol 120% descriptors (.mds).
+    static func isDescriptor(_ url: URL) -> Bool { ["cue", "m3u", "gdi", "ccd", "toc", "mds"].contains(url.pathExtension.lowercased()) }
 
     static func companions(of primary: URL) throws -> [URL] {
         guard isDescriptor(primary) else { return [] }
         if primary.pathExtension.lowercased() == "ccd" { return try cloneCDFiles(of: primary) }
+        if primary.pathExtension.lowercased() == "mds" { return [try sibling(of: primary, ext: "mdf")] }
         let root = primary.deletingLastPathComponent().standardizedFileURL
         let allowed = root.resolvingSymlinksInPath().pathComponents
         var visited: Set<URL> = [primary.standardizedFileURL]
@@ -24,9 +26,16 @@ enum DiscFiles {
                 lines.removeFirst()
             }
             let isCue = descriptor.pathExtension.lowercased() == "cue"
+            // cdrdao: FILE, DATAFILE or AUDIOFILE "name" followed by offsets, one line per track.
+            let isTOC = descriptor.pathExtension.lowercased() == "toc"
             for line in lines {
                 var name = line.trimmingCharacters(in: .whitespaces.union(CharacterSet(charactersIn: "\u{feff}")))
-                if isCue {
+                if isTOC {
+                    let keyword = name.split(separator: " ", maxSplits: 1).first?.uppercased() ?? ""
+                    guard ["FILE", "DATAFILE", "AUDIOFILE"].contains(keyword), let open = name.firstIndex(of: "\""),
+                          let close = name[name.index(after: open)...].firstIndex(of: "\"") else { continue }
+                    name = String(name[name.index(after: open)..<close])
+                } else if isCue {
                     let fields = name.split(maxSplits: 1, whereSeparator: \.isWhitespace)
                     guard fields.count == 2, fields[0].uppercased() == "FILE",
                           let end = fields[1].lastIndex(where: \.isWhitespace) else { continue }
@@ -52,6 +61,7 @@ enum DiscFiles {
                 }
                 guard visited.insert(file).inserted else { continue }
                 result.append(file)
+                if isTOC { continue }
                 if !isCue, !isGDI, file.pathExtension.lowercased() == "ccd" {
                     for image in try cloneCDFiles(of: file) where visited.insert(image).inserted { result.append(image) }
                 } else if !isCue, !isGDI, isDescriptor(file) { try visit(file) }
@@ -80,6 +90,21 @@ enum DiscFiles {
             ])
         }
         return [image] + (sibling("sub").map { [$0] } ?? [])
+    }
+
+    /// An Alcohol 120% descriptor's image: the .mdf of the same name beside it.
+    private static func sibling(of sheet: URL, ext: String) throws -> URL {
+        let folder = sheet.deletingLastPathComponent()
+        let base = sheet.deletingPathExtension().lastPathComponent.lowercased()
+        let neighbors = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.isRegularFileKey])) ?? []
+        if let found = neighbors.first(where: { url in
+            url.deletingPathExtension().lastPathComponent.lowercased() == base && url.pathExtension.lowercased() == ext
+                && (try? url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true
+        }) { return found.standardizedFileURL }
+        throw NSError(domain: NSCocoaErrorDomain, code: NSFileReadNoSuchFileError, userInfo: [
+            NSLocalizedDescriptionKey: String(format: "Couldn’t import “%@” referenced by %@. Select the folder containing the disc files.".localized,
+                                              sheet.deletingPathExtension().lastPathComponent + "." + ext, sheet.lastPathComponent)
+        ])
     }
 
     /// A separated track sometimes loses the region or spaces during renaming. Require an

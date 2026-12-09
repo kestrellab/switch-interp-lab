@@ -158,6 +158,13 @@ final class LibretroCore {
         /// for American and European ones (mednafen/ss/ss.c).
         static let saturnBIOSNames = ["sega_101.bin", "mpr-17933.bin"]
 
+        /// The PS2 engine for a game file: Play! opens cue sheets and ISZ images, which ARMSX2 doesn't, so those always
+        /// go to Play!. Everything else follows `playStation2`.
+        static func ps2Engine(for file: URL?) -> Kind {
+            if let ext = file?.pathExtension.lowercased(), ["cue", "isz"].contains(ext) { return .play }
+            return playStation2
+        }
+
         /// Sega Saturn has two cores. Beetle Saturn is the more accurate one but needs a BIOS file from the player's own
         /// console in System; Yabause runs with its built-in stand-in BIOS when there is none. Beetle doesn't open .iso
         /// images, so those always go to Yabause.
@@ -168,7 +175,7 @@ final class LibretroCore {
             guard hasBIOS else { return .yabause }
             if let file {
                 let discs = file.pathExtension.lowercased() == "m3u" ? ((try? DiscFiles.companions(of: file)) ?? []) : [file]
-                if discs.contains(where: { $0.pathExtension.lowercased() == "iso" }) { return .yabause }
+                if discs.contains(where: { ["iso", "mds"].contains($0.pathExtension.lowercased()) }) { return .yabause }
             }
             return .beetleSaturn
         }
@@ -185,7 +192,7 @@ final class LibretroCore {
             case .dreamcast: .flycast
             case .n64: .mupen
             case .gba, .gb, .gbc: .mgba
-            case .ps2: playStation2
+            case .ps2: ps2Engine(for: file)
             case .saturn: saturn(for: file)
             // clownmdemu runs Mega CD games with its own stand-in BIOS.
             case .segaCD: .clownmdemu

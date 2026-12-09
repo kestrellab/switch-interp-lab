@@ -41,6 +41,14 @@ struct StagedGame: Identifiable {
     /// A 3DS update or DLC (.cia) rather than a game: the title ID of the game it belongs to. Added, it is installed
     /// into the 3DS core's virtual SD card instead of going into the library.
     var n3dsPackageFor: UInt64?
+    /// When the file's header didn't say which console it is for: every console whose engine opens this kind of file,
+    /// the likeliest (`system`) first. The review list asks the player to pick one. Empty when the importer was sure.
+    var systemChoices: [GameSystem] = []
+    /// The player picked the console for a game the importer had to guess.
+    var systemConfirmed = false
+
+    /// The importer guessed the console and the player hasn't confirmed it yet.
+    var needsSystemChoice: Bool { !systemChoices.isEmpty && !systemConfirmed }
 
     var sizeText: String { ByteCountFormatter.string(fromByteCount: sizeBytes, countStyle: .file) }
 
@@ -119,6 +127,8 @@ final class ImportSession {
 
     func setSystem(_ system: GameSystem, for id: StagedGame.ID) {
         guard let index = staged.firstIndex(where: { $0.id == id }) else { return }
+        staged[index].systemConfirmed = true
+        guard staged[index].system != system else { return }
         staged[index].system = system
         staged[index].coverState = .searching
         staged[index].cover = nil
@@ -313,11 +323,16 @@ final class ImportSession {
         var claimed = Set<URL>()
         var units: [Unit] = []
         // Resolve playlists first so their cue sheets and tracks become one library game.
-        for ext in ["m3u", "gdi", "cue", "ccd"] {
+        for ext in ["m3u", "gdi", "cue", "ccd", "toc", "mds"] {
             for file in files where file.pathExtension.lowercased() == ext && !claimed.contains(file.standardizedFileURL) {
                 do {
                     let companions = try DiscFiles.companions(of: file)
-                    units.append(Unit(primary: file, extras: companions))
+                    // Alcohol 120%: only Yabause (Saturn) opens the .mds; the PS1 and PS2 engines open the .mdf beside it.
+                    if ext == "mds", let image = companions.first, !RomIdentifier.isSaturnDisc(image) {
+                        units.append(Unit(primary: image, extras: [file]))
+                    } else {
+                        units.append(Unit(primary: file, extras: companions))
+                    }
                     claimed.formUnion(companions)
                 } catch {
                     units.append(Unit(primary: file, problem: error.localizedDescription))
@@ -426,7 +441,12 @@ final class ImportSession {
                 result.problems.append(ArcadeSets.installNote(for: item.primary))
                 continue
             }
-            guard let system = RomIdentifier.system(for: item.primary) else { continue }
+            guard let identified = RomIdentifier.identify(item.primary) else {
+                result.problems.append(String(format: "%@: Kestrel Lab can't tell which console %@ is for, and none of its engines can open it as it is.".localized,
+                                              source, item.primary.lastPathComponent))
+                continue
+            }
+            let system = identified.system
             let size = item.root.map { folderSize($0, system: system) } ?? ([item.primary] + item.extras).reduce(Int64(0)) { total, file in
                 total + Int64((try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
             }
@@ -476,7 +496,8 @@ final class ImportSession {
                 // For arcade games, MAME's title: the cover art database names its pictures that way.
                 originalName: vita?.title ?? arcade?.title ?? neoGeoTitle ?? item.root?.lastPathComponent ?? item.primary.deletingPathExtension().lastPathComponent,
                 system: system, primary: item.primary, extras: item.extras, root: item.root, sizeBytes: size,
-                source: source, isDuplicate: false, include: true, switchUpdateFor: updateFor, switchAddOn: addOn, n3dsPackageFor: packageFor))
+                source: source, isDuplicate: false, include: true, switchUpdateFor: updateFor, switchAddOn: addOn, n3dsPackageFor: packageFor,
+                systemChoices: identified.choices))
         }
         return result
     }

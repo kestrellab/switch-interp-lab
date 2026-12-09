@@ -111,7 +111,8 @@ enum Computers {
 
     // MARK: Commodore 64
 
-    static let c64DiskExtensions: Set<String> = ["d64", "d71", "d81", "g64", "x64"]
+    static let c64DiskExtensions: Set<String> = ["d64", "d71", "d81", "g64", "x64", "g41", "d6z", "d7z", "d8z", "g6z", "g4z", "x6z", "nib", "nbz",
+                                                 "d80", "d82", "d2m", "d4m"]
 
     /// VICE is built with no Commodore ROMs inside (Tools/patches/vice-0002 on the cores/c64-norom branch): it loads
     /// the player's own from its folder in the system directory, the machine's ROMs from vice/C64 and the drive's from
@@ -285,6 +286,7 @@ enum DOSGames {
         "nes", "sfc", "smc", "gb", "gbc", "gba", "nds", "n64", "z64", "v64", "md", "gen", "smd", "sms", "gg", "sg", "pce",
         "a26", "lnx", "ngp", "ngc", "ws", "wsc", "vb", "j64", "jag", "3ds", "cia", "nsp", "xci", "wbfs", "rvz", "gcz", "cso",
         "pbp", "adf", "adz", "dms", "d64", "t64", "crt", "mx1", "mx2", "neo",
+        "unif", "sgb", "ids", "tgc", "a78", "a52", "ngpc", "vboy", "zso",
     ]
 
     /// A ZIP is taken for a DOS game when it holds a program (.exe, .com or .bat) and nothing only a console runs. MAME

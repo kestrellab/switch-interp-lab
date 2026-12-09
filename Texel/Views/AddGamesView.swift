@@ -282,21 +282,44 @@ private struct StagedRow: View {
                         .lineLimit(1).truncationMode(.middle)
                 }
                 .font(.caption)
-                Menu {
-                    ForEach(GameSystem.tabOrder) { system in
-                        Button(system.name) { session.setSystem(system, for: game.id) }
+                HStack(spacing: 8) {
+                    Menu {
+                        // A guessed game offers only the consoles whose engines open its kind of file, likeliest first.
+                        if game.systemChoices.isEmpty {
+                            ForEach(GameSystem.tabOrder) { system in
+                                Button(system.name) { session.setSystem(system, for: game.id) }
+                            }
+                        } else {
+                            Section("Consoles that open .\(game.primary.pathExtension.lowercased()) files") {
+                                ForEach(game.systemChoices) { system in
+                                    Button {
+                                        session.setSystem(system, for: game.id)
+                                    } label: {
+                                        if system == game.system { Label(system.name, systemImage: "checkmark") } else { Text(system.name) }
+                                    }
+                                }
+                            }
+                        }
+                    } label: {
+                        HStack(spacing: 4) {
+                            Text(game.system.name)
+                            Image(systemName: "chevron.up.chevron.down").font(.system(size: 9, weight: .bold))
+                        }
+                        .font(Theme.mono(11, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 8).frame(height: 24)
+                        .background(game.system.gradient, in: Capsule())
                     }
-                } label: {
-                    HStack(spacing: 4) {
-                        Text(game.system.name)
-                        Image(systemName: "chevron.up.chevron.down").font(.system(size: 9, weight: .bold))
+                    .accessibilityLabel("System: \(game.system.name)")
+                    if game.needsSystemChoice {
+                        // The file's header didn't say which console it is for: the console shown is a guess.
+                        Text("Check the console")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.orange)
+                            .lineLimit(1)
+                            .accessibilityLabel("Kestrel Lab guessed the console. Check it with the system menu.")
                     }
-                    .font(Theme.mono(11, weight: .semibold))
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 8).frame(height: 24)
-                    .background(game.system.gradient, in: Capsule())
                 }
-                .accessibilityLabel("System: \(game.system.name)")
             }
             Spacer(minLength: 0)
             Button {

@@ -306,7 +306,7 @@ actor GameIdentifier {
 
     private static func saturnHeader(primary: URL, extras: [URL]) -> (serial: String, area: String)? {
         let ext = primary.pathExtension.lowercased()
-        let tracks = ["cue", "m3u", "ccd"].contains(ext) ? ((try? DiscFiles.companions(of: primary)) ?? []) : [primary]
+        let tracks = ["cue", "m3u", "ccd", "mds", "toc"].contains(ext) ? ((try? DiscFiles.companions(of: primary)) ?? []) : [primary]
         for track in tracks + extras {
             guard let header = read(track, at: 0, count: 96) else { continue }
             // Sector zero in a 2048-byte image, or after the 16-byte header of a raw 2352-byte sector.
