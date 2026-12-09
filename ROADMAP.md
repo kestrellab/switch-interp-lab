@@ -1,0 +1,58 @@
+# Kestrel Lab roadmap
+
+Ideas to add over time, in the order agreed. Checked items are done; the rest are waiting their turn.
+
+## In progress (agreed order)
+1. [ ] **Run-ahead** for the retro consoles: cuts input lag by running a frame or two ahead (Off / 1 / 2 frames).
+2. [ ] **Start-up tests in CI**: every emulator boots a free homebrew test game on each update, so breakages are caught before TestFlight.
+3. [ ] **Neo Geo with Geolith**: AES/MVS cartridges and Neo Geo CD, with MAME `.zip` sets converted to `.neo` at import.
+4. [ ] **Switch speed**: next targets are graphics-side memory translation (about 16–19% of time) and .NET memory clean-up (about 8–13%). Guided by Mario Kart numbers from the latest build.
+5. [ ] **Online play**: netplay for retro consoles (later with rollback), and Switch local-wireless play over an internet relay.
+
+## More consoles
+- [ ] Sega 32X
+- [ ] Atari 7800, 5200 and Jaguar
+- [ ] ColecoVision and Intellivision
+- [ ] 3DO
+- [ ] PC-FX and Pokémon Mini
+- [ ] Home computers: MSX, Commodore 64, Amiga, DOS (DOSBox Pure)
+
+## Arcade
+- [ ] CPS3 games (Street Fighter III): disc image (.chd) support
+- [ ] RetroAchievements for arcade games
+- [ ] Smaller MAME core (now 77 MB): drop CPS3 and/or the Midway T/W/Y boards if not wanted
+- [ ] Check .7z sets' checksums like .zip sets
+
+## Play on the big screen and with controllers
+- [ ] AirPlay / HDMI TV mode, with the phone as controller or second screen (DS, 3DS, Wii U)
+- [ ] Controller layouts saved per game
+- [ ] Proper iPad layouts
+- [ ] Custom controller artwork for the 11 new consoles (they use the plain layout)
+
+## Polish
+- [ ] Home screen widgets ("continue playing"), Siri and Shortcuts to start a game, per-game home screen icons
+- [ ] Library: collections, playtime, recently played across devices, auto-filled year, genre and players
+- [ ] HD texture packs and upscaling for N64, GameCube and PS2
+- [ ] CRT and handheld screen filters for every console
+- [ ] Link cable play between two phones: Game Boy, GBA, DS
+
+## Smaller follow-ups
+- [ ] RetroAchievements for PC Engine CD games
+- [ ] Atari 2600 games named `.bin` recognised automatically
+- [ ] Sega CD CHD files compressed with zstd recognised (now filed as Saturn)
+- [ ] Lynx screen-rotate button
+- [ ] Hogwarts Legacy black sky (Switch graphics bug, parked)
+
+## Not possible on iPhone
+- PS3, Xbox, Xbox 360: need JIT, which Apple doesn't allow for this kind of app.
+- RetroAchievements Hardcore: needs about 6 months as a public app; Kestrel Lab is internal TestFlight only.
+
+## Done
+- [x] RetroAchievements (softcore), progress counters and leaderboards (view only)
+- [x] Sega Saturn (Beetle Saturn with BIOS, Yabause without)
+- [x] Switch saves in iCloud Sync
+- [x] Rewind on N64, PSP, Dreamcast, Saturn and Sega CD (Labs switch)
+- [x] Faster Switch interpreter (16-byte records, constant folding)
+- [x] SG-1000, Master System, Game Gear, Sega CD, PC Engine / TurboGrafx-16, Neo Geo Pocket, WonderSwan, Lynx, Atari 2600, Virtual Boy
+- [x] Arcade with MAME 0.289 (about 2,400 games)
+- [x] Kestrel loading animation; Texel artwork and name replaced
