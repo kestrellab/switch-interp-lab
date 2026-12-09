@@ -401,6 +401,7 @@ final class EmulatorSession {
     @ObservationIgnored private var historyInterval = RewindHistory.interval
     @ObservationIgnored private var heavyRewind = false
     @ObservationIgnored private var slowCaptures = 0
+    @ObservationIgnored private var rewindPlan = GameSystem.n64.rewindPlan
     /// RetroAchievements runs for this game (signed in and a supported console); only then does each frame check it.
     @ObservationIgnored private var achievementsActive = false
     var rewindTime: Double { withCore { Double(self.rewindFrame) / self.fps } }
@@ -514,9 +515,10 @@ final class EmulatorSession {
             // Cores that open the file themselves get only its path.
             romData = kind.needsFullPath ? Data() : try Data(contentsOf: fileURL, options: .mappedIfSafe)
             gameID = game.id
-            heavyRewind = game.system.labsRewind
+            heavyRewind = game.system.adaptiveRewind
             history.configure(heavy: heavyRewind)
-            historyInterval = heavyRewind ? RewindHistory.interval * 2 : RewindHistory.interval
+            rewindPlan = game.system.rewindPlan
+            historyInterval = heavyRewind ? rewindPlan.start : RewindHistory.interval
             slowCaptures = 0
             lastHistoryFrame = 0
             rewindFrame = 0
@@ -1338,14 +1340,14 @@ final class EmulatorSession {
         if usesHardwareRender { refreshHardwareSnapshot() }
         history.append(state, image: lastImage, frame: rewindFrame, fps: fps)
         guard heavyRewind else { return }
-        // A capture costing more than half a frame shows as a hitch: capture half as often, down to once every two
-        // seconds, and give up on rewind for this game if it is still slow then.
-        let budget = 0.5 / max(fps, 1)
+        // A capture costing more than its budget (half a frame on most consoles) shows as a hitch: capture half as
+        // often, down to the console's slowest rate, and give up on rewind for this game if it is still slow then.
+        let budget = rewindPlan.budget / max(fps, 1)
         if CACurrentMediaTime() - start > budget {
             slowCaptures += 1
             if slowCaptures >= 3 {
                 slowCaptures = 0
-                if historyInterval >= RewindHistory.interval * 8 {
+                if historyInterval >= rewindPlan.most {
                     history.markTooSlow()
                     NSLog("kestrel rewind: turned off for this game, capture too slow")
                 } else {

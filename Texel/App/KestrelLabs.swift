@@ -22,9 +22,23 @@ enum KestrelLabs {
 
 extension GameSystem {
     /// Consoles whose save states are too large for rewind by default; Kestrel Labs can turn it on for them.
-    var labsRewind: Bool { [.n64, .psp, .dreamcast, .saturn, .segaCD].contains(self) }
-    /// Rewind for this console, counting the Kestrel Labs switch.
-    var rewindAvailable: Bool { supportsRewind || (labsRewind && KestrelLabs.heavyRewind) }
+    /// The GameCube's are about 40 MB, so it captures only every two seconds ("slow rewind").
+    var labsRewind: Bool { [.n64, .psp, .dreamcast, .saturn, .segaCD, .gamecube].contains(self) }
+    /// Rewind for this console, counting the Kestrel Labs switch. Arcade rewinds by default, with the same checks as the
+    /// Labs consoles, because MAME's state size depends on the game's board.
+    var rewindAvailable: Bool { supportsRewind || self == .arcade || (labsRewind && KestrelLabs.heavyRewind) }
+    /// Rewind that measures each capture and backs off (and finally turns off) when capturing slows the game.
+    var adaptiveRewind: Bool { labsRewind || self == .arcade }
+    /// Frames between captures at the start, the most it backs off to before turning rewind off, and how long one
+    /// capture may take, in frames, before it counts as slow.
+    var rewindPlan: (start: Int, most: Int, budget: Double) {
+        switch self {
+        case .arcade: (RewindHistory.interval, RewindHistory.interval * 8, 0.5)
+        // A GameCube capture takes a noticeable part of a second: capture every two seconds, accept a short hitch.
+        case .gamecube: (120, 240, 3)
+        default: (RewindHistory.interval * 2, RewindHistory.interval * 8, 0.5)
+        }
+    }
 }
 
 struct KestrelLabsView: View {
@@ -54,8 +68,8 @@ struct KestrelLabsView: View {
                 row("Status bar while playing", symbol: "battery.75percent",
                     detail: "Shows the time, battery and signal at the top of the screen while you play.",
                     isOn: $statusBar)
-                row("Rewind on N64, PSP, Dreamcast, Saturn and Sega CD", symbol: "gobackward",
-                    detail: "Keeps rewind history on these consoles too. Their save states are large, so rewind saves less often, and it turns itself off in a game if saving slows the game down. Starts with the next game you open.",
+                row("Rewind on N64, PSP, Dreamcast, Saturn, Sega CD and GameCube", symbol: "gobackward",
+                    detail: "Keeps rewind history on these consoles too. Their save states are large, so rewind saves less often (every two seconds on the GameCube), and it turns itself off in a game if saving slows the game down. Starts with the next game you open.",
                     isOn: $heavyRewind)
             } header: {
                 Text("Features")
