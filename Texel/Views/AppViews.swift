@@ -294,6 +294,7 @@ struct SettingsView: View {
             .softScrollEdges()
             .accessibilityIdentifier("settings.form")
             .navigationTitle("Settings")
+            .tint(Theme.v)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
