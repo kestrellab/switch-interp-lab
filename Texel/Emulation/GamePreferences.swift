@@ -198,7 +198,6 @@ struct GamePreferencesView: View {
         case widescreen, noInterlacing, hdTextures, texturePack, metalFX
         // Home computers.
         case c64JoystickPort, computerModel, computerJoystick
-        case c64JoystickPort
         case gameBoyEngine
         var id: Self { self }
         var title: String {
