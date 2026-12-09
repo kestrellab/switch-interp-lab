@@ -4,7 +4,7 @@ Ideas to add over time, in the order agreed. Checked items are done; the rest ar
 
 ## In progress (agreed order)
 1. [x] **Run-ahead** for the retro consoles: cuts input lag by running a frame or two ahead (Off / 1 / 2 frames).
-2. [ ] **Start-up tests in CI**: every emulator boots a free homebrew test game on each update, so breakages are caught before TestFlight.
+2. [x] **Start-up tests in CI**: every emulator boots a free homebrew test game on each update, so breakages are caught before TestFlight.
 3. [x] **Neo Geo with Geolith**: AES/MVS cartridges and Neo Geo CD, with MAME `.zip` sets converted to `.neo` at import.
 4. [ ] **Switch speed**: next targets are graphics-side memory translation (about 16–19% of time) and .NET memory clean-up (about 8–13%). Guided by Mario Kart numbers from the latest build.
 5. [ ] **Online play**: netplay for retro consoles (later with rollback), and Switch local-wireless play over an internet relay.
@@ -43,6 +43,10 @@ Ideas to add over time, in the order agreed. Checked items are done; the rest ar
 - [ ] RetroAchievements for Neo Geo cartridges (RA matches MAME zips, not converted .neo files)
 - [ ] Maybe later: Wii and PS2 slow rewind as Labs experiments (states near 100 MB; expect hitches)
 - [ ] Not now: 3DS (states over 100 MB). Switch, Wii U and Vita first need save states at all (a big project each)
+
+## Start-up test gaps
+- [ ] N64 test hangs on its first frame in the simulator (check N64 games still start on the phone)
+- [ ] Add tests for Arcade (needs a simulator build of MAME), Neo Geo, Lynx, Neo Geo Pocket, Virtual Boy, PSP, Saturn (Yabause), PS2 (Play!)
 
 ## Smaller follow-ups
 - [ ] RetroAchievements for PC Engine CD games
