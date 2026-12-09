@@ -270,6 +270,8 @@ final class LibretroCore {
     let setVitaSKUFlag: (@convention(c) (UInt32) -> Void)?
     /// The real length of the state the last `serialize` wrote.
     let stateSize: (@convention(c) () -> UInt64)?
+    /// MAME only (Tools/patches/mame-nvram-flush.patch): writes the running game's NVRAM files that changed.
+    let flushNVRAM: (@convention(c) () -> Bool)?
 
     init(kind: Kind) throws {
         self.kind = kind
@@ -322,6 +324,7 @@ final class LibretroCore {
         setVitaSystemRoot = optional("texel_vita_set_system_root")
         setVitaSKUFlag = optional("texel_vita_set_sku_flag")
         stateSize = optional("texel_play_state_size")
+        flushNVRAM = optional("retro_kestrel_nvram_flush")
     }
 
     #if DEBUG
@@ -365,6 +368,7 @@ final class LibretroCore {
         setVitaSystemRoot = nil
         setVitaSKUFlag = nil
         stateSize = nil
+        flushNVRAM = nil
     }
     #endif
 

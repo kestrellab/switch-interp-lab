@@ -799,6 +799,31 @@ final class EmulatorSession {
         phase = .paused
         audio.flush()
         persistBatterySaveIfChanged()
+        flushCoreNVRAM()
+    }
+
+    /// MAME writes a game's NVRAM (CPS3 flash, settings, high scores) only when the game closes, and an app the system
+    /// ends in the background never closes it. Pausing, which leaving the app also does, writes the files that changed
+    /// (Tools/patches/mame-nvram-flush.patch). Off the main thread: a CPS3 game has tens of megabytes of flash to compare.
+    /// The background task keeps the app running until the files are written.
+    private func flushCoreNVRAM() {
+        guard let core, let flush = core.flushNVRAM else { return }
+        var task = UIBackgroundTaskIdentifier.invalid
+        task = UIApplication.shared.beginBackgroundTask(withName: "Arcade NVRAM") {
+            UIApplication.shared.endBackgroundTask(task)
+            task = .invalid
+        }
+        DispatchQueue.global(qos: .utility).async { [weak self] in
+            if let self {
+                self.coreLock.lock()
+                if !self.stopFlag, self.core === core { _ = flush() }
+                self.coreLock.unlock()
+            }
+            DispatchQueue.main.async {
+                if task != .invalid { UIApplication.shared.endBackgroundTask(task) }
+                task = .invalid
+            }
+        }
     }
 
     func resume() {
