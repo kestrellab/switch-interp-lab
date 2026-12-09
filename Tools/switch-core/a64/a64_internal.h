@@ -46,9 +46,17 @@ static inline uint8_t a64_rn_sp(uint32_t r) { return r == 31u ? A64_REG_SP : (ui
 #define A64_TLB_SIZE (1u << A64_TLB_BITS)
 #define A64_TLB_MASK (A64_TLB_SIZE - 1u)
 
-// Per-thread table of guessed host offsets for loads, one slot per load record (by its address in the op arena):
-// 4,096 slots, 32 KiB per guest thread. See a64_pred_read_hit in a64_exec.c.
-#define A64_PRED_SIZE 4096u
+// Per-thread table of guessed host offsets for loads, one slot per 16 bytes of the op arena (so every record, 16 or 32
+// bytes, has a slot of its own within any 128 KiB of records): 8,192 slots of 4 bytes, 32 KiB per guest thread, the
+// same memory as the 4,096 eight-byte slots before. A slot holds the offset divided by 1,024 (offsets are page
+// aligned, so nothing is lost) with a back-off count in its low two bits. With 4,096 slots (indexed >>5 for 32-byte
+// records and >>4 for 16-byte ones, so the two kinds also collided), Mario Kart 8 Deluxe's tens of thousands of hot
+// load records shared slots, and the wrong-guess path held about 6% of guest-thread samples (build 66). In the lab,
+// 4,096, 8,192 and 16,384 four-byte slots all measured the same as before (bigcode included); see a64_pred_read_hit.
+#ifndef A64_PRED_BITS
+#define A64_PRED_BITS 13u
+#endif
+#define A64_PRED_SIZE (1u << A64_PRED_BITS)
 #define A64_PRED_MASK (A64_PRED_SIZE - 1u)
 
 typedef struct {
@@ -254,7 +262,7 @@ struct A64State {
     const A64Op *btb[A64_BTB_SIZE];
     // Guessed host offsets of loads (a64_pred_read_hit). In the state itself, not behind a pointer, so a guess is one
     // load away from the instruction record: the data load's address doesn't wait for a pointer to the table first.
-    uintptr_t pred[A64_PRED_SIZE];
+    int32_t pred[A64_PRED_SIZE];
 };
 
 // Condition check lookup table: bit i set iff cond passes for (nzcv >> 28) == i.
