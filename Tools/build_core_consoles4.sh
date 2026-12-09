@@ -91,8 +91,10 @@ build_slice() {
     zig version
     local ztarget=aarch64-ios
     [[ $sdk == iphoneos ]] || ztarget=aarch64-ios-simulator
-    (cd "$slice/source" && zig build --release=fast -Dtarget="$ztarget" --sysroot "$sdkpath"       --search-prefix "$sdkpath/usr" --prefix "$slice/zig-out")
-    cp "$slice/zig-out/lib/${core}_libretro.so" "$slice/${core}_libretro.dylib"
+    # Zig's own link of an iOS dylib misses libSystem, so build the core as a static library and link it with clang.
+    sed -i '' -e 's/\.linkage = \.dynamic/.linkage = .static/' -e 's/"uxn_libretro\.so"/"libuxn_static.a"/' "$slice/source/build.zig"
+    (cd "$slice/source" && zig build --release=fast -Dtarget="$ztarget" --prefix "$slice/zig-out")
+    "$(xcrun -f clang)" -target "$triple" -isysroot "$sdkpath" -dynamiclib -Wl,-all_load "$slice/zig-out/lib/libuxn_static.a"       -install_name "@rpath/${core}_libretro.framework/${core}_libretro" -o "$slice/${core}_libretro.dylib"
     file="$slice/${core}_libretro.dylib"
   else
     cmake -S "$slice/source/$dir" -B "$slice/cmake" -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_SYSTEM_PROCESSOR=arm64 \
