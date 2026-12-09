@@ -78,6 +78,13 @@ repositories (240p-test-mini at tag v0.23; 240pTestSuite on GitHub), and the GPL
 
 ## Not covered yet, and how to extend
 
+- **N64 (Mupen64Plus-Next)**: the test is `allow_fail`. With the libdragon ROM the core asks for OpenGL ES 3, gets it,
+  and then never returns from its first `retro_run` (also with the LLE RSP, so it is not libdragon's own RSP
+  microcode). Not yet known whether it is the harness, libdragon's boot code (mupen reports an unknown CIC and
+  falls back to 6102 seeds) or GLideN64 on the simulator. If N64 games start on the phone, look at the harness first.
+- **State repeats** is not required for Dolphin: after loading a state the next pictures differ (GPU timing), which
+  is expected; the state still has to save and load.
+
 - **MAME (arcade)**: its xcframework has no simulator slice (device only). Add an `iphonesimulator` slice to
   `Tools/build_core_arcade.sh` (as `build_core_classic.sh` does), then a test with a freely licensed set (MAME's
   own "free ROMs" are non-commercial only, so check before committing one).
