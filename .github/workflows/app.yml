@@ -1,6 +1,6 @@
 # Builds Kestrel Lab (Texel's app, renamed, with this repository's Switch interpreter) on a GitHub Mac and sends it
 # to TestFlight for the team's internal testers only. Run by hand: Actions > App > Run workflow, or
-#   gh workflow run app.yml --repo samgoldsteinm/switch-interp-lab --ref app
+#   gh workflow run app.yml --repo kestrellab/switch-interp-lab --ref app
 #
 # engine: "new" rebuilds the Switch core (MeloNX through .NET NativeAOT) with Tools/switch-core from this commit;
 #         "stock" keeps the prebuilt core from upstream Texel (to compare on the phone, or to test signing alone).
@@ -17,13 +17,18 @@ on:
         type: choice
         options: [new, stock, profile, sample]
         default: new
+      runner:
+        description: Mac to build on (xlarge = GitHub's paid, faster Apple Silicon Mac, billed per minute against the kestrellab Actions budget; macos-26 = the free one, which can wait a long time for a machine)
+        type: choice
+        options: [macos-26-xlarge, macos-26]
+        default: macos-26-xlarge
 
 permissions:
   contents: read
 
 jobs:
   app:
-    runs-on: macos-26
+    runs-on: ${{ inputs.runner || 'macos-26' }}
     timeout-minutes: 150
     env:
       APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
