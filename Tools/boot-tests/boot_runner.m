@@ -154,8 +154,7 @@ static void timedOut(int sig) {
     static const char head[] = "BOOTTEST_TIMEOUT stage=";
     write(1, head, sizeof head - 1);
     write(1, (const char *)stage, strlen((const char *)stage));
-    write(1, "
-", 1);
+    write(1, "\n", 1);
     _exit(3);
 }
 
@@ -477,57 +476,57 @@ int main(int argc, char **argv) {
         struct retro_system_av_info av = {0};
 
         void *core = dlopen(corePath, RTLD_NOW | RTLD_LOCAL);
-#define SYM(type, name) type name = core ? (type)dlsym(core, #name) : NULL
-        SYM(unsigned (*)(void), retro_api_version);
-        SYM(void (*)(struct retro_system_info *), retro_get_system_info);
-        SYM(void (*)(struct retro_system_av_info *), retro_get_system_av_info);
-        SYM(void (*)(retro_environment_t), retro_set_environment);
-        SYM(void (*)(retro_video_refresh_t), retro_set_video_refresh);
-        SYM(void (*)(retro_audio_sample_t), retro_set_audio_sample);
-        SYM(void (*)(retro_audio_sample_batch_t), retro_set_audio_sample_batch);
-        SYM(void (*)(retro_input_poll_t), retro_set_input_poll);
-        SYM(void (*)(retro_input_state_t), retro_set_input_state);
-        SYM(void (*)(void), retro_init);
-        SYM(void (*)(void), retro_deinit);
-        SYM(bool (*)(const struct retro_game_info *), retro_load_game);
-        SYM(void (*)(void), retro_unload_game);
-        SYM(void (*)(void), retro_run);
-        SYM(size_t (*)(void), retro_serialize_size);
-        SYM(bool (*)(void *, size_t), retro_serialize);
-        SYM(bool (*)(const void *, size_t), retro_unserialize);
+#define SYM(name) __typeof__(&name) p_##name = core ? (__typeof__(&name))dlsym(core, #name) : NULL
+        SYM(retro_api_version);
+        SYM(retro_get_system_info);
+        SYM(retro_get_system_av_info);
+        SYM(retro_set_environment);
+        SYM(retro_set_video_refresh);
+        SYM(retro_set_audio_sample);
+        SYM(retro_set_audio_sample_batch);
+        SYM(retro_set_input_poll);
+        SYM(retro_set_input_state);
+        SYM(retro_init);
+        SYM(retro_deinit);
+        SYM(retro_load_game);
+        SYM(retro_unload_game);
+        SYM(retro_run);
+        SYM(retro_serialize_size);
+        SYM(retro_serialize);
+        SYM(retro_unserialize);
         if (!core) {
             snprintf(error, sizeof error, "%s", dlerror());
-        } else if (!retro_api_version || !retro_init || !retro_load_game || !retro_run || !retro_set_environment ||
-                   !retro_get_system_av_info || !retro_serialize_size || !retro_serialize || !retro_unserialize) {
+        } else if (!p_retro_api_version || !p_retro_init || !p_retro_load_game || !p_retro_run || !p_retro_set_environment ||
+                   !p_retro_get_system_av_info || !p_retro_serialize_size || !p_retro_serialize || !p_retro_unserialize) {
             stage = "symbols";
             snprintf(error, sizeof error, "missing retro_* symbols");
-        } else if (retro_api_version() != RETRO_API_VERSION) {
+        } else if (p_retro_api_version() != RETRO_API_VERSION) {
             stage = "api";
-            snprintf(error, sizeof error, "retro_api_version %u", retro_api_version());
+            snprintf(error, sizeof error, "retro_api_version %u", p_retro_api_version());
         } else {
-            if (retro_get_system_info) retro_get_system_info(&info);
+            if (p_retro_get_system_info) p_retro_get_system_info(&info);
             stage = "init";
-            retro_set_environment(environment);
+            p_retro_set_environment(environment);
             // Mirrors EmulatorSession: Mesen and Mesen-S need retro_init before their callbacks are set.
-            if (initFirst) retro_init();
-            retro_set_video_refresh(videoRefresh);
-            retro_set_audio_sample(audioSample);
-            retro_set_audio_sample_batch(audioBatch);
-            retro_set_input_poll(inputPoll);
-            retro_set_input_state(inputState);
-            if (!initFirst) retro_init();
+            if (initFirst) p_retro_init();
+            p_retro_set_video_refresh(videoRefresh);
+            p_retro_set_audio_sample(audioSample);
+            p_retro_set_audio_sample_batch(audioBatch);
+            p_retro_set_input_poll(inputPoll);
+            p_retro_set_input_state(inputState);
+            if (!initFirst) p_retro_init();
 
             stage = "load";
             NSData *bytes = nil;
             if (!fullPath) bytes = [NSData dataWithContentsOfFile:@(content)];
             struct retro_game_info game = {content, bytes.bytes, bytes ? bytes.length : 0, NULL};
             double t0 = now();
-            loaded = retro_load_game(&game);
+            loaded = p_retro_load_game(&game);
             loadSeconds = now() - t0;
             if (!loaded) {
                 snprintf(error, sizeof error, "retro_load_game returned false");
             } else {
-                retro_get_system_av_info(&av);
+                p_retro_get_system_av_info(&av);
                 if (glRequested) {
                     stage = "gl";
                     if (makeGLContext(error, sizeof error)) {
@@ -540,32 +539,32 @@ int main(int argc, char **argv) {
             if (loaded) {
                 stage = "run";
                 t0 = now();
-                for (int f = 0; f < frames; f++) { runFrame = (uint64_t)f; retro_run(); }
+                for (int f = 0; f < frames; f++) { runFrame = (uint64_t)f; p_retro_run(); }
                 runSeconds = now() - t0;
 
                 stage = "state";
-                stateSize = retro_serialize_size();
+                stateSize = p_retro_serialize_size();
                 if (stateSize > 0 && stateSize < (size_t)1 << 31) {
                     void *state = calloc(1, stateSize);
-                    stateSaved = retro_serialize(state, stateSize);
+                    stateSaved = p_retro_serialize(state, stateSize);
                     if (stateSaved && stateFrames > 0) {
                         // Run on, load the state back, run the same frames again: the pictures should repeat.
                         uint64_t first[512];
                         int n = stateFrames < 512 ? stateFrames : 512;
                         recordedCount = 0;
                         recordHashes = true;
-                        for (int f = 0; f < n; f++) { runFrame = (uint64_t)(frames + f); retro_run(); }
+                        for (int f = 0; f < n; f++) { runFrame = (uint64_t)(frames + f); p_retro_run(); }
                         memcpy(first, recorded, sizeof(uint64_t) * (size_t)recordedCount);
                         int firstCount = recordedCount;
-                        stateLoaded = retro_unserialize(state, stateSize);
+                        stateLoaded = p_retro_unserialize(state, stateSize);
                         recordedCount = 0;
-                        for (int f = 0; f < n; f++) { runFrame = (uint64_t)(frames + f); retro_run(); }
+                        for (int f = 0; f < n; f++) { runFrame = (uint64_t)(frames + f); p_retro_run(); }
                         recordHashes = false;
                         stateCompared = firstCount < recordedCount ? firstCount : recordedCount;
                         stateSame = stateLoaded && stateCompared > 0 && firstCount == recordedCount;
                         for (int i = 0; i < stateCompared; i++) if (first[i] != recorded[i]) { stateSame = false; stateMismatchAt = i; break; }
                     } else if (stateSaved) {
-                        stateLoaded = retro_unserialize(state, stateSize);
+                        stateLoaded = p_retro_unserialize(state, stateSize);
                     }
                     free(state);
                 }
