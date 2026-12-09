@@ -52,7 +52,7 @@ static inline uint8_t a64_rn_sp(uint32_t r) { return r == 31u ? A64_REG_SP : (ui
 // low two bits. With 4,096 slots, Mario Kart 8 Deluxe's tens of thousands of hot load records shared slots, and the
 // wrong-guess path held about 6% of guest-thread samples (build 66). See a64_pred_read_hit in a64_exec.c.
 #ifndef A64_PRED_BITS
-#define A64_PRED_BITS 14u
+#define A64_PRED_BITS 12u
 #endif
 #define A64_PRED_SIZE (1u << A64_PRED_BITS)
 #define A64_PRED_MASK (A64_PRED_SIZE - 1u)
