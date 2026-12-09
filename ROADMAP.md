@@ -10,14 +10,14 @@ Ideas to add over time, in the order agreed. Checked items are done; the rest ar
 5. [ ] **Online play**: netplay for retro consoles (later with rollback), and Switch local-wireless play over an internet relay.
 
 ## More consoles
-- [ ] Sega 32X
+- [ ] Sega 32X — in progress
 - [x] Atari Jaguar cartridges (Virtual Jaguar, build 65)
 - [ ] Atari Jaguar CD: waiting for an open-source emulator that runs it (BigPEmu is closed; MAME's is not working)
-- [ ] Atari 7800 and 5200
-- [ ] ColecoVision and Intellivision
-- [ ] 3DO
-- [ ] PC-FX and Pokémon Mini
-- [ ] Home computers: MSX, Commodore 64, Amiga, DOS (DOSBox Pure)
+- [ ] Atari 7800 and 5200 — in progress
+- [ ] ColecoVision and Intellivision — in progress
+- [ ] 3DO — in progress
+- [ ] PC-FX and Pokémon Mini — in progress
+- [ ] Home computers: MSX, Commodore 64, Amiga, DOS (DOSBox Pure) — in progress
 
 ## Arcade
 - [ ] CPS3 games (Street Fighter III): disc image (.chd) support
