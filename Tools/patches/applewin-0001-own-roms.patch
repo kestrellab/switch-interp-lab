@@ -47,21 +47,22 @@ index 5b2050c..42d97ae 100644
    IDB_APPLEWIN                        "ApplewinLogo.bmp"
    IDC_APPLEWIN_ICON                   "APPLEWIN.ICO"
 diff --git a/source/frontends/libretro/retroframe.cpp b/source/frontends/libretro/retroframe.cpp
-index eb1bc21..94ba89e 100644
+index eb1bc21..afc0ec7 100644
 --- a/source/frontends/libretro/retroframe.cpp
 +++ b/source/frontends/libretro/retroframe.cpp
-@@ -9,6 +9,10 @@
+@@ -9,6 +9,11 @@
  #include "Core.h"
  #include "Utilities.h"
  #include "Memory.h"
 +#include "../../../resource/resource.h"
 +
++#include <cstring>
 +#include <fstream>
 +#include <stdexcept>
  
  namespace ra2
  {
-@@ -127,4 +131,104 @@ namespace ra2
+@@ -127,4 +132,123 @@ namespace ra2
          return myMainMemoryReference;
      }
  
@@ -72,7 +73,7 @@ index eb1bc21..94ba89e 100644
 +        {
 +            WORD id;
 +            const char *file;
-+            bool optional; // a card's firmware: the card stays silent without it
++            bool optional; // a card's firmware, or another model's character set: blank without it
 +        };
 +
 +        const ExternalRom externalRoms[] = {
@@ -87,13 +88,13 @@ index eb1bc21..94ba89e 100644
 +            {IDR_TK3000_2E_ROM, "TK3000e.rom", false},
 +            {IDR_BASE_64A_ROM, "Base64A.rom", false},
 +            {IDR_FREEZES_F8_ROM, "Freezes_Non-autostart_F8_Rom.rom", false},
-+            {IDR_APPLE2_VIDEO_ROM, "Apple2_Video.rom", false},
-+            {IDR_APPLE2_JPLUS_VIDEO_ROM, "Apple2_JPlus_Video.rom", false},
-+            {IDR_APPLE2E_ENHANCED_VIDEO_ROM, "Apple2e_Enhanced_Video.rom", false},
-+            {IDR_BASE64A_VIDEO_ROM, "Base64A_German_Video.rom", false},
-+            {IDB_CHARSET82, "CHARSET82.bmp", false},
-+            {IDB_CHARSET8M, "CHARSET8M.bmp", false},
-+            {IDB_CHARSET8C, "CHARSET8C.bmp", false},
++            {IDR_APPLE2_VIDEO_ROM, "Apple2_Video.rom", true},
++            {IDR_APPLE2_JPLUS_VIDEO_ROM, "Apple2_JPlus_Video.rom", true},
++            {IDR_APPLE2E_ENHANCED_VIDEO_ROM, "Apple2e_Enhanced_Video.rom", true},
++            {IDR_BASE64A_VIDEO_ROM, "Base64A_German_Video.rom", true},
++            {IDB_CHARSET82, "CHARSET82.bmp", true},
++            {IDB_CHARSET8M, "CHARSET8M.bmp", true},
++            {IDB_CHARSET8C, "CHARSET8C.bmp", true},
 +            {IDR_DISK2_16SECTOR_FW, "DISK2.rom", false},
 +            {IDR_DISK2_13SECTOR_FW, "DISK2-13sector.rom", true},
 +            {IDR_SSC_FW, "SSC.rom", true},
@@ -165,9 +166,28 @@ index eb1bc21..94ba89e 100644
 +        return LinuxFrame::GetResource(id, lpType, expectedSize);
 +    }
 +
++    void RetroFrame::GetBitmap(WORD id, LONG cb, LPVOID lpvBits)
++    {
++        try
++        {
++            LinuxFrame::GetBitmap(id, cb, lpvBits);
++        }
++        catch (const std::exception &e)
++        {
++            // The Pravets character sets are read at every start, whichever model runs: blank when not there.
++            const ExternalRom *rom = findExternalRom(id);
++            if (!rom || !rom->optional)
++            {
++                throw;
++            }
++            log_cb(RETRO_LOG_WARN, "%s\n", e.what());
++            memset(lpvBits, 0, cb);
++        }
++    }
++
  } // namespace ra2
 diff --git a/source/frontends/libretro/retroframe.h b/source/frontends/libretro/retroframe.h
-index b1491d2..e28f27b 100644
+index b1491d2..af18e76 100644
 --- a/source/frontends/libretro/retroframe.h
 +++ b/source/frontends/libretro/retroframe.h
 @@ -3,6 +3,7 @@
@@ -178,18 +198,19 @@ index b1491d2..e28f27b 100644
  
  namespace ra2
  {
-@@ -24,6 +25,10 @@ namespace ra2
+@@ -24,6 +25,11 @@ namespace ra2
              uint32_t dwBufferSize, uint32_t nSampleRate, int nChannels, const char *pszVoiceName) override;
  
          size_t GetFrameBufferLinePeriod() const;
 +
 +        // Kestrel Lab: ROMs not built into the core are read from <system>/applewin.
 +        BYTE *GetResource(WORD id, LPCSTR lpType, uint32_t expectedSize) override;
++        void GetBitmap(WORD id, LONG cb, LPVOID lpvBits) override;
 +        std::pair<const unsigned char *, unsigned int> GetResourceData(WORD id) const override;
          LPBYTE GetMainMemoryReference() const;
  
      protected:
-@@ -43,6 +48,8 @@ namespace ra2
+@@ -43,6 +49,8 @@ namespace ra2
          uint8_t *myFrameBuffer = nullptr;
  
          LPBYTE myMainMemoryReference = nullptr;
