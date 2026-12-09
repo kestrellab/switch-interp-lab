@@ -31,6 +31,7 @@ Ideas to add over time, in the order agreed. Checked items are done; the rest ar
 - [ ] Custom controller artwork for the 11 new consoles (they use the plain layout)
 
 ## Polish
+- [ ] Game manuals: Files › Manuals folder + optional online lookup (Settings › Manuals), opened from the game page and the pause menu (feature/manuals, in progress)
 - [ ] Home screen widgets ("continue playing"), Siri and Shortcuts to start a game, per-game home screen icons
 - [x] Library (build 91): collections, playtime, recently played across devices, auto-filled year, genre and players
 - [x] HD texture packs and upscaling for N64, GameCube and PS2 (build 86; extends the existing Enhancements texture packs; Files › Texture Packs)
