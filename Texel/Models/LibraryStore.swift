@@ -1,7 +1,8 @@
 import Foundation
 import Observation
 
-/// The game library: a JSON index in Application Support plus one folder per game in Documents/Games.
+/// The game library: a JSON index in Application Support plus one folder per game in Documents/.Library (hidden in
+/// Files; Documents/Games shows the same files by console, see `GamesFolder`).
 @Observable
 final class LibraryStore {
     private(set) var games: [Game] = []
@@ -13,7 +14,7 @@ final class LibraryStore {
     @ObservationIgnored private var pendingGridArt: [Game.ID] = []
 
     var gamesDirectory: URL {
-        let url = documents.appendingPathComponent("Games", isDirectory: true)
+        let url = documents.appendingPathComponent(".Library", isDirectory: true)
         try? fm.createDirectory(at: url, withIntermediateDirectories: true)
         return url
     }
@@ -26,6 +27,11 @@ final class LibraryStore {
     init(documents: URL = LibraryStore.defaultDocuments, support: URL = LibraryStore.defaultSupport) {
         self.documents = documents
         self.support = support
+        // Libraries from before the Games folder kept one folder per game in Documents/Games, which Files showed as
+        // a list of codes. They move (a rename, no copying) to the hidden .Library; Games is then rebuilt by console.
+        let old = documents.appendingPathComponent("Games", isDirectory: true)
+        let new = documents.appendingPathComponent(".Library", isDirectory: true)
+        if !fm.fileExists(atPath: new.path), fm.fileExists(atPath: old.path) { try? fm.moveItem(at: old, to: new) }
         load()
         #if DEBUG
         if ScreenshotMode.isOn { ScreenshotMode.seed(self) }

@@ -52,12 +52,25 @@ struct TexelApp: App {
                     if phase == .active && !ScreenshotMode.isOn {
                         ImportFolder.prepare()
                         BIOSFolder.changed()
+                        refreshGamesFolder()
                         if !cloudSync.isPlaying && !app.showAddGames { app.importGames(ImportFolder.takeWaiting()) }
                     }
                 }
-                .onReceive(NotificationCenter.default.publisher(for: .texelLibraryContentsChanged)) { _ in cloudSync.libraryChanged() }
+                .onReceive(NotificationCenter.default.publisher(for: .texelLibraryContentsChanged)) { _ in
+                    cloudSync.libraryChanged()
+                    refreshGamesFolder()
+                }
                 .preferredColorScheme(.dark)
                 .tint(Theme.v)
+        }
+    }
+
+    /// Rebuilds Files › Kestrel Lab › Games; games copied into it open in Add games.
+    @MainActor
+    private func refreshGamesFolder() {
+        guard !ScreenshotMode.isOn else { return }
+        GamesFolder.changed(library) { _ in
+            if !cloudSync.isPlaying && !app.showAddGames { app.importGames(ImportFolder.takeWaiting()) }
         }
     }
 }
