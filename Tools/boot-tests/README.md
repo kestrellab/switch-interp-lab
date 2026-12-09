@@ -63,6 +63,8 @@ python3 Tools/boot-tests/run.py --runner build/boot_runner --udid "$udid" --only
 | `segacd-240psuite.iso.gz`, `segacd-240psuite.cue` | Sega CD | 240p Test Suite 1.21 (Sega CD, USA data track; the cue is ours and leaves out the two audio tracks) | https://sourceforge.net/projects/testsuite240p/files/OldFiles/Sega_Genesis-MegaDrive-SegaCD_MegaCD/240pSuite-SegaCD-1.21.zip | GPL-2.0-or-later |
 | `pce-240psuite.pce.gz` | PC Engine | 240p Test Suite 1.10 (HuCard) by Artemio Urbina | https://sourceforge.net/projects/testsuite240p/files/OldFiles/PCE-TG16-SCD/240pSuite_1.10_HuCard.zip | GPL-2.0-or-later |
 | `dc-240psuite.cdi.gz` | Dreamcast | 240p Test Suite 1.25 (PVR) by Artemio Urbina | https://sourceforge.net/projects/testsuite240p/files/OldFiles/Dreamcast/240p-DC-PVR-1.25.zip | GPL-2.0-or-later |
+| `nds-dinods.nds.gz` | Nintendo DS | DinoDS v1.0.0 by BotRandomness | https://github.com/BotRandomness/DinoDS/releases/tag/v1.0.0 (`DinoDS.nds`) | MIT (`content/LICENSE-DinoDS-MIT.txt`) |
+| `ws-144p-test.wsc.gz` | WonderSwan Color | 144p Test Suite for WS v0.2.4 by asie | https://github.com/asiekierka/240p-test-ws/releases/tag/v0.2.4 (`144p-test-ws.wsc`) | GPL-3.0 |
 | `ps1-animated-triangle.exe.gz` | PS1 | `gpu/animated-triangle` from ps1-tests build-158 by Jakub Czekański | https://github.com/JaCzekanski/ps1-tests/releases/tag/build-158 (`tests.zip`) | MIT |
 | `stripes.a26`, `stripes.sms` | Atari 2600, Master System | colour stripes and a tone, written for these tests | `content/make_homebrew.py` (the source) | CC0-1.0 |
 
