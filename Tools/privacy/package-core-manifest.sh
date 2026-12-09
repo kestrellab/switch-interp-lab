@@ -4,7 +4,7 @@ set -eu
 xcframework=${1:?Pass the packaged xcframework directory}
 core=$(basename "$xcframework" .xcframework)
 case "$core" in
-    azahar_libretro|dolphin_libretro|flycast_libretro|melonds_libretro|mesen_libretro|mesens_libretro|mgba_libretro|mupen64plus_next_libretro|pcsx_rearmed_libretro|play_libretro|texel_vita_libretro|libavutil|mednafen_saturn_libretro|yabause_libretro|gearsystem_libretro|mednafen_pce_fast_libretro|mednafen_ngp_libretro|mednafen_wswan_libretro|handy_libretro|stella_libretro|mednafen_vb_libretro|geolith_libretro|virtualjaguar_libretro)
+    azahar_libretro|dolphin_libretro|flycast_libretro|melonds_libretro|mesen_libretro|mesens_libretro|mgba_libretro|mupen64plus_next_libretro|pcsx_rearmed_libretro|play_libretro|texel_vita_libretro|libavutil|mednafen_saturn_libretro|yabause_libretro|gearsystem_libretro|mednafen_pce_fast_libretro|mednafen_ngp_libretro|mednafen_wswan_libretro|handy_libretro|stella_libretro|mednafen_vb_libretro|geolith_libretro|virtualjaguar_libretro|prosystem_libretro|a5200_libretro|gearcoleco_libretro|freeintv_libretro|mednafen_pcfx_libretro|pokemini_libretro)
         manifest=ContainerFiles ;;
     libavcodec|libswresample)
         # Switch video decoding; neither packaged slice imports a required-reason API (libavutil uses fstat).

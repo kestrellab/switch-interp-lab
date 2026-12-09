@@ -9,12 +9,19 @@
 #   vb:         Beetle VB, Virtual Boy (GPL-2).
 #   geolith:    Geolith, Neo Geo AES/MVS (.neo cartridges) and Neo Geo CD (BSD-3). Needs the player's own BIOS zips.
 #   virtualjaguar: Virtual Jaguar, Atari Jaguar cartridges (GPL-3). Boots without a BIOS (its HLE BIOS); release v3.9.1.
+#   prosystem:  ProSystem, Atari 7800 (GPL-2; its BupChip sound library is zlib). The 7800 BIOS is optional.
+#   a5200:      a5200 (atari800-based), Atari 5200 (GPL-2). Has Altirra's free 5200 OS built in; 5200.rom optional.
+#   gearcoleco: Gearcoleco, ColecoVision (GPL-3); release 1.8.2. Needs the player's own colecovision.rom.
+#   freeintv:   FreeIntv, Intellivision (GPL-2 or later). Needs the player's own exec.bin and grom.bin.
+#   pcfx:       Beetle PC-FX, NEC PC-FX discs (GPL-2). Needs the player's own pcfx.rom.
+#   pokemini:   PokeMini, Pokemon Mini (GPL-3). Has its own free BIOS; bios.min optional.
 # All are interpreters; none uses a recompiler, which iOS doesn't allow.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 root=$PWD
 jobs=${JOBS:-6}
-all="gearsystem pce_fast ngp wswan handy stella vb geolith virtualjaguar"
+consoles2="prosystem a5200 gearcoleco freeintv pcfx pokemini"
+all="gearsystem pce_fast ngp wswan handy stella vb geolith virtualjaguar $consoles2"
 # repo, commit, folder with the libretro Makefile, licence file (paths inside the repo)
 case "${1:-}" in
   gearsystem) repo=drhelius/Gearsystem;                rev=82c7ed2319afab047633a9df4a72b18ac03fe1df; dir=platforms/libretro; license=LICENSE ;;
@@ -26,9 +33,16 @@ case "${1:-}" in
   vb)         repo=libretro/beetle-vb-libretro;        rev=3d8052cfee21bf3987545edc684c37f150155d4f; dir=.;                 license=COPYING ;;
   geolith)    repo=libretro/geolith-libretro;          rev=b165a0dfbfcb3b048f6da3f61cbeab2cc57f9a43; dir=libretro;          license=LICENSE ;;
   virtualjaguar) repo=libretro/virtualjaguar-libretro; rev=aaf09407217ce9e3b0f68108ea6af33665a31a08; dir=.;                 license=LICENSE ;;
-  all)
+  prosystem)  repo=libretro/prosystem-libretro;       rev=8a88014287c7a01cd568067e5a557d0a2b2a051f; dir=.;                 license=License.txt ;;
+  a5200)      repo=libretro/a5200;                     rev=40c6f2f1ad4a3145b328d5baaf010fae6c7e752b; dir=.;                 license=License.txt ;;
+  gearcoleco) repo=drhelius/Gearcoleco;                rev=cc4bea36410d185f97a706f78caf0a96b2d59095; dir=platforms/libretro; license=LICENSE ;;
+  freeintv)   repo=libretro/FreeIntv;                  rev=23fdc03330c31dc7c866ef216a74baf25e4095e5; dir=.;                 license=LICENSE ;;
+  pcfx)       repo=libretro/beetle-pcfx-libretro;      rev=c1650bad5fbdcc3c3ccd45e29e3983e1ccf16cff; dir=.;                 license=COPYING ;;
+  pokemini)   repo=libretro/PokeMini;                  rev=132111b76343559860532a1ccc094f93f1ed5650; dir=.;                 license=LICENSE ;;
+  all|consoles2)
     failed=()
-    for core in $all; do "$0" "$core" || failed+=("$core"); done
+    list=$all; [[ $1 == consoles2 ]] && list=$consoles2
+    for core in $list; do "$0" "$core" || failed+=("$core"); done
     if (( ${#failed[@]} )); then echo "Failed: ${failed[*]}" >&2; exit 1; fi
     exit ;;
   *) echo "Usage: $0 {${all// /|}|all}" >&2; exit 2 ;;
@@ -56,7 +70,10 @@ done
 # Per-core make arguments. Geolith's iOS rule appends -miphoneos-version-min=8.0 to SHARED, which clashes with the
 # simulator triple; the triple already carries the OS version.
 extra_make_args=()
-if [[ $core == geolith ]]; then extra_make_args=(SHARED=-dynamiclib); fi
+case $core in
+  geolith|prosystem|a5200) extra_make_args=(SHARED=-dynamiclib) ;;
+  pokemini) extra_make_args=(-f Makefile.libretro) ;;
+esac
 
 build_slice() {
   local sdk=$1 triple=$2 slice="$work/$1" sdkpath file
@@ -66,6 +83,11 @@ build_slice() {
   rsync -a --exclude=.git "$src/" "$slice/source/"
   # A bundled zlib 1.2.11 (Beetle PCE Fast's) redefines fdopen on Apple systems, which current SDK headers reject.
   find "$slice/source" -path '*zlib*' -name zutil.h -exec sed -i '' '/define fdopen(fd,mode) NULL/d' {} +
+  # Old makefiles add -miphoneos-version-min=5.0/8.0 to CFLAGS or SHARED; the triple already sets the version.
+  case $core in
+    prosystem|a5200|gearcoleco|freeintv|pcfx|pokemini)
+      find "$slice/source" -maxdepth 3 -name 'Makefile*' -exec sed -i '' 's/-miphoneos-version-min=[0-9.]*//g' {} + ;;
+  esac
   local cc="$(xcrun -f clang) -target $triple -isysroot $sdkpath"
   local cxx="$(xcrun -f clang++) -target $triple -isysroot $sdkpath"
   # Command-line values win over the makefiles' own: the target triple carries the OS and minimum version.
