@@ -135,6 +135,22 @@ extension ArcadeSets {
         }
     }
 
+    /// The BIOS and device sets a game needs (its own, its parents') that aren't where the core looks: alg_bios for
+    /// American Laser Games, neogeo, qsound_hle...
+    static func missingSupportSets(for name: String, gameFolder: URL? = nil) -> [String] {
+        guard let game = set(named: name) else { return [] }
+        let fm = FileManager.default
+        let roots = [gameFolder, biosFolder, romsFolder].compactMap { $0 }
+        var needed: [String] = []
+        for member in lineage(of: name) {
+            if let bios = set(named: member)?.bios, !needed.contains(bios) { needed.append(bios) }
+        }
+        needed += game.devices.filter { !needed.contains($0) && set(named: $0)?.crcs.isEmpty == false }
+        return needed.filter { support in
+            !roots.contains { root in extensions.contains { fm.fileExists(atPath: root.appendingPathComponent(support + "." + $0).path) } }
+        }
+    }
+
     /// The discs a set needs that aren't where the core looks, by MAME's names (without .chd).
     static func missingDisks(for name: String, gameFolder: URL? = nil) -> [String] {
         guard let game = set(named: name) else { return [] }

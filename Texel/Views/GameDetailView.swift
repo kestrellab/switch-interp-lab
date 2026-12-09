@@ -45,6 +45,8 @@ struct GameDetailView: View {
     @State private var pickingArcadeDisk = false
     @State private var copyingArcadeDisk = false
     @State private var arcadeDiskMessage: String?
+    @State private var pickingArcadeBIOS = false
+    @State private var arcadeBIOSMessage: String?
     @State private var vitaFormatAlert = false
     /// The one-time Texel Pro offer after a few hours of play (PlaySessions).
     @State private var showProOffer = false
@@ -509,6 +511,27 @@ struct GameDetailView: View {
         } else if let arcade = arcadeNotice(game) {
             // Arcade games that need a disc image (CPS3 CDs, laserdiscs) or are played with a light gun.
             VStack(alignment: .leading, spacing: 10) {
+                if !arcade.support.isEmpty {
+                    Label(String(format: "Needs %@".localized, arcade.support.map { $0 + ".zip" }.joined(separator: ", ")), systemImage: "cpu")
+                        .font(.callout.weight(.semibold))
+                    Text(arcadeBIOSMessage ?? String(format: "MAME %@ BIOS or device sets from your own system. Add them here, in Settings › System files, or with your games.".localized,
+                                                     ArcadeSets.mameVersion))
+                        .font(.footnote).foregroundStyle(.secondary)
+                    Button { pickingArcadeBIOS = true } label: { Label("Add BIOS…", systemImage: "plus") }
+                        .buttonStyle(.bordered)
+                        .accessibilityIdentifier("detail.addArcadeBIOS")
+                        // On the button: two file pickers on one view don't both work.
+                        .fileImporter(isPresented: $pickingArcadeBIOS, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
+                            guard case .success(let urls) = result, !urls.isEmpty else { return }
+                            do {
+                                _ = try SystemFile.arcadeBIOS.install(urls)
+                                arcadeBIOSMessage = nil
+                                biosRevision += 1
+                            } catch {
+                                arcadeBIOSMessage = error.localizedDescription
+                            }
+                        }
+                }
                 if !arcade.disks.isEmpty {
                     Label(String(format: "Needs %@".localized, arcade.disks.map { $0 + ".chd" }.joined(separator: ", ")), systemImage: "opticaldisc")
                         .font(.callout.weight(.semibold))
@@ -754,14 +777,15 @@ struct GameDetailView: View {
 
     /// A PC Engine CD-ROM² game (a disc image, not a HuCard) with no System Card installed.
     /// For an arcade game: the disc images it still needs and whether it is a light-gun game. Nil when neither.
-    private func arcadeNotice(_ game: Game) -> (set: String, disks: [String], lightgun: Bool, preliminary: Bool)? {
+    private func arcadeNotice(_ game: Game) -> (set: String, support: [String], disks: [String], lightgun: Bool, preliminary: Bool)? {
         _ = biosRevision
         guard game.system == .arcade else { return nil }
         let file = library.fileURL(for: game)
         let name = file.deletingPathExtension().lastPathComponent.lowercased()
         guard let set = ArcadeSets.set(named: name) else { return nil }
         let disks = ArcadeSets.missingDisks(for: name, gameFolder: file.deletingLastPathComponent())
-        return disks.isEmpty && !set.usesLightgun ? nil : (name, disks, set.usesLightgun, set.s == "p")
+        let support = ArcadeSets.missingSupportSets(for: name, gameFolder: file.deletingLastPathComponent())
+        return disks.isEmpty && support.isEmpty && !set.usesLightgun ? nil : (name, support, disks, set.usesLightgun, set.s == "p")
     }
 
     private func needsSystemCard(_ game: Game) -> Bool {

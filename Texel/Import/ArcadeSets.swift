@@ -74,9 +74,13 @@ enum ArcadeSets {
     /// The set a file is, by its name ("sf2ce.zip" is sf2ce), when the core knows it.
     static func name(of url: URL) -> String? {
         guard extensions.contains(url.pathExtension.lowercased()) else { return nil }
-        let name = url.deletingPathExtension().lastPathComponent.lowercased()
+        var name = url.deletingPathExtension().lastPathComponent.lowercased()
+        // Other names a set is often found under (the American Laser Games BIOS as algbios.zip); it is saved under MAME's.
+        name = aliases[name] ?? name
         return table.sets[name] == nil ? nil : name
     }
+
+    private static let aliases = ["algbios": "alg_bios"]
 
     static func set(named name: String) -> ArcadeSet? { table.sets[name.lowercased()] }
 
