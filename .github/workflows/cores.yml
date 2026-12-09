@@ -8,7 +8,7 @@ on:
       script:
         description: Build script in Tools/ (e.g. build_core_saturn.sh)
         required: true
-        default: build_core_saturn.sh
+        default: build_core_consoles3.sh
       target:
         description: Core to build, or all
         required: true
@@ -27,7 +27,7 @@ jobs:
           xcodebuild -version
       - name: Build
         env:
-          SCRIPT: ${{ inputs.script || 'build_core_saturn.sh' }}
+          SCRIPT: ${{ inputs.script || 'build_core_consoles3.sh' }}
           TARGET: ${{ inputs.target || 'all' }}
         run: |
           set -euo pipefail
