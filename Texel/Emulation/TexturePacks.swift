@@ -23,8 +23,14 @@ enum TexturePacks {
         FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appending(path: "System", directoryHint: .isDirectory)
     }
 
-    /// The folder that holds every pack for this console.
+    /// The folder that holds every pack for this console: its folder under Files › Texture Packs. This is where packs
+    /// are added, found and removed; the core reaches it through the link at `coreRoot(for:)`.
     static func root(for console: GameSystem) -> URL? {
+        folderName(console).map { filesFolder.appending(path: $0, directoryHint: .isDirectory) }
+    }
+
+    /// Where the console's core reads packs from: a link to `root(for:)` (`linkFolders()`).
+    static func coreRoot(for console: GameSystem) -> URL? {
         switch console {
         case .gamecube, .wii: system.appending(path: "User/Load/Textures", directoryHint: .isDirectory)
         case .ps2: system.appending(path: "pcsx2/textures", directoryHint: .isDirectory)
@@ -35,9 +41,12 @@ enum TexturePacks {
         }
     }
 
-    /// Where GLideN64 looks for an N64 pack's ready-made cache, `<name>_HIRESTEXTURES.htc` (or `.hts`), and saves the
-    /// cache it builds from a folder of PNGs. Linked to the same Files folder as the PNG packs.
-    static var n64CacheRoot: URL { system.appending(path: "Mupen64plus/cache", directoryHint: .isDirectory) }
+    /// Where N64 ready-made caches, `<name>_HIRESTEXTURES.htc` (or `.hts`), are kept: next to the PNG folders.
+    static var n64CacheRoot: URL { filesFolder.appending(path: "Nintendo 64", directoryHint: .isDirectory) }
+
+    /// Where GLideN64 looks for those caches and saves the one it builds from a folder of PNGs: a link to the same
+    /// Files folder.
+    private static var coreN64CacheRoot: URL { system.appending(path: "Mupen64plus/cache", directoryHint: .isDirectory) }
 
     // MARK: Files app
 
@@ -68,11 +77,10 @@ enum TexturePacks {
         try? fm.createDirectory(at: filesFolder, withIntermediateDirectories: true)
         writeReadMe()
         for console in [GameSystem.gamecube, .ps2, .psp, .n3ds, .n64] {
-            guard let name = folderName(console), let root = root(for: console) else { continue }
-            let shown = filesFolder.appending(path: name, directoryHint: .isDirectory)
+            guard let shown = root(for: console), let core = coreRoot(for: console) else { continue }
             try? fm.createDirectory(at: shown, withIntermediateDirectories: true)
-            link(root, to: shown)
-            if console == .n64 { link(n64CacheRoot, to: shown) }
+            link(core, to: shown)
+            if console == .n64 { link(coreN64CacheRoot, to: shown) }
         }
     }
 
