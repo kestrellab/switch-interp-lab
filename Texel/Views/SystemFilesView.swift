@@ -10,6 +10,8 @@ enum SystemFile: String, CaseIterable, Identifiable {
     case masterSystemBIOS, gameGearBIOS, pceSystemCard, lynxBIOS
     case arcadeBIOS
     case neoGeoBIOS, neoGeoCDBIOS
+    /// The second batch of consoles.
+    case intellivisionBIOS, colecoBIOS, atari5200BIOS, atari7800BIOS, pcfxBIOS, pokemonMiniBIOS
 
     var id: String { rawValue }
 
@@ -31,6 +33,12 @@ enum SystemFile: String, CaseIterable, Identifiable {
         case .arcadeBIOS: .arcade
         case .neoGeoBIOS: .neoGeo
         case .neoGeoCDBIOS: .neoGeoCD
+        case .intellivisionBIOS: .intellivision
+        case .colecoBIOS: .colecoVision
+        case .atari5200BIOS: .atari5200
+        case .atari7800BIOS: .atari7800
+        case .pcfxBIOS: .pcfx
+        case .pokemonMiniBIOS: .pokemonMini
         }
     }
 
@@ -55,6 +63,12 @@ enum SystemFile: String, CaseIterable, Identifiable {
         case .arcadeBIOS: "BIOS and device sets"
         case .neoGeoBIOS: "BIOS (aes.zip or neogeo.zip)"
         case .neoGeoCDBIOS: "BIOS (neocdz.zip)"
+        case .intellivisionBIOS: "Executive and GROM (exec.bin, grom.bin)"
+        case .colecoBIOS: "BIOS (colecovision.rom)"
+        case .atari5200BIOS: "BIOS (5200.rom)"
+        case .atari7800BIOS: "BIOS (7800 BIOS (U).rom)"
+        case .pcfxBIOS: "BIOS (pcfx.rom)"
+        case .pokemonMiniBIOS: "BIOS (bios.min)"
         }
     }
 
@@ -63,7 +77,8 @@ enum SystemFile: String, CaseIterable, Identifiable {
     var need: Need {
         switch self {
         case .switchKeys, .ps2BIOS, .neoGeoBIOS, .neoGeoCDBIOS: .required
-        case .switchFirmware: .recommended
+        case .intellivisionBIOS, .colecoBIOS, .pcfxBIOS: .required
+        case .switchFirmware, .atari5200BIOS: .recommended
         default: .optional
         }
     }
@@ -90,11 +105,17 @@ enum SystemFile: String, CaseIterable, Identifiable {
         case .arcadeBIOS: "Only for games that need one: neogeo.zip for Neo Geo games, qsound_hle.zip for CPS2, namco51.zip and others for some classics. MAME 0.289 sets, zipped. Adding them with your games works too."
         case .neoGeoBIOS: "Needed for Neo Geo games. MAME's BIOS sets, zipped, from your own system: aes.zip runs games as the home console, neogeo.zip as the arcade MVS (insert a coin with Select). The arcade's neogeo.zip is used when you added it for Arcade games. irrmaze.zip is only for The Irritating Maze."
         case .neoGeoCDBIOS: "Needed for Neo Geo CD games: neocdz.zip from your own Neo Geo CDZ (MAME's BIOS set). neocd.zip, the front and top loaders' BIOS, can be added too."
+        case .intellivisionBIOS: "Needed for Intellivision games: the Executive ROM (exec.bin, 8 KB) and the Graphics ROM (grom.bin, 2 KB) from your own console. Add both."
+        case .colecoBIOS: "Needed for ColecoVision games: the 8 KB OS-7 ROM from your own console."
+        case .atari5200BIOS: "Recommended: without it Kestrel Lab uses a free replacement (Altirra's 5200 OS), which runs most games. The 2 KB original from your own 5200 runs every game."
+        case .atari7800BIOS: "Not needed: games start without it. The original from your own 7800 (4 KB, or 16 KB for a PAL console) shows the Atari logo first, but it refuses to start homebrew that Atari's check doesn't accept."
+        case .pcfxBIOS: "Needed for PC-FX games: the 1 MB BIOS from your own PC-FX."
+        case .pokemonMiniBIOS: "Not needed: Kestrel Lab's engine includes a free replacement. The 4 KB original from your own Pokémon Mini shows the console's own start-up."
         }
     }
 
     var allowsMultiple: Bool { self == .ps2BIOS || self == .dsBIOS || self == .ps1BIOS || self == .saturnBIOS || self == .pceSystemCard || self == .n3dsSeeds || self == .arcadeBIOS
-        || self == .neoGeoBIOS || self == .neoGeoCDBIOS }
+        || self == .neoGeoBIOS || self == .neoGeoCDBIOS || self == .intellivisionBIOS }
     var contentTypes: [UTType] { self == .switchFirmware ? [.folder, .zip] : [.item] }
 
     // MARK: Where each file lives
@@ -149,6 +170,12 @@ enum SystemFile: String, CaseIterable, Identifiable {
         case .arcadeBIOS: return ArcadeSets.installedSupportFiles
         case .neoGeoBIOS: return NeoGeo.installedBIOS(cd: false)
         case .neoGeoCDBIOS: return NeoGeo.installedBIOS(cd: true)
+        case .intellivisionBIOS: return names(Self.system) { ["exec.bin", "grom.bin"].contains($0) }
+        case .colecoBIOS: return file(Self.system.appending(path: "colecovision.rom"))
+        case .atari5200BIOS: return file(Self.system.appending(path: "5200.rom"))
+        case .atari7800BIOS: return names(Self.system) { ["7800 BIOS (U).rom", "7800 BIOS (E).rom"].contains($0) }
+        case .pcfxBIOS: return file(Self.system.appending(path: "pcfx.rom"))
+        case .pokemonMiniBIOS: return file(Self.system.appending(path: "bios.min"))
         }
     }
 
@@ -283,6 +310,38 @@ enum SystemFile: String, CaseIterable, Identifiable {
                 do { try NeoGeo.installBIOS(url, cd: self == .neoGeoCDBIOS) } catch {
                     throw ImportError.wrongFile(error.localizedDescription)
                 }
+            case .intellivisionBIOS:
+                // Told apart by size: the Executive is 4K 16-bit words (8 KB), the GROM 2 KB.
+                guard let name = Self.size(url).flatMap({ [8 << 10: "exec.bin", 2 << 10: "grom.bin"][$0] }) else {
+                    throw ImportError.wrongFile(String(format: "%@ isn't an Intellivision Executive or GROM dump (exec.bin is 8 KB, grom.bin 2 KB).".localized, url.lastPathComponent))
+                }
+                try Self.publish(Data(contentsOf: url), to: Self.system.appending(path: name))
+            case .colecoBIOS:
+                guard Self.size(url) == 8 << 10 else {
+                    throw ImportError.wrongFile(String(format: "%@ isn't a ColecoVision BIOS. That dump is exactly 8 KB.".localized, url.lastPathComponent))
+                }
+                try Self.publish(Data(contentsOf: url), to: Self.system.appending(path: "colecovision.rom"))
+            case .atari5200BIOS:
+                guard Self.size(url) == 2 << 10 else {
+                    throw ImportError.wrongFile(String(format: "%@ isn't an Atari 5200 BIOS. That dump is exactly 2 KB.".localized, url.lastPathComponent))
+                }
+                try Self.publish(Data(contentsOf: url), to: Self.system.appending(path: "5200.rom"))
+            case .atari7800BIOS:
+                // ProSystem opens the PAL BIOS for PAL games and the NTSC one for the rest; they differ in size.
+                guard let name = Self.size(url).flatMap({ [4 << 10: "7800 BIOS (U).rom", 16 << 10: "7800 BIOS (E).rom"][$0] }) else {
+                    throw ImportError.wrongFile(String(format: "%@ isn't an Atari 7800 BIOS. Those dumps are 4 KB (NTSC) or 16 KB (PAL).".localized, url.lastPathComponent))
+                }
+                try Self.publish(Data(contentsOf: url), to: Self.system.appending(path: name))
+            case .pcfxBIOS:
+                guard Self.size(url) == 1 << 20 else {
+                    throw ImportError.wrongFile(String(format: "%@ isn't a PC-FX BIOS. That dump is exactly 1 MB.".localized, url.lastPathComponent))
+                }
+                try Self.publish(Data(contentsOf: url), to: Self.system.appending(path: "pcfx.rom"))
+            case .pokemonMiniBIOS:
+                guard Self.size(url) == 4 << 10 else {
+                    throw ImportError.wrongFile(String(format: "%@ isn't a Pokémon Mini BIOS. That dump is exactly 4 KB.".localized, url.lastPathComponent))
+                }
+                try Self.publish(Data(contentsOf: url), to: Self.system.appending(path: "bios.min"))
             }
         }
         return note
@@ -305,7 +364,8 @@ enum SystemFile: String, CaseIterable, Identifiable {
             for name in installed { try? fm.removeItem(at: Self.ps2BIOSFolder.appending(path: name)) }
         case .n3dsKeys: try? fm.removeItem(at: Self.n3dsKeysFile)
         case .n3dsSeeds: try? fm.removeItem(at: Self.n3dsSeedsFile)
-        case .dsBIOS, .ps1BIOS, .saturnBIOS, .pceSystemCard: for name in installed { try? fm.removeItem(at: Self.system.appending(path: name)) }
+        case .dsBIOS, .ps1BIOS, .saturnBIOS, .pceSystemCard, .intellivisionBIOS, .atari7800BIOS:
+            for name in installed { try? fm.removeItem(at: Self.system.appending(path: name)) }
         case .gbaBIOS: try? fm.removeItem(at: Self.system.appending(path: "gba_bios.bin"))
         case .vitaKeys: try? fm.removeItem(at: Self.vitaKeysFile)
         case .masterSystemBIOS: try? fm.removeItem(at: Self.system.appending(path: "bios.sms"))
@@ -314,6 +374,10 @@ enum SystemFile: String, CaseIterable, Identifiable {
         case .arcadeBIOS: ArcadeSets.removeSupportFiles()
         case .neoGeoBIOS: NeoGeo.removeBIOS(cd: false)
         case .neoGeoCDBIOS: NeoGeo.removeBIOS(cd: true)
+        case .colecoBIOS: try? fm.removeItem(at: Self.system.appending(path: "colecovision.rom"))
+        case .atari5200BIOS: try? fm.removeItem(at: Self.system.appending(path: "5200.rom"))
+        case .pcfxBIOS: try? fm.removeItem(at: Self.system.appending(path: "pcfx.rom"))
+        case .pokemonMiniBIOS: try? fm.removeItem(at: Self.system.appending(path: "bios.min"))
         }
     }
 
@@ -442,7 +506,8 @@ struct SystemFilesView: View {
     @State private var revision = 0
 
     private let leftSystems: [GameSystem] = [.nintendoSwitch, .wiiu, .ps2]
-    private let rightSystems: [GameSystem] = [.n3ds, .nds, .ps1, .saturn, .gba, .masterSystem, .gameGear, .pcEngine, .lynx, .arcade, .neoGeo, .neoGeoCD]
+    private let rightSystems: [GameSystem] = [.n3ds, .nds, .ps1, .saturn, .gba, .masterSystem, .gameGear, .pcEngine, .lynx, .arcade, .neoGeo, .neoGeoCD,
+                                              .intellivision, .colecoVision, .atari5200, .atari7800, .pcfx, .pokemonMini]
 
     var body: some View {
         AdaptiveForm {

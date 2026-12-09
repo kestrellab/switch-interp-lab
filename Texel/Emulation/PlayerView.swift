@@ -499,7 +499,7 @@ struct PlayerView: View {
                         .background(.black.opacity(0.5), in: Capsule())
                 }
                 Spacer()
-                if game.system == .jaguar {
+                if game.system.hasKeypad {
                     Button { showJaguarKeypad.toggle() } label: {
                         Image(systemName: showJaguarKeypad ? "circle.grid.3x3.fill" : "circle.grid.3x3")
                             .font(.system(size: 15, weight: .bold))
@@ -531,10 +531,10 @@ struct PlayerView: View {
                 }
             }
             .foregroundStyle(.white.opacity(0.85))
-            if game.system == .jaguar && showJaguarKeypad {
+            if game.system.hasKeypad && showJaguarKeypad {
                 HStack {
                     Spacer()
-                    JaguarKeypad(input: session.input)
+                    JaguarKeypad(input: session.input, system: game.system)
                 }
                 .padding(.top, 4)
                 .transition(.opacity)

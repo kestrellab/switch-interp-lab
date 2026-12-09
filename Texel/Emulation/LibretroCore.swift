@@ -118,6 +118,19 @@ final class LibretroCore {
         case mame = "mame_libretro"
         /// Neo Geo AES/MVS cartridges (.neo) and the Neo Geo CD: Geolith, with the player's own BIOS zips.
         case geolith = "geolith_libretro"
+        // The second batch of consoles.
+        /// Atari 7800: ProSystem.
+        case prosystem = "prosystem_libretro"
+        /// Atari 5200: a5200 (the player's 5200.rom, else the built-in Altirra OS).
+        case a5200 = "a5200_libretro"
+        /// ColecoVision: Gearcoleco, with the player's own BIOS.
+        case gearcoleco = "gearcoleco_libretro"
+        /// Intellivision: FreeIntv, with the player's own Executive and GROM.
+        case freeintv = "freeintv_libretro"
+        /// PC-FX: Beetle PC-FX, with the player's own BIOS.
+        case pcfx = "mednafen_pcfx_libretro"
+        /// Pokémon Mini: PokeMini, with its own free BIOS (or the player's).
+        case pokemini = "pokemini_libretro"
 
         /// PlayStation 2 has two cores. ARMSX2 is the more compatible one but needs a BIOS file from the
         /// player's own console in System/pcsx2/bios; Play! needs none, so it runs when there is no BIOS.
@@ -177,6 +190,12 @@ final class LibretroCore {
             case .n3ds: .azahar
             case .arcade: .mame
             case .neoGeo, .neoGeoCD: .geolith
+            case .atari7800: .prosystem
+            case .atari5200: .a5200
+            case .colecoVision: .gearcoleco
+            case .intellivision: .freeintv
+            case .pcfx: .pcfx
+            case .pokemonMini: .pokemini
             default: nil
             }
         }

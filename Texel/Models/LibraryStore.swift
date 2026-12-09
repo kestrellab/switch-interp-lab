@@ -54,7 +54,7 @@ final class LibraryStore {
 
     var systemsInLibrary: [GameSystem] {
         let present = Set(games.map(\.system))
-        return GameSystem.allCases.filter(present.contains)
+        return GameSystem.tabOrder.filter(present.contains)
     }
 
     /// Play history leads the shelf. Unplayed favorites and recent imports fill any open places.

@@ -63,7 +63,7 @@ struct ConsoleMarquee: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        let systems = GameSystem.allCases
+        let systems = GameSystem.tabOrder
         let half = systems.count / 2
         VStack(alignment: .leading, spacing: big ? 14 : 10) {
             MarqueeRow(systems: Array(systems[..<half]), big: big, speed: 26, reversed: false, still: reduceMotion)

@@ -158,6 +158,32 @@ extension GameSystem {
         // and R press C+D and A+B together.
         case .neoGeo, .neoGeoCD:
             [(.b, "A"), (.a, "B"), (.y, "C"), (.x, "D"), (.select, "Select / Coin"), (.start, "Start"), (.l, "C+D"), (.r, "A+B")]
+        // FreeIntv (libretro.c): the three action buttons on A, B and Y; L2 and R2 are the keypad's Clear and Enter, L3 and
+        // R3 its 0 and 5; X repeats the last keypad key. The whole keypad is on screen (the keypad button while playing).
+        case .intellivision:
+            [(.a, "Left action"), (.b, "Right action"), (.y, "Top action"), (.x, "Last keypad key"), (.l2, "Keypad Clear"),
+             (.r2, "Keypad Enter"), (.l3, "Keypad 0"), (.r3, "Keypad 5"), (.start, "Pause"), (.select, "Swap controllers")]
+        // Gearcoleco (libretro.cpp): libretro B is the left button, A the right; keypad 1 to 8 on Y, X, L, R, L2, R2, L3, R3,
+        // * on Start and # on Select. The whole keypad is on screen.
+        case .colecoVision:
+            [(.b, "Left button"), (.a, "Right button"), (.y, "Keypad 1"), (.x, "Keypad 2"), (.l, "Keypad 3"), (.r, "Keypad 4"),
+             (.l2, "Keypad 5"), (.r2, "Keypad 6"), (.l3, "Keypad 7"), (.r3, "Keypad 8"), (.start, "Keypad *"), (.select, "Keypad #")]
+        // a5200 (libretro.c, RetroPad layout): the two fire buttons on A and B, keypad * and # on Y and X, 0, 1, 5, 3 and 7
+        // on R, R2, R3, L2 and L3. The whole keypad is on screen.
+        case .atari5200:
+            [(.a, "Fire 1"), (.b, "Fire 2"), (.y, "Keypad *"), (.x, "Keypad #"), (.r, "Keypad 0"), (.r2, "Keypad 1"),
+             (.r3, "Keypad 5"), (.l2, "Keypad 3"), (.l3, "Keypad 7"), (.select, "Pause"), (.start, "Start")]
+        // ProSystem (libretro.c): button 1 is libretro B, 2 is A; the console's switches on X, Select, Start, L and R.
+        case .atari7800:
+            [(.b, "1"), (.a, "2"), (.x, "Reset"), (.select, "Select"), (.start, "Pause"), (.l, "Left difficulty"),
+             (.r, "Right difficulty")]
+        // Beetle PC-FX (libretro.cpp): I to VI on A, B, X, Y, L, R; the two mode switches on L2 and R2.
+        case .pcfx:
+            [(.a, "I"), (.b, "II"), (.x, "III"), (.y, "IV"), (.l, "V"), (.r, "VI"), (.l2, "Mode 1"), (.r2, "Mode 2"),
+             (.select, "Select"), (.start, "Run")]
+        // PokeMini (libretro.c): A, B, C on R, the shake sensor on L, the power button on Select.
+        case .pokemonMini:
+            [(.a, "A"), (.b, "B"), (.r, "C"), (.l, "Shake"), (.select, "Power")]
         }
     }
 
@@ -182,7 +208,9 @@ extension GameSystem {
 
     /// Consoles without sticks whose cores still need L2, R2, L3 and R3 apart from L and R (the 2600's switches, the
     /// WonderSwan's Y pad, the Virtual Boy's right-hand d-pad). The left stick keeps working as the d-pad on them.
-    var keepsTriggersApart: Bool { hasExtendedPad || [.atari2600, .wonderSwan, .virtualBoy, .jaguar].contains(self) }
+    var keepsTriggersApart: Bool {
+        hasExtendedPad || [.atari2600, .wonderSwan, .virtualBoy, .jaguar, .intellivision, .colecoVision, .atari5200, .pcfx].contains(self)
+    }
 
     func padButtonName(_ button: RetroPad?) -> String {
         guard let button else { return "Nothing" }

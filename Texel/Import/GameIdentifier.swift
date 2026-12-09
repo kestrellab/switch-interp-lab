@@ -42,6 +42,13 @@ actor GameIdentifier {
         // Arcade sets are recognised by name from the core's own list (ArcadeSets) when they are imported.
         // Neo Geo games are named from the set (lithogen's list) or the .neo header when they are imported (NeoGeo).
         case .wiiu, .n3ds, .vita, .nintendoSwitch, .arcade, .neoGeo, .neoGeoCD: nil
+        case .atari7800: ("metadat/no-intro/Atari - 7800.dat", .checksum)
+        case .atari5200: ("metadat/no-intro/Atari - 5200.dat", .checksum)
+        case .colecoVision: ("metadat/no-intro/Coleco - ColecoVision.dat", .checksum)
+        case .intellivision: ("metadat/no-intro/Mattel - Intellivision.dat", .checksum)
+        case .pokemonMini: ("metadat/no-intro/Nintendo - Pokemon Mini.dat", .checksum)
+        // The PC-FX list is keyed by serial, which the discs don't carry where the importer can read it.
+        case .pcfx: nil
         }
     }
 
@@ -133,6 +140,13 @@ actor GameIdentifier {
         // A .lnx file opens with a 64-byte header; the list may name the dump with or without it, so try both.
         if system == .lynx, data.starts(with: Array("LYNX".utf8)), data.count > 64 {
             let body = data.dropFirst(64)
+            values.append(body.withUnsafeBytes { buffer in
+                crc32(0, buffer.bindMemory(to: UInt8.self).baseAddress, UInt32(buffer.count))
+            })
+        }
+        // A .a78 file opens with a 128-byte header ("ATARI7800" at byte 1); the list names dumps both ways.
+        if system == .atari7800, data.count > 128, data.dropFirst(1).starts(with: Array("ATARI7800".utf8)) {
+            let body = data.dropFirst(128)
             values.append(body.withUnsafeBytes { buffer in
                 crc32(0, buffer.bindMemory(to: UInt8.self).baseAddress, UInt32(buffer.count))
             })

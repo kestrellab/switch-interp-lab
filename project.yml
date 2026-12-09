@@ -186,6 +186,26 @@ targets:
       - framework: Cores/geolith_libretro.xcframework
         embed: true
         link: false
+      # The second batch of consoles (Tools/build_core_extra.sh consoles2 on cores/consoles-2): ProSystem (Atari 7800),
+      # a5200, Gearcoleco (ColecoVision), FreeIntv (Intellivision), Beetle PC-FX and PokeMini.
+      - framework: Cores/prosystem_libretro.xcframework
+        embed: true
+        link: false
+      - framework: Cores/a5200_libretro.xcframework
+        embed: true
+        link: false
+      - framework: Cores/gearcoleco_libretro.xcframework
+        embed: true
+        link: false
+      - framework: Cores/freeintv_libretro.xcframework
+        embed: true
+        link: false
+      - framework: Cores/mednafen_pcfx_libretro.xcframework
+        embed: true
+        link: false
+      - framework: Cores/pokemini_libretro.xcframework
+        embed: true
+        link: false
       - framework: Cores/mgba_libretro.xcframework
         embed: true
         link: false

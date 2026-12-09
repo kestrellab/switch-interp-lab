@@ -63,6 +63,14 @@
      "fullpath": true, "vulkan": true, "require": ["loaded", "frames", "picture", "state", "state_same"], "frames": 600, "timeout": 400,
      "options": {"citra_use_fastinterp": "enabled", "citra_graphics_api": "Software", "citra_resolution_factor": "1",
                  "citra_layout_option": "default", "citra_large_screen_proportion": "2.00",
-                 "citra_use_disk_shader_cache": "enabled", "citra_analog_function": "c_stick"}}
+                 "citra_use_disk_shader_cache": "enabled", "citra_analog_function": "c_stick"}},
+    {"id": "a7800", "system": "Atari 7800 (no BIOS)", "core": "prosystem_libretro", "content": ["stripes.a78.gz"],
+     "require": ["loaded", "frames", "picture", "audio", "tone", "state", "state_same"]},
+    {"id": "a5200", "system": "Atari 5200 (Altirra OS)", "core": "a5200_libretro", "content": ["stripes.a52.gz"],
+     "options": {"a5200_bios": "internal"},
+     "require": ["loaded", "frames", "picture", "audio", "tone", "state", "state_same"]},
+    {"id": "pokemini", "system": "Pokemon Mini (free BIOS)", "core": "pokemini_libretro", "content": ["blank.min.gz"],
+     "options": {"pokemini_video_scale": "1x"},
+     "require": ["loaded", "frames", "picture", "audio", "state", "state_same"]}
   ]
 }

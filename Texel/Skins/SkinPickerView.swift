@@ -12,7 +12,7 @@ struct SkinPickerView: View {
     @State private var note: String?
     private let preview = GameInput()
 
-    private var systems: [GameSystem] { GameSystem.allCases }
+    private var systems: [GameSystem] { GameSystem.tabOrder }
 
     var body: some View {
         ScrollView {

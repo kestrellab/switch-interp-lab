@@ -46,6 +46,16 @@ struct AddingGamesGuide: View {
         Console(system: .neoGeoCD, files: "BIN/CUE, CHD", needs: "neocdz.zip from your own Neo Geo CDZ (MAME's BIOS set)."),
         Console(system: .arcade, files: "MAME ROM sets: ZIP or 7z, kept zipped and named as MAME names them (sf2.zip). Sets must match MAME 0.289",
                 needs: "A clone needs its parent set, and some games a BIOS or device set (neogeo.zip, qsound_hle.zip). Add those with the games; they are kept for every arcade game."),
+        Console(system: .intellivision, files: "INT (a .bin or .rom can be moved here with Change system)",
+                needs: "exec.bin and grom.bin from your own console. The keypad is the keypad button at the top of the screen."),
+        Console(system: .colecoVision, files: "COL, CV (a .bin or .rom can be moved here with Change system)",
+                needs: "The BIOS from your own console (colecovision.rom, 8 KB). The keypad is the keypad button at the top of the screen."),
+        Console(system: .atari5200, files: "A52 (a .bin can be moved here with Change system)",
+                needs: "Nothing: the engine has a free stand-in BIOS. The BIOS from your own 5200 (5200.rom) runs every game. The keypad is the keypad button at the top of the screen."),
+        Console(system: .atari7800, files: "A78 (a .bin can be moved here with Change system)", needs: "Nothing."),
+        Console(system: .pcfx, files: "BIN/CUE, CCD/IMG (a CHD can be moved here from PC Engine with Change system)",
+                needs: "The BIOS from your own PC-FX (pcfx.rom, 1 MB)."),
+        Console(system: .pokemonMini, files: "MIN", needs: "Nothing: the engine has a free BIOS."),
     ]
 
     var body: some View {

@@ -1,9 +1,15 @@
 #!/usr/bin/env python3
-"""Writes the two tiny test programs made for the boot tests (public domain, CC0):
+"""Writes the tiny test programs made for the boot tests (public domain, CC0):
 
   stripes.a26  Atari 2600, 4 KB: colour bars that scroll every frame and a steady tone on channel 0.
   stripes.sms  Master System, 32 KB: palette colour 0 rewritten all through the frame (moving stripes) and a PSG tone.
   stripes.nds  Nintendo DS, 128 KB: the top screen in VRAM display mode, refilled with moving colour stripes (silent).
+  stripes.a78  Atari 7800, 16 KB with an A78 header: an empty Maria display list, the background colour rewritten on
+               every line (moving stripes) and a TIA tone. Starts without the 7800 BIOS.
+  stripes.a52  Atari 5200, 32 KB: ANTIC's display off, the background colour rewritten on every line (moving stripes)
+               and a POKEY tone. Starts through the cartridge's start address (the "skip title" flag is set).
+  blank.min    Pokemon Mini, 8 KB of $FF: no cartridge header, so the core's free BIOS shows its logo and "no
+               cartridge" sign in a loop (a check that the core and its BIOS start and draw).
 
 Run it from anywhere: python Tools/boot-tests/content/make_homebrew.py. The files are committed; this is their source.
 """
@@ -166,10 +172,85 @@ def nintendo_ds():
     return bytes(rom)
 
 
+def atari7800():
+    # TIA sound and Maria registers (ProSystem's Equates.h), all in page zero.
+    AUDC0, AUDF0, AUDV0, BACKGRND, WSYNC, DPPH, DPPL, CTRL = 0x15, 0x17, 0x19, 0x20, 0x24, 0x2C, 0x30, 0x3C
+    DLL, DL = 0xE000, 0xE100
+    a = Asm(0xC000)
+    a.label("start")
+    a.db(0x78, 0xD8, 0xA2, 0xFF, 0x9A)                  # sei; cld; ldx #$ff; txs
+    a.db(0xA9, 0x04, 0x85, AUDC0)                       # pure tone
+    a.db(0xA9, 0x10, 0x85, AUDF0)
+    a.db(0xA9, 0x0F, 0x85, AUDV0)
+    a.db(0xA9, DLL >> 8, 0x85, DPPH)                    # display list list
+    a.db(0xA9, DLL & 0xFF, 0x85, DPPL)
+    a.db(0xA9, 0x40, 0x85, CTRL)                        # Maria DMA on
+    a.db(0xA2, 0x00)                                    # ldx #0
+    a.label("line")
+    a.db(0x86, BACKGRND)                                # stx BACKGRND
+    a.db(0x85, WSYNC)                                   # sta WSYNC: wait for the next line
+    a.db(0xE8)                                          # inx
+    a.db(0x4C); a.abs16("line")                         # jmp line
+    a.label("rti")
+    a.db(0x40)
+    code = a.link()
+    rom = bytearray(b"\xFF" * 0x4000)
+    rom[:len(code)] = code
+    # Sixteen zones of sixteen lines, each pointing at an empty display list (a zero mode byte ends it).
+    for zone in range(16):
+        at = DLL - 0xC000 + zone * 3
+        rom[at:at + 3] = bytes([0x0F, DL >> 8, DL & 0xFF])
+    rom[DL - 0xC000:DL - 0xC000 + 4] = b"\0\0\0\0"
+    for vector, label in ((0xFFFA, "rti"), (0xFFFC, "start"), (0xFFFE, "rti")):
+        rom[vector - 0xC000:vector - 0xC000 + 2] = a.labels[label].to_bytes(2, "little")
+    header = bytearray(128)
+    header[0] = 1
+    header[1:10] = b"ATARI7800"
+    header[17:17 + 9] = b"BOOT TEST"
+    header[49:53] = len(rom).to_bytes(4, "big")
+    header[55] = header[56] = 1                         # joysticks; byte 57 = 0 (NTSC)
+    header[100:128] = b"ACTUAL CART DATA STARTS HERE"
+    return bytes(header) + bytes(rom)
+
+
+def atari5200():
+    COLBK, DMACTL, WSYNC, NMIEN = 0xC01A, 0xD400, 0xD40A, 0xD40E
+    AUDF1, AUDC1, AUDCTL, IRQEN, SKCTL = 0xE800, 0xE801, 0xE808, 0xE80E, 0xE80F
+    a = Asm(0x4000)
+    a.label("start")
+    a.db(0x78, 0xD8, 0xA2, 0xFF, 0x9A)                  # sei; cld; ldx #$ff; txs
+    a.db(0xA9, 0x00)                                    # lda #0
+    for register in (NMIEN, DMACTL, IRQEN, AUDCTL):     # no interrupts, no ANTIC DMA (background colour only)
+        a.db(0x8D, register & 0xFF, register >> 8)
+    for register, value in ((SKCTL, 0x03), (AUDF1, 0x40), (AUDC1, 0xAF)):   # POKEY on, a pure tone at full volume
+        a.db(0xA9, value, 0x8D, register & 0xFF, register >> 8)
+    a.db(0xA2, 0x00)                                    # ldx #0
+    a.label("line")
+    a.db(0x8D, WSYNC & 0xFF, WSYNC >> 8)                # sta WSYNC: wait for the next line
+    a.db(0x8E, COLBK & 0xFF, COLBK >> 8)                # stx COLBK
+    a.db(0xE8)                                          # inx
+    a.db(0x4C); a.abs16("line")                         # jmp line
+    code = a.link()
+    rom = bytearray(b"\xFF" * 0x8000)
+    rom[:len(code)] = code
+    # The cartridge's last bytes: a 20-character title ($BFE8), the year, $FF at $BFFD (start the cartridge at once)
+    # and the start address ($BFFE).
+    rom[0x7FE8:0x7FFC] = bytes(20)
+    rom[0x7FFC] = 0x00
+    rom[0x7FFD] = 0xFF
+    rom[0x7FFE:0x8000] = a.labels["start"].to_bytes(2, "little")
+    return bytes(rom)
+
+
+def pokemon_mini():
+    return b"\xFF" * 8192
+
+
 def main():
     out = os.path.dirname(os.path.abspath(__file__))
     for name, data in (("stripes.a26", atari2600()), ("stripes.sms", master_system()),
-                       ("stripes.nds", nintendo_ds())):
+                       ("stripes.nds", nintendo_ds()), ("stripes.a78", atari7800()), ("stripes.a52", atari5200()),
+                       ("blank.min", pokemon_mini())):
         with open(os.path.join(out, name), "wb") as f:
             f.write(data)
         print(name, len(data))

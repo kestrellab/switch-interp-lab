@@ -37,6 +37,9 @@ struct GameDetailView: View {
     @State private var pickingNeoGeoBIOS = false
     /// Set when a Neo Geo game is started without its BIOS zip, or adding one failed.
     @State private var neoGeoBIOSMessage: String?
+    @State private var pickingConsoleBIOS = false
+    /// Set when an Intellivision, ColecoVision or PC-FX game is started without its BIOS, or adding it failed.
+    @State private var consoleBIOSMessage: String?
     @State private var encrypted3DS = false
     @State private var vitaFormatAlert = false
     /// The one-time Texel Pro offer after a few hours of play (PlaySessions).
@@ -473,6 +476,29 @@ struct GameDetailView: View {
                     neoGeoBIOSMessage = error.localizedDescription
                 }
             }
+        } else if let bios = missingConsoleBIOS(game) {
+            // The Intellivision, ColecoVision and PC-FX cores start every game through the console's own BIOS.
+            VStack(alignment: .leading, spacing: 10) {
+                Label(String(format: "%@ games need the BIOS from your own console.".localized, game.system.name), systemImage: "cpu")
+                    .font(.callout.weight(.semibold))
+                Text(consoleBIOSMessage ?? bios.detail.localized + " " + "Add it here or in Settings → System files.".localized)
+                    .font(.footnote).foregroundStyle(.secondary)
+                Button { pickingConsoleBIOS = true } label: { Label("Add BIOS…", systemImage: "plus") }
+                    .buttonStyle(.bordered)
+            }
+            .padding(14)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .glassCard(cornerRadius: 18)
+            .fileImporter(isPresented: $pickingConsoleBIOS, allowedContentTypes: [.item], allowsMultipleSelection: bios.allowsMultiple) { result in
+                guard case .success(let urls) = result, !urls.isEmpty else { return }
+                do {
+                    _ = try bios.install(urls)
+                    consoleBIOSMessage = nil
+                    biosRevision += 1
+                } catch {
+                    consoleBIOSMessage = error.localizedDescription
+                }
+            }
         } else if showCoreNotice {
             Text(game.system == .dreamcast
                  ? "Dreamcast support is coming in a Kestrel Lab update. \(game.title) stays in your library and will play once it arrives."
@@ -660,6 +686,17 @@ struct GameDetailView: View {
         return NeoGeo.missingBIOS(cd: game.system == .neoGeoCD) != nil
     }
 
+    /// The BIOS an Intellivision, ColecoVision or PC-FX game still needs, or nil. The Intellivision needs both its files.
+    private func missingConsoleBIOS(_ game: Game) -> SystemFile? {
+        _ = biosRevision
+        switch game.system {
+        case .intellivision: return SystemFile.intellivisionBIOS.installed.count < 2 ? .intellivisionBIOS : nil
+        case .colecoVision: return SystemFile.colecoBIOS.installed.isEmpty ? .colecoBIOS : nil
+        case .pcfx: return SystemFile.pcfxBIOS.installed.isEmpty ? .pcfxBIOS : nil
+        default: return nil
+        }
+    }
+
     /// A PC Engine CD-ROM² game (a disc image, not a HuCard) with no System Card installed.
     private func needsSystemCard(_ game: Game) -> Bool {
         guard game.system == .pcEngine,
@@ -693,6 +730,10 @@ struct GameDetailView: View {
             neoGeoBIOSMessage = game.system == .neoGeoCD
                 ? "Add your Neo Geo CD BIOS to play this game: neocdz.zip, MAME's BIOS set, from your own console."
                 : "Add your Neo Geo BIOS to play this game: aes.zip or neogeo.zip, MAME's BIOS sets, from your own system."
+            return
+        }
+        if let bios = missingConsoleBIOS(game) {
+            consoleBIOSMessage = String(format: "Add your %@ BIOS to play this game. ".localized, game.system.name) + bios.detail.localized
             return
         }
         // Texel's 3DS engine can't open encrypted games: with the player's keys Texel decrypts the game here, once, then
