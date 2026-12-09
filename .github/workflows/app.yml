@@ -18,10 +18,10 @@ on:
         options: [new, stock, profile, sample]
         default: new
       runner:
-        description: Mac to build on (xlarge = GitHub's paid, faster Apple Silicon Mac, billed per minute against the kestrellab Actions budget; macos-26 = the free one, which can wait a long time for a machine)
+        description: Mac to build on (macos-26 = free; macos-26-xlarge = GitHub's paid, faster Mac, billed per minute against the kestrellab Actions budget. the kl-build.sh helper tries the free one and switches to xlarge after 8 minutes without a machine)
         type: choice
-        options: [macos-26-xlarge, macos-26]
-        default: macos-26-xlarge
+        options: [macos-26, macos-26-xlarge]
+        default: macos-26
 
 permissions:
   contents: read
