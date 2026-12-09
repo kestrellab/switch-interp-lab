@@ -33,8 +33,8 @@ Ideas to add over time, in the order agreed. Checked items are done; the rest ar
 ## Polish
 - [ ] Home screen widgets ("continue playing"), Siri and Shortcuts to start a game, per-game home screen icons
 - [ ] Library: collections, playtime, recently played across devices, auto-filled year, genre and players
-- [ ] HD texture packs and upscaling for N64, GameCube and PS2
-- [ ] CRT and handheld screen filters for every console
+- [x] HD texture packs and upscaling for N64, GameCube and PS2 (build 86; extends the existing Enhancements texture packs; Files › Texture Packs)
+- [x] CRT and handheld screen filters: already in the app (Screen effect: LCD grid, CRT, Scanlines) — don't add a second one
 - [ ] Link cable play between two phones: Game Boy, GBA, DS
 
 ## Rewind everywhere
@@ -81,3 +81,4 @@ Ideas to add over time, in the order agreed. Checked items are done; the rest ar
 - [ ] Switch speed, next steps: longer fused blocks, return-address misses, native timer reads, GPU thread, pipeline cache budget
 - [ ] Online play (after Switch speed)
 - [ ] American Laser Games: test the new laserdisc wiring with a player's own disc image
+- [ ] Settings icons sometimes turn system blue instead of teal (fix on branch fix/tint, goes in the next combined build)
