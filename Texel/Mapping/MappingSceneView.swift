@@ -192,6 +192,15 @@ struct MappingSceneView: UIViewRepresentable {
             // Game engines: a twin-stick pad for the shooters, a four-button one for the rest.
             case .doom, .quake: .playStation
             case .scummvm, .wolf3d, .caveStory, .rpgMaker: .superNintendo
+            case .pet, .appleII, .atari8bit, .vic20, .zx81, .zxSpectrum, .x1, .pc98, .amstradCPC, .plus4, .mac, .c128, .atariST: .nintendo
+            // The third batch: handhelds as handhelds, the arcade boards as a stick and buttons, joysticks as the simplest pad.
+            case .gameAndWatch, .supervision, .megaDuck, .arduboy, .pico8, .tic80, .wasm4, .lowResNX, .chip8: .handheld
+            case .naomi, .atomiswave, .cd32: .genesis
+            case .uzebox, .vircon32, .lutro, .superGrafx: .superNintendo
+            case .channelF, .odyssey2, .vectrex, .superCassetteVision: .nintendo
+            case .vmu, .gameTank, .microW8, .uxn: .handheld
+            case .cdi, .creatiVision, .myVision, .playdia: .nintendo
+            case .hyperScan: .playStation
             }
         }
 

@@ -26,7 +26,20 @@ enum RomIdentifier {
         // Game engines taken as single files: Doom's WADs (by their header, `EngineGames.wadKind`) and Quake's packs. The
         // other engines' games are folders (`EngineGames`).
         "iwad", "pwad", "pak",
-    ]).union(computerExtensions)
+    ]).union(computerExtensions).union(thirdBatchExtensions)
+
+    // MARK: The third batch
+    /// Vectrex (.vec), Game & Watch (.mgw), SuperGrafx (.sgx), Channel F (.chf), Supervision (.sv), Mega Duck (.duck),
+    /// Super Cassette Vision (.cart), PICO-8 carts (.p8; .p8.png is taken by `isRom`), TIC-80 (.tic), WASM-4 (.wasm),
+    /// LowRes NX (.nx), Arduboy (.hex, .arduboy), Uzebox (.uze), Vircon32 (.v32), Lutro (.lutro, .love) and CHIP-8 (.ch8,
+    /// .sc8, .xo8). The Odyssey², Vectrex, Supervision, Mega Duck and Super Cassette Vision also come as .bin, told apart by
+    /// their No-Intro checksums when they are imported.
+    static let thirdBatchExtensions: Set<String> = [
+        "vec", "mgw", "sgx", "chf", "sv", "duck", "cart", "p8", "tic", "wasm", "nx", "hex", "arduboy", "uze", "v32", "lutro", "love",
+        "ch8", "sc8", "xo8",
+        // The fourth batch: My Vision (.myv), VMU (.vms, .dci), MicroW8 (.uw8) and GameTank (.gtr).
+        "myv", "vms", "dci", "uw8", "gtr",
+    ]
 
     /// Names other programs use too, taken only when the file's own header says it is a game: PlayStation executables
     /// (.exe, "PS-X EXE"), Lynx homebrew (.o, a BLL header) and 3DS programs (.app, "NCCH"). DOS .exe, .com and .bat files
@@ -37,12 +50,28 @@ enum RomIdentifier {
     /// MSX (cartridges, disks, tapes), Commodore 64 (disks, tapes, cartridges, programs), Amiga (floppies, hard disks,
     /// WHDLoad archives) and DOS (a ZIP of the game's folder renamed .dosz; plain ZIPs are checked by `DOSGames`; floppy
     /// and hard disk images; PCjr cartridges). IPF floppies aren't taken: the library that reads them isn't free software.
-    static let computerExtensions: Set<String> = [
+    static let computerExtensions: Set<String> = Set<String>([
         "mx1", "mx2", "rom", "dsk", "cas", "ri",
         "d64", "d71", "d81", "g64", "x64", "t64", "tap", "prg", "crt",
         "d80", "d82", "g41", "p00", "d6z", "d7z", "d8z", "g6z", "g4z", "x6z", "nib", "nbz", "d2m", "d4m", "tcrt",
         "adf", "adz", "dms", "hdf", "hdz", "lha", "fdi",
         "dosz", "ima", "vhd", "jrc",
+    ]).union(secondComputerExtensions)
+
+    /// The second set of home computers: ZX Spectrum (tapes, snapshots, +3 and TR-DOS disks, cartridges), Amstrad CPC
+    /// (tapes, cartridges; disks and snapshots share .dsk and .sna), Atari 8-bit (disks, programs, cartridges), Atari ST
+    /// (floppies), ZX81 (tapes), Macintosh (disk images), Sharp X1 and PC-98 (floppies and hard disks), Apple II (floppies
+    /// and hard disks). The VIC-20, C128, Plus/4 and PET share the C64's files; their headers tell them apart.
+    static let secondComputerExtensions: Set<String> = [
+        "tzx", "z80", "sna", "szx", "rzx", "trd", "scl", "dck",
+        "cdt", "cpr",
+        "atr", "xex", "xfd", "atx", "car", "dcm",
+        "st", "msa", "stx", "dim",
+        "p", "t81",
+        "hvf",
+        "2d", "dx1", "tfd", "d88", "88d", "2hd", "hdm", "xdf", "dup",
+        "d98", "98d", "hdi", "nhd", "thd", "nfd", "fdd",
+        "do", "po", "woz", "2mg", "2img", "hdv",
     ]
 
     /// What each console's engine opens, from the cores' own lists (libretro `valid_extensions`, read from the builds in
@@ -93,6 +122,29 @@ enum RomIdentifier {
         .wolf3d: ["wl6", "wl1", "sod", "sdm", "n3d"],
         .caveStory: ["exe"],
         .rpgMaker: ["ldb"],
+        // The second set of home computers (each core's valid_extensions, less the archives the importer unpacks).
+        .zxSpectrum: ["tzx", "tap", "z80", "rzx", "scl", "trd", "dsk", "dck", "sna", "szx", "m3u"],
+        .amstradCPC: ["dsk", "sna", "tap", "cdt", "cpr", "m3u"],
+        .atari8bit: ["xfd", "atr", "dcm", "cas", "bin", "atx", "car", "rom", "xex", "m3u"],
+        .atariST: ["st", "msa", "dim", "stx", "m3u"],
+        .vic20: ["d64", "d71", "d80", "d81", "d82", "g64", "x64", "t64", "tap", "prg", "p00", "crt", "bin", "m3u"],
+        .c128: ["d64", "d71", "d80", "d81", "d82", "g64", "x64", "t64", "tap", "prg", "p00", "crt", "bin", "m3u"],
+        .plus4: ["d64", "d71", "d80", "d81", "d82", "g64", "x64", "t64", "tap", "prg", "p00", "crt", "bin", "m3u"],
+        .pet: ["d64", "d71", "d80", "d81", "d82", "g64", "x64", "t64", "tap", "prg", "p00", "m3u"],
+        .zx81: ["p", "tzx", "t81"],
+        .mac: ["dsk", "img", "hvf"],
+        .x1: ["dx1", "2d", "2hd", "tfd", "d88", "88d", "hdm", "xdf", "dup"],
+        .pc98: ["d88", "88d", "d98", "98d", "fdi", "xdf", "hdm", "dup", "2hd", "tfd", "nfd", "fdd", "img", "thd", "nhd", "hdi", "m3u"],
+        .appleII: ["do", "dsk", "nib", "po", "woz", "2mg", "2img", "hdv", "m3u"],
+        // The third batch (each core's valid_extensions).
+        .channelF: ["chf", "bin"], .odyssey2: ["bin"], .gameAndWatch: ["mgw"], .vectrex: ["vec", "bin"],
+        .superCassetteVision: ["cart", "bin", "rom"], .superGrafx: ["sgx", "pce", "cue", "ccd", "chd"], .supervision: ["sv", "bin"],
+        .megaDuck: ["duck", "bin"], .cd32: ["cue", "chd", "iso", "ccd", "nrg", "mds", "m3u"], .naomi: ["zip", "7z"], .atomiswave: ["zip", "7z"],
+        .pico8: ["p8", "png"], .tic80: ["tic"], .wasm4: ["wasm"], .lowResNX: ["nx"], .arduboy: ["hex", "arduboy"], .uzebox: ["uze"],
+        .vircon32: ["v32"], .lutro: ["lutro", "love"], .chip8: ["ch8", "sc8", "xo8"],
+        // The fourth batch.
+        .cdi: ["chd", "cue", "bin", "iso", "m3u"], .creatiVision: ["rom", "bin"], .myVision: ["myv"], .vmu: ["vms", "dci", "bin"],
+        .hyperScan: ["bin", "cue", "zip"], .playdia: ["cue", "iso", "bin", "zip"], .microW8: ["uw8"], .gameTank: ["gtr"], .uxn: ["rom"],
     ]
 
     /// The consoles whose engines open this kind of file, in library order.
@@ -114,7 +166,7 @@ enum RomIdentifier {
     /// Files that are never filed by their extension alone when no rule recognises them: archives that aren't arcade or
     /// DOS games are unpacked instead, markdown isn't a Mega Drive game, a package or EBOOT.BIN that isn't a Vita game
     /// isn't anything the app runs.
-    private static let neverGuessed: Set<String> = Set(["zip", "7z", "md", "pkg", "pak"]).union(sniffedExtensions)
+    private static let neverGuessed: Set<String> = Set(["zip", "7z", "md", "pkg", "png", "pak"]).union(sniffedExtensions)
 
     static func identify(_ url: URL) -> Identification? {
         let ext = url.pathExtension.lowercased()
@@ -133,6 +185,7 @@ enum RomIdentifier {
     static func system(for url: URL) -> GameSystem? { identify(url)?.system }
 
     private static func computer(for url: URL) -> Verdict? {
+        if let second = secondComputer(for: url) { return second }
         switch url.pathExtension.lowercased() {
         case "mx1", "mx2", "dsk", "cas", "ri": return (.msx, true)
         // An MSX cartridge opens with "AB" at its start (or at 16 KB, for those that start at page 2).
@@ -143,6 +196,88 @@ enum RomIdentifier {
         case "dosz", "ima", "vhd", "jrc": return (.dos, true)
         default: return nil
         }
+    }
+
+    /// The second set of home computers, and the files they share with the MSX, C64, Amiga and each other, told apart by
+    /// their headers. Nil leaves the file to the first set's rules.
+    private static func secondComputer(for url: URL) -> Verdict? {
+        let ext = url.pathExtension.lowercased()
+        func starts(_ text: String, at offset: UInt64 = 0) -> Bool {
+            let bytes = Array(text.utf8)
+            return read(url, at: offset, count: bytes.count) == bytes
+        }
+        switch ext {
+        case "tzx", "z80", "szx", "rzx", "trd", "scl", "dck": return (.zxSpectrum, true)
+        case "cdt", "cpr": return (.amstradCPC, true)
+        case "atr", "xex", "xfd", "atx", "car", "dcm": return (.atari8bit, true)
+        case "st", "msa", "stx", "dim": return (.atariST, true)
+        case "p", "t81": return (.zx81, true)
+        case "hvf": return (.mac, true)
+        case "do", "po", "woz", "2mg", "2img", "hdv": return (.appleII, true)
+        case "2d", "dx1": return (.x1, true)
+        case "d98", "98d", "hdi", "nhd", "thd", "nfd", "fdd": return (.pc98, true)
+        // Disks both Japanese cores open: an X1 disk is most often a 2D one.
+        case "tfd", "2hd", "hdm", "xdf", "dup": return (.pc98, false)
+        case "d88", "88d":
+            // The D88 header's media byte: 00 is a 2D disk (the X1's), 10 2DD and 20 2HD (the PC-98's).
+            return read(url, at: 0x1B, count: 1) == [0] ? (GameSystem.x1, true) : (GameSystem.pc98, true)
+        case "sna":
+            return starts("MV - SNA") ? (GameSystem.amstradCPC, true) : (GameSystem.zxSpectrum, true)
+        case "tap":
+            if starts("C64-TAPE-RAW") { return (.c64, true) }
+            if starts("C16-TAPE-RAW") { return (.plus4, true) }
+            // A Spectrum tape opens with a 19-byte header block: 13 00, then the header flag 00.
+            if read(url, at: 0, count: 3) == [0x13, 0x00, 0x00] { return (.zxSpectrum, true) }
+            return (.c64, false)
+        case "cas":
+            // Atari 8-bit tapes open with "FUJI"; the rest are MSX tapes.
+            return starts("FUJI") ? (GameSystem.atari8bit, true) : nil
+        case "nib":
+            // A C64 nibbler image says so; the rest are Apple II nibble images.
+            return starts("MNIB-1541-RAW") ? (GameSystem.c64, true) : (GameSystem.appleII, true)
+        case "fdi":
+            // Disk2FDI's Amiga images say so; the rest are the PC-98's FDI.
+            return starts("Formatted Disk Image") ? (GameSystem.amiga, true) : (GameSystem.pc98, true)
+        case "crt":
+            if starts("C128 CARTRIDGE") { return (.c128, true) }
+            if starts("VIC20 CARTRIDGE") { return (.vic20, true) }
+            if starts("PLUS4 CARTRIDGE") || starts("C16 CARTRIDGE") { return (.plus4, true) }
+            return nil
+        case "prg":
+            // The load address in the first two bytes: $1C01 the C128's BASIC, $1201 an expanded VIC-20's, $0401 the
+            // PET's, $1001 an unexpanded VIC-20's or the Plus/4's (asked). The C64's $0801 and the rest stay the C64's.
+            guard let address = read(url, at: 0, count: 2), address.count == 2 else { return nil }
+            switch (address[0], address[1]) {
+            case (0x01, 0x1C): return (.c128, true)
+            case (0x01, 0x12): return (.vic20, true)
+            case (0x01, 0x04): return (.pet, true)
+            case (0x01, 0x10): return (.vic20, false)
+            default: return nil
+            }
+        case "dsk":
+            // Amstrad's disk format, used by the CPC and the Spectrum +3: the CPC's sectors are numbered from C1 (data)
+            // or 41 (system), the +3's from 01.
+            if starts("MV - CPC") || starts("EXTENDED CPC DSK") {
+                guard let sector = read(url, at: 0x100 + 0x18 + 2, count: 1)?.first else { return (.amstradCPC, false) }
+                return sector & 0xC0 != 0 ? (GameSystem.amstradCPC, true) : (GameSystem.zxSpectrum, true)
+            }
+            // A 140 KB DOS 3.3 or ProDOS order floppy is the Apple II's.
+            if fileSize(url) == 143_360 { return (.appleII, true) }
+            if isMacDiskImage(url) { return (.mac, true) }
+            return nil
+        default:
+            return nil
+        }
+    }
+
+    /// A Macintosh floppy or hard disk image: an HFS ("BD") or MFS (D2 D7) volume at 1 KB, or at 1 KB past a DiskCopy 4.2
+    /// header (84 bytes).
+    private static func isMacDiskImage(_ url: URL) -> Bool {
+        let signatures: [[UInt8]] = [[0x42, 0x44], [0xD2, 0xD7], [0x48, 0x2B]]
+        for offset: UInt64 in [1024, 1024 + 84] {
+            if let bytes = read(url, at: offset, count: 2), signatures.contains(bytes) { return true }
+        }
+        return false
     }
 
     /// .rom is used by several consoles; the file's own header tells most of them apart.
@@ -174,6 +309,7 @@ enum RomIdentifier {
         // A ZIP that isn't an arcade set can still be a DOS game, opened by DOSBox Pure as it is.
         if ArcadeSets.extensions.contains(ext) {
             return ArcadeSets.isArcadeFile(url) || DOSGames.isGame(url) || ArcadeSets.otherSet(for: url)?.isNeoGeo == true
+                || NaomiSets.isGame(url)
         }
         if isSystemFile(url) { return false }
         switch ext {
@@ -184,6 +320,8 @@ enum RomIdentifier {
         case "pak": return EngineGames.isQuakePak(url)
         // Raw disc and disk images; small .img files are boot ROMs and the like (lynxboot.img).
         case "img": return fileSize(url) >= 160 * 1024
+        // PICO-8 carts are PNG pictures named .p8.png; other pictures aren't games.
+        case "png": return url.lastPathComponent.lowercased().hasSuffix(".p8.png")
         default: return romExtensions.contains(ext)
         }
     }
@@ -199,6 +337,19 @@ enum RomIdentifier {
         "amiga-os-130.rom", "amiga-os-204.rom", "amiga-os-310-a1200.rom", "amiga-os-310-a600.rom",
         "kernal-901227-03.bin", "basic-901226-01.bin", "chargen-901225-01.bin", "dos1541ii-251968-03.bin",
         "dos1541-325302-01+901229-05.bin", "7800 bios (u).rom", "7800 bios (e).rom",
+        // The second set of home computers (Computers.roms(for:)).
+        "kernal.901486-07.bin", "basic-901486-01.bin", "chargen-901460-03.bin", "kernal-318020-05.bin", "basiclo-318018-04.bin",
+        "basichi-318019-04.bin", "chargen-390059-01.bin", "dos1571-310654-05.bin", "kernal-318004-05.bin", "basic-318006-01.bin",
+        "3plus1-317053-01.bin", "3plus1-317054-01.bin", "kernal-4.901465-22.bin", "basic-4.901465-23-20-21.bin",
+        "edit-4-80-b-50hz.901474-04_.bin", "characters-2.901447-10.bin", "dos2031-901484-03+05.bin",
+        "128p-0.rom", "128p-1.rom", "trdos.rom", "atarixl.rom", "atariosb.rom", "ataribas.rom", "tos.img", "macii.rom",
+        "iplrom.x1", "font.rom", "itf.rom", "sound.rom", "apple2e_enhanced.rom", "apple2e_enhanced_video.rom", "disk2.rom",
+        "apple2e.rom", "apple2_plus.rom", "apple2_video.rom",
+        // The third batch.
+        "o2rom.bin", "c52.bin", "g7400.bin", "jopac.bin", "sl31253.bin", "sl31254.bin", "sl90025.bin", "upd7801g.s01",
+        "kick40060.cd32", "kick40060.cd32.ext", "dmg_boot.bin", "cgb_boot.bin", "sgb_boot.bin", "disksys.rom",
+        // The fourth batch.
+        "cdi200.rom", "cdi220b.rom", "vmpega.rom", "bioscv.rom",
     ]
 
     private static func isSystemFile(_ url: URL) -> Bool {
@@ -223,7 +374,31 @@ enum RomIdentifier {
         case "gg": return (.gameGear, true)
         // Sega's Othello Multivision ran SG-1000 cartridges.
         case "sg", "mv": return (.sg1000, true)
-        case "pce": return (.pcEngine, true)
+        // The six SuperGrafx games come as .pce too; Beetle SuperGrafx's own list of their checksums tells them apart.
+        case "pce": return isSuperGrafxCard(url) ? (GameSystem.superGrafx, true) : (GameSystem.pcEngine, true)
+        case "sgx": return (.superGrafx, true)
+        // The rest of the third batch.
+        case "vec": return (.vectrex, true)
+        case "mgw": return (.gameAndWatch, true)
+        case "chf": return (.channelF, true)
+        case "sv": return (.supervision, true)
+        case "duck": return (.megaDuck, true)
+        case "cart": return (.superCassetteVision, true)
+        case "p8": return (.pico8, true)
+        case "png": return url.lastPathComponent.lowercased().hasSuffix(".p8.png") ? (GameSystem.pico8, true) : nil
+        case "tic": return (.tic80, true)
+        case "wasm": return (.wasm4, true)
+        case "nx": return (.lowResNX, true)
+        case "hex", "arduboy": return (.arduboy, true)
+        case "uze": return (.uzebox, true)
+        case "v32": return (.vircon32, true)
+        case "lutro", "love": return (.lutro, true)
+        case "ch8", "sc8", "xo8": return (.chip8, true)
+        // The fourth batch's own extensions. Their .bin, .rom and disc images are shared with other systems.
+        case "myv": return (.myVision, true)
+        case "vms", "dci": return (.vmu, true)
+        case "uw8": return (.microW8, true)
+        case "gtr": return (.gameTank, true)
         case "a26": return (.atari2600, true)
         case "lnx", "lyx": return (.lynx, true)
         case "o": return isLynxHomebrew(url) ? (GameSystem.lynx, true) : nil
@@ -246,6 +421,8 @@ enum RomIdentifier {
             if ArcadeSets.isArcadeFile(url) { return ArcadeSets.set(for: url)?.isGame == true ? (GameSystem.arcade, true) : nil }
             // A MAME Neo Geo set the arcade core doesn't list still runs on Geolith, converted to .neo.
             if let other = ArcadeSets.otherSet(for: url), other.isNeoGeo { return (.neoGeo, true) }
+            // A NAOMI or Atomiswave set, which Flycast runs (NaomiSets).
+            if let board = NaomiSets.system(for: url) { return (board, true) }
             return DOSGames.isGame(url) ? (GameSystem.dos, true) : nil
         case "m3u":
             guard let discs = try? DiscFiles.companions(of: url), let first = discs.first else { return nil }
@@ -253,7 +430,7 @@ enum RomIdentifier {
             if let computer = computer(for: first) { return (computer.system, true) }
             // Only follow disc images here. A playlist can name itself or another playlist.
             if ["gcm", "gcz", "rvz", "wia", "iso", "ciso", "gdi", "cdi", "chd", "cue", "ccd"].contains(first.pathExtension.lowercased()),
-               let console = classify(first)?.system, [.gamecube, .dreamcast, .saturn, .segaCD, .pcEngine, .neoGeoCD, .pcfx, .ps2, .wii].contains(console) { return (console, true) }
+               let console = classify(first)?.system, [.gamecube, .dreamcast, .saturn, .segaCD, .pcEngine, .neoGeoCD, .pcfx, .ps2, .wii, .cd32, .cdi].contains(console) { return (console, true) }
             return (.ps1, true)
         case "chd":
             if isGDROM(url) { return (.dreamcast, true) }
@@ -289,6 +466,14 @@ enum RomIdentifier {
             if startsWithAudioThenData(cueTrackTypes(url)) { return (.pcEngine, true) }
             if let type = cueTrackTypes(url).first, type.hasPrefix("MODE1"), let first = (try? DiscFiles.companions(of: url))?.first,
                hasNeoGeoBootFile(first, sectorBytes: type.hasSuffix("2048") ? 2048 : 2352) { return (.neoGeoCD, true) }
+            // An Amiga CD32 (or CDTV) disc names its system in the ISO volume descriptor.
+            if let type = cueTrackTypes(url).first, type.hasPrefix("MODE1"), let first = (try? DiscFiles.companions(of: url))?.first,
+               isAmigaCD(first, sectorBytes: type.hasSuffix("2048") ? 2048 : 2352) { return (.cd32, true) }
+            // A CD-i disc names its standard ("CD-I ") in the disc label at sector 16.
+            if let type = cueTrackTypes(url).first, let first = (try? DiscFiles.companions(of: url))?.first,
+               isCDiDisc(first, mode2: type.hasPrefix("MODE2"), sectorBytes: type.hasSuffix("2048") || type.hasSuffix("2336") ? 2048 : 2352) {
+                return (.cdi, true)
+            }
             // PlayStation discs name their boot program in SYSTEM.CNF: BOOT2 on the PS2 (its CD games), BOOT on the PS1.
             // A disc with neither is still most likely a PS1 one, marked for the player to check.
             switch (try? DiscFiles.companions(of: url))?.first.flatMap(GameIdentifier.playStationSystem) {
@@ -345,6 +530,7 @@ enum RomIdentifier {
             return (.ps1, false)
         case "img":
             if let console = discConsole(url), [.ps1, .ps2].contains(console) { return (console, true) }
+            if isMacDiskImage(url) { return (.mac, true) }
             // A floppy or hard disk image: a PC boot sector (55 AA at its end) and no CD file system.
             if isPCDiskImage(url) { return (.dos, true) }
             return (.ps1, false)
@@ -468,6 +654,32 @@ enum RomIdentifier {
     /// A Neo Geo CD keeps its boot list, IPL.TXT, in the root directory of the ISO 9660 data track that opens the disc
     /// (as rcheevos finds it to identify these discs). `sectorBytes` is 2048 for a cooked track and 2352 for a raw one,
     /// whose sectors open with 16 bytes of sync and header.
+    /// An Amiga CD32 or CDTV disc: "CDTV" or "AMIGA" as the ISO 9660 system identifier.
+    private static func isAmigaCD(_ track: URL, sectorBytes: Int) -> Bool {
+        let skip = sectorBytes == 2352 ? 16 : 0
+        guard let volume = read(track, at: UInt64(16 * sectorBytes + skip), count: 40), volume.count == 40, volume[0] == 1,
+              Array(volume[1..<6]) == Array("CD001".utf8) else { return false }
+        let systemID = String(decoding: volume[8..<40], as: UTF8.self).uppercased()
+        return systemID.contains("CDTV") || systemID.contains("AMIGA")
+    }
+
+    /// A Philips CD-i disc: its disc label (sector 16) holds record type 1 and the standard identifier "CD-I ".
+    private static func isCDiDisc(_ track: URL, mode2: Bool, sectorBytes: Int) -> Bool {
+        let skip = sectorBytes == 2352 ? (mode2 ? 24 : 16) : 0
+        guard let label = read(track, at: UInt64(16 * sectorBytes + skip), count: 8), label.count == 8 else { return false }
+        return label[0] == 1 && Array(label[1..<6]) == Array("CD-I ".utf8)
+    }
+
+    /// The six SuperGrafx games, by the CRC-32 Beetle SuperGrafx knows them by (mednafen's pce_fast/pce.cpp, sgx_table).
+    private static let superGrafxCRCs: Set<String> = ["BEBFE042", "4C2126B0", "8C4588E2", "1F041166", "B486A8ED", "3B13AF61"]
+
+    private static func isSuperGrafxCard(_ url: URL) -> Bool {
+        // SuperGrafx cards are 512 KB to 1 MB; reading anything else would be for nothing.
+        let size = fileSize(url)
+        guard (256 << 10...(1 << 20) + 512).contains(size) else { return false }
+        return !superGrafxCRCs.isDisjoint(with: GameIdentifier.checksums(of: url, system: .pcEngine))
+    }
+
     private static func hasNeoGeoBootFile(_ track: URL, sectorBytes: Int) -> Bool {
         let skip = sectorBytes == 2352 ? 16 : 0
         func sector(_ index: Int) -> [UInt8]? { read(track, at: UInt64(index * sectorBytes + skip), count: 2048) }
@@ -666,7 +878,12 @@ enum RomIdentifier {
             if systemID.contains("PSP GAME") { return .psp }
             // PS1 discs say PLAYSTATION too; their SYSTEM.CNF names the program with BOOT rather than BOOT2.
             if systemID.contains("PLAYSTATION") { return GameIdentifier.playStationSystem(in: url) == .ps1 ? GameSystem.ps1 : GameSystem.ps2 }
+            // Amiga CD32 and CDTV discs.
+            if systemID.contains("CDTV") || systemID.contains("AMIGA") { return .cd32 }
         }
+        // A CD-i disc label: record type 1, then "CD-I ".
+        if let label = image.read(at: 0x8000, count: 6).map([UInt8].init), label.count == 6, label[0] == 1,
+           Array(label[1..<6]) == Array("CD-I ".utf8) { return .cdi }
         // The Saturn's and the Sega CD's boot headers open sector zero.
         if let head = image.read(at: 0, count: 32) { return segaDiscSystem([UInt8](head)) }
         return nil

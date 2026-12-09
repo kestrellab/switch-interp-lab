@@ -57,6 +57,10 @@ targets:
       - path: Cores/playjs
         type: folder
         buildPhase: resources
+      # EmuTOS 1.3 (GPL-2), the free TOS the Atari ST boots when the player hasn't added their own (Computers.prepareHatari).
+      - path: Cores/emutos
+        type: folder
+        buildPhase: resources
     postBuildScripts:
       # Core support files ship compressed and are unpacked on first use (BundledArchive.swift): PPSSPP's and
       # Dolphin's data folders, and the Wii U shared fonts. The Wii U game profiles stay as plain files.
@@ -246,6 +250,129 @@ targets:
         embed: true
         link: false
       - framework: Cores/easyrpg_libretro.xcframework
+        embed: true
+        link: false
+      # The second set of home computers (Tools/build_core_computers2.sh on cores/computers-2): Fuse (ZX Spectrum), Caprice32
+      # (Amstrad CPC), Atari800 (Atari 8-bit), Hatari (Atari ST), VICE xvic, x128, xplus4 and xpet, 81 (ZX81), Mini vMac
+      # (Macintosh), X Millennium (Sharp X1), Neko Project II Kai (PC-98) and AppleWin (Apple II).
+      - framework: Cores/fuse_libretro.xcframework
+        embed: true
+        link: false
+      - framework: Cores/cap32_libretro.xcframework
+        embed: true
+        link: false
+      - framework: Cores/atari800_libretro.xcframework
+        embed: true
+        link: false
+      - framework: Cores/hatari_libretro.xcframework
+        embed: true
+        link: false
+      - framework: Cores/vice_xvic_libretro.xcframework
+        embed: true
+        link: false
+      - framework: Cores/vice_x128_libretro.xcframework
+        embed: true
+        link: false
+      - framework: Cores/vice_xplus4_libretro.xcframework
+        embed: true
+        link: false
+      - framework: Cores/vice_xpet_libretro.xcframework
+        embed: true
+        link: false
+      - framework: Cores/81_libretro.xcframework
+        embed: true
+        link: false
+      - framework: Cores/minivmac_libretro.xcframework
+        embed: true
+        link: false
+      - framework: Cores/x1_libretro.xcframework
+        embed: true
+        link: false
+      - framework: Cores/np2kai_libretro.xcframework
+        embed: true
+        link: false
+      - framework: Cores/applewin_libretro.xcframework
+        embed: true
+        link: false
+      # The third batch (Tools/build_core_consoles3.sh on cores/consoles-3): Channel F, Odyssey², Game & Watch, Vectrex,
+      # Super Cassette Vision, SuperGrafx, Supervision, Mega Duck, SameBoy (a second Game Boy engine) and the fantasy
+      # consoles. The CD32 runs on PUAE and NAOMI and Atomiswave on Flycast.
+      - framework: Cores/freechaf_libretro.xcframework
+        embed: true
+        link: false
+      - framework: Cores/o2em_libretro.xcframework
+        embed: true
+        link: false
+      - framework: Cores/gw_libretro.xcframework
+        embed: true
+        link: false
+      - framework: Cores/vecx_libretro.xcframework
+        embed: true
+        link: false
+      - framework: Cores/emuscv_libretro.xcframework
+        embed: true
+        link: false
+      - framework: Cores/mednafen_supergrafx_libretro.xcframework
+        embed: true
+        link: false
+      - framework: Cores/potator_libretro.xcframework
+        embed: true
+        link: false
+      - framework: Cores/sameduck_libretro.xcframework
+        embed: true
+        link: false
+      - framework: Cores/sameboy_libretro.xcframework
+        embed: true
+        link: false
+      - framework: Cores/fake08_libretro.xcframework
+        embed: true
+        link: false
+      - framework: Cores/tic80_libretro.xcframework
+        embed: true
+        link: false
+      - framework: Cores/wasm4_libretro.xcframework
+        embed: true
+        link: false
+      - framework: Cores/lowresnx_libretro.xcframework
+        embed: true
+        link: false
+      - framework: Cores/arduous_libretro.xcframework
+        embed: true
+        link: false
+      - framework: Cores/uzem_libretro.xcframework
+        embed: true
+        link: false
+      - framework: Cores/vircon32_libretro.xcframework
+        embed: true
+        link: false
+      - framework: Cores/lutro_libretro.xcframework
+        embed: true
+        link: false
+      - framework: Cores/jaxe_libretro.xcframework
+        embed: true
+        link: false
+      - framework: Cores/zcdi_libretro.xcframework
+        embed: true
+        link: false
+      - framework: Cores/jollycv_libretro.xcframework
+        embed: true
+        link: false
+      - framework: Cores/vemulator_libretro.xcframework
+        embed: true
+        link: false
+      - framework: Cores/hyperscanemu_libretro.xcframework
+        embed: true
+        link: false
+      - framework: Cores/playdiaemu_libretro.xcframework
+        embed: true
+        link: false
+      - framework: Cores/uw8_libretro.xcframework
+        embed: true
+        link: false
+      - framework: Cores/gametank_libretro.xcframework
+        embed: true
+        link: false
+      - framework: Cores/uxn_libretro.xcframework
         embed: true
         link: false
       - framework: Cores/mgba_libretro.xcframework

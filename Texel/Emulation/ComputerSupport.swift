@@ -21,14 +21,16 @@ enum Computers {
         case .vice: name = "C64"
         case .puae: name = "Amiga"
         case .dosboxPure: name = "DOS"
-        default: return nil
+        default:
+            guard let second = secondSetSaveName(kind) else { return nil }
+            name = second
         }
         return support.appendingPathComponent("MemoryCards/\(name)/" + game.uuidString, isDirectory: true)
     }
 
     /// blueMSX reads its machines and databases from the system directory itself, so it gets a folder of its own there.
     static func systemFolder(for kind: LibretroCore.Kind) -> URL? {
-        kind == .blueMSX ? blueMSXFolder : nil
+        kind == .blueMSX ? blueMSXFolder : secondSetSystemFolder(kind)
     }
 
     // MARK: MSX
@@ -239,13 +241,13 @@ enum Computers {
             return ["dosbox_pure_mouse_input": "virtual", "dosbox_pure_voodoo_perf": "1", "dosbox_pure_savestate": "on",
                     "dosbox_pure_auto_mapping": "true"]
         default:
-            return [:]
+            return secondSetOptionDefaults(for: kind)
         }
     }
 
     /// Options that depend on the game file and on the player's own system files.
     static func optionDefaults(for kind: LibretroCore.Kind, file: URL) -> [String: String] {
-        guard kind == .puae else { return [:] }
+        guard kind == .puae else { return secondSetOptionDefaults(for: kind, file: file) }
         // The model PUAE picks for the file wants a Kickstart; with none, AROS (built in). When the player has only the
         // other machine's Kickstart, the machine follows it rather than falling back to AROS.
         let installed = Set(installedKickstarts)
@@ -258,7 +260,8 @@ enum Computers {
     }
 
     /// Why a computer game couldn't start, when it is something the player can fix.
-    static func loadProblem(for kind: LibretroCore.Kind, file: URL) -> String? {
+    static func loadProblem(for kind: LibretroCore.Kind, system: GameSystem, file: URL, model: String? = nil) -> String? {
+        if kind.isSecondComputer { return secondSetLoadProblem(for: kind, system: system, file: file, model: model) }
         let ext = file.pathExtension.lowercased()
         switch kind {
         case .blueMSX where ["dsk", "cas", "m3u"].contains(ext) && !hasMSXBIOS:
@@ -286,6 +289,7 @@ enum DOSGames {
         "nes", "sfc", "smc", "gb", "gbc", "gba", "nds", "n64", "z64", "v64", "md", "gen", "smd", "sms", "gg", "sg", "pce",
         "a26", "lnx", "ngp", "ngc", "ws", "wsc", "vb", "j64", "jag", "3ds", "cia", "nsp", "xci", "wbfs", "rvz", "gcz", "cso",
         "pbp", "adf", "adz", "dms", "d64", "t64", "crt", "mx1", "mx2", "neo",
+        "st", "msa", "stx", "atr", "xex", "tzx", "cdt", "woz", "d88", "hdm", "d98",
         "unif", "sgb", "ids", "tgc", "a78", "a52", "ngpc", "vboy", "zso",
     ]
 

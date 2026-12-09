@@ -381,8 +381,14 @@ final class ImportSession {
             result.problems.append(problem)
             return result
         }
+        // A NAOMI or Atomiswave BIOS set (naomi.zip, awbios.zip) or GD-ROM disc image (gdl-0001.chd): kept in System files.
+        if unit.root == nil, let note = NaomiSets.importSupportFile(unit.primary) {
+            result.problems.append(note)
+            return result
+        }
         // A MAME set the arcade core doesn't include (maddog.zip): say so, rather than unpacking its ROM chips as games.
-        if unit.root == nil, let other = ArcadeSets.otherSet(for: unit.primary), !other.isNeoGeo {
+        // NAOMI and Atomiswave sets run on Flycast (NaomiSets).
+        if unit.root == nil, let other = ArcadeSets.otherSet(for: unit.primary), !other.isNeoGeo, !NaomiSets.drivers.contains(other.driver) {
             result.problems.append(ArcadeSets.notIncludedMessage(for: other, file: unit.primary))
             return result
         }
@@ -511,11 +517,12 @@ final class ImportSession {
             let arcade = system == .arcade ? ArcadeSets.set(for: item.primary) : nil
             // Neo Geo cartridges: MAME's title for a file named after its set (mslug.neo), else the .neo header's name.
             let neoGeoTitle = system == .neoGeo ? NeoGeo.title(of: item.primary) : nil
+            let naomiTitle = system == .naomi || system == .atomiswave ? NaomiSets.title(of: item.primary) : nil
             // A game folder unpacked straight into the scratch folder (an engine game's ZIP holding its files at the top) is
             // named after the ZIP.
             let unpackedHere = item.root.map { $0.standardizedFileURL.path == folder.standardizedFileURL.path } == true
             let sourceName = URL(fileURLWithPath: source).deletingPathExtension().lastPathComponent
-            var title = vita?.title ?? arcade?.title ?? neoGeoTitle
+            var title = vita?.title ?? arcade?.title ?? neoGeoTitle ?? naomiTitle
                 ?? (unpackedHere ? RomIdentifier.cleanTitle(from: URL(fileURLWithPath: source)) : item.root.map(RomIdentifier.cleanTitle(fromFolder:)))
                 ?? RomIdentifier.cleanTitle(from: item.primary)
             if system == .nintendoSwitch, item.root == nil, SwitchPackage.isComplete(item.primary) == false {

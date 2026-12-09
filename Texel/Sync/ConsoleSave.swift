@@ -87,6 +87,31 @@ struct ConsoleSave {
             Self(id: "quake-save", title: "Quake save", root: "MemoryCards/Quake/" + id, path: [.name, .name], singleFile: true),
             Self(id: "wolf3d-save", title: "Wolfenstein 3D save", root: "MemoryCards/Wolf3D/" + id, path: [.name], singleFile: true),
             Self(id: "cavestory-save", title: "Cave Story save", root: "MemoryCards/CaveStory/" + id, path: [.name], singleFile: true),
+            // The second set: each game's own copies of its disks, which games save to (Computers.launchFile).
+            Self(id: "vic20-disk", title: "VIC-20 disk", root: "MemoryCards/VIC20/" + id + "/Disks",
+                 path: [.extensionOf(["d64", "d71", "d81", "g64", "x64"])], singleFile: true),
+            Self(id: "c128-disk", title: "Commodore 128 disk", root: "MemoryCards/C128/" + id + "/Disks",
+                 path: [.extensionOf(["d64", "d71", "d81", "g64", "x64"])], singleFile: true),
+            Self(id: "plus4-disk", title: "Plus/4 disk", root: "MemoryCards/Plus4/" + id + "/Disks",
+                 path: [.extensionOf(["d64", "d71", "d81", "g64", "x64"])], singleFile: true),
+            Self(id: "pet-disk", title: "PET disk", root: "MemoryCards/PET/" + id + "/Disks",
+                 path: [.extensionOf(["d64", "d80", "d82", "g64"])], singleFile: true),
+            Self(id: "cpc-disk", title: "Amstrad CPC disk", root: "MemoryCards/AmstradCPC/" + id + "/Disks",
+                 path: [.extensionOf(["dsk"])], singleFile: true),
+            Self(id: "appleii-disk", title: "Apple II disk", root: "MemoryCards/AppleII/" + id + "/Disks",
+                 path: [.extensionOf(["dsk", "do", "po", "nib", "woz", "2mg", "2img", "hdv"])], singleFile: true),
+            Self(id: "atari8bit-disk", title: "Atari 8-bit disk", root: "MemoryCards/Atari8bit/" + id + "/Disks",
+                 path: [.extensionOf(["atr", "xfd", "atx"])], singleFile: true),
+            Self(id: "atarist-disk", title: "Atari ST disk", root: "MemoryCards/AtariST/" + id + "/Disks",
+                 path: [.extensionOf(["st", "msa", "dim", "stx"])], singleFile: true),
+            Self(id: "mac-disk", title: "Macintosh disk", root: "MemoryCards/Mac/" + id + "/Disks",
+                 path: [.extensionOf(["dsk", "img", "hvf", "image"])], singleFile: true),
+            Self(id: "x1-disk", title: "Sharp X1 disk", root: "MemoryCards/X1/" + id + "/Disks",
+                 path: [.extensionOf(["d88", "88d", "2d", "2hd", "hdm", "xdf", "dup", "dx1"])], singleFile: true),
+            Self(id: "pc98-disk", title: "PC-98 disk", root: "MemoryCards/PC98/" + id + "/Disks",
+                 path: [.extensionOf(["d88", "88d", "d98", "98d", "fdi", "xdf", "hdm", "dup", "2hd", "nfd", "fdd", "hdi", "nhd", "thd", "hdd"])], singleFile: true),
+            // The third batch's engines' own files: Vircon32's memory card, fake-08's cart data, Uzebox EEPROM and the like.
+            Self(id: "more-save", title: "Game save", root: "MemoryCards/More/" + id, path: [.name], singleFile: true),
         ]
     }
 

@@ -177,19 +177,33 @@ private let inputPollCallback: RetroInputPoll = {
     session.pollPlayers()
 }
 
-private let inputStateCallback: RetroInputState = { port, device, index, id in
-    guard let session = activeSession, let input = session.playerInput(port) else { return 0 }
+private let inputStateCallback: RetroInputState = { port, requested, index, id in
+    guard let session = activeSession else { return 0 }
+    // A computer's keyboard and mouse, on whichever port the core reads them. Some computer cores (81) ask with the
+    // subclassed device they were given (RETRO_DEVICE_SUBCLASS), so for computers only the base device counts.
+    let device = session.computer != nil ? requested & 0xFF : requested
+    if let computer = session.computer {
+        if device == RetroDevice.keyboard { return computer.key(id) }
+        if device == RetroDevice.mouse { return port == 0 ? computer.mouse(id) : 0 }
+    }
+    guard let input = session.playerInput(port) else { return 0 }
     if device == RetroDevice.pointer && input.system == .vita {
         return input.vitaPointerValue(panel: index, id: id)
     }
     if device == RetroDevice.analog { return input.axis(stick: index, axis: id) }
     if device == RetroDevice.pointer { return session.usesPointer && index == 0 ? input.pointerValue(id: id) : 0 }
-    // A computer's keyboard; otherwise only the Jaguar's on-screen keypad presses keys, and with it closed (and on every
-    // other console) nothing is down.
-    if device == RetroDevice.keyboard { return session.computer?.key(id) ?? input.keypadKey(id) }
-    if device == RetroDevice.mouse { return port == 0 ? session.computer?.mouse(id) ?? 0 : 0 }
+    // Only the Jaguar's on-screen keypad presses keys; with it closed (and on every other console) nothing is down.
+    if device == RetroDevice.keyboard { return input.keypadKey(id) }
+    if device == RetroDevice.mouse { return 0 }
     // Arcade light-gun games: player 1's gun is the finger on the picture.
-    if device == RetroDevice.lightgun { return session.usesLightgun && port == 0 ? input.lightgunValue(id: id) : 0 }
+    if device == RetroDevice.lightgun {
+        guard session.usesLightgun && port == 0 else { return 0 }
+        // Flycast reads Start and the coin from the gun as well (its START and SELECT): the pad's Start and Select.
+        if input.system == .naomi || input.system == .atomiswave, id == 6 || id == 7 {
+            return input.current & (1 << (id == 6 ? 3 : 2)) != 0 ? 1 : 0
+        }
+        return input.lightgunValue(id: id)
+    }
     // Device 1 is the standard joypad.
     guard device == RetroDevice.joypad else { return 0 }
     if id == RetroDevice.joypadMask { return Int16(truncatingIfNeeded: input.current) }
@@ -325,7 +339,10 @@ final class EmulatorSession {
 
     private func connectPort(_ index: Int, core: LibretroCore) {
         let system = input.system
-        let type = system == .wii && core.kind == .dolphin ? wiiController.device(motionPlus: motionPlus) : core.kind.controllerDevice(for: system)
+        let type = system == .wii && core.kind == .dolphin ? wiiController.device(motionPlus: motionPlus)
+            // A NAOMI or Atomiswave gun game: player 1 holds the light gun (a finger on the picture).
+            : core.kind == .flycast && usesLightgun && index == 0 ? RetroDevice.lightgun
+            : Computers.portDevice(core.kind, port: index, joystick: gamePreferences.computerJoystick) ?? core.kind.controllerDevice(for: system)
         if index == 0 && type == nil { return }
         let connected = index == 0 || seats[index] != nil
         core.setControllerPortDevice?(UInt32(index), connected ? type ?? RetroDevice.joypad : 0)
@@ -591,7 +608,10 @@ final class EmulatorSession {
         #else
         let stillPicture = false
         #endif
-        guard let kind = stillPicture ? LibretroCore.Kind.mgba : LibretroCore.Kind.forSystem(game.system, file: fileURL) else {
+        // Game Boy games can choose SameBoy (with Super Game Boy borders) over mGBA in their settings.
+        let chosenEngine = [.gb, .gbc].contains(game.system) && GamePreferences.read(game.id).gameBoySameBoy == true
+            ? LibretroCore.Kind.sameboy : LibretroCore.Kind.forSystem(game.system, file: fileURL)
+        guard let kind = stillPicture ? LibretroCore.Kind.mgba : chosenEngine else {
             phase = .failed(String(format: "The %@ core isn't in this build yet.".localized, game.system.name))
             return
         }
@@ -638,6 +658,10 @@ final class EmulatorSession {
                 // PokeMini writes the console's EEPROM (.eep) to the save directory under the game's name when the game
                 // closes, so each game gets its own folder.
                 gameSaveDirectory = try CoreSaveDirectory(support.appendingPathComponent("MemoryCards/PokemonMini/" + game.id.uuidString))
+            } else if LibretroCore.Kind.thirdBatchSaveFolder.contains(kind) {
+                // The third batch's engines that write their own files to the save directory under the game's name
+                // (Vircon32's memory card, fake-08's cart data, Uzebox EEPROM...): each game gets its own folder.
+                gameSaveDirectory = try CoreSaveDirectory(support.appendingPathComponent("MemoryCards/More/" + game.id.uuidString))
             } else if let folder = Computers.saveFolder(for: kind, game: game.id) {
                 // Home computers: saves, disk writes and the cores' own files (Computers).
                 gameSaveDirectory = try CoreSaveDirectory(folder)
@@ -646,13 +670,21 @@ final class EmulatorSession {
                 gameSaveDirectory = try CoreSaveDirectory(folder)
             } else { gameSaveDirectory = nil }
             if kind == .blueMSX { Computers.prepareBlueMSX() }
+            // The machine the player chose for this game, on computers that offer one (Computers.modelChoices).
+            let computerPreferences = GamePreferences.read(game.id)
+            if kind.isSecondComputer { Computers.prepareSecondSet(kind, model: computerPreferences.computerModel) }
             if kind.isEngine { Engines.prepare(for: kind, saveFolder: Engines.saveFolder(for: kind, game: game.id)) }
             coreSystemDirectory = try (Computers.systemFolder(for: kind) ?? Engines.systemFolder(for: kind)).map { try CoreSaveDirectory($0) }
-            if let problem = Computers.loadProblem(for: kind, file: fileURL) ?? Engines.loadProblem(for: kind, file: fileURL) { throw LibretroError.guest(problem) }
-            // The file the core opens: a C64 game plays its own copy of its disks (Computers.c64WorkingCopy); a Quake
-            // folder without its id1 level is opened through one (Engines.launchURL).
-            let launchURL = kind == .vice ? Computers.c64WorkingCopy(of: fileURL, in: Computers.saveFolder(for: kind, game: game.id)!)
-                : Engines.launchURL(for: kind, file: fileURL)
+            if let problem = Computers.loadProblem(for: kind, system: game.system, file: fileURL, model: computerPreferences.computerModel)
+                ?? Engines.loadProblem(for: kind, file: fileURL) {
+                throw LibretroError.guest(problem)
+            }
+            // The file the core opens: a computer that writes to its disks plays the game's own copy of them (Computers.launchFile).
+            // A NAOMI or Atomiswave game opens from a folder beside its parent, BIOS and GD-ROM disc images (NaomiSets).
+            // A Quake folder without its id1 level is opened through one (Engines.launchURL).
+            let launchURL = kind == .flycast && [.naomi, .atomiswave].contains(game.system)
+                ? NaomiSets.stage(fileURL, gamesFolder: fileURL.deletingLastPathComponent().deletingLastPathComponent())
+                : kind.isComputer ? Computers.launchFile(for: kind, file: fileURL, game: game.id) : Engines.launchURL(for: kind, file: fileURL)
             // ScummVM takes typed keys and the mouse's right button (a two-finger tap) as a computer does.
             computer = kind.isComputer || kind == .scummvm ? ComputerInput() : nil
             if kind == .mame {
@@ -697,7 +729,8 @@ final class EmulatorSession {
             input.system = game.system
             usesReportedAspect = kind.usesReportedAspect || stillPicture
             usesPointer = kind.usesPointer
-            usesLightgun = kind == .mame && ArcadeSets.set(for: fileURL)?.usesLightgun == true
+            usesLightgun = (kind == .mame && ArcadeSets.set(for: fileURL)?.usesLightgun == true)
+                || (kind == .flycast && NaomiSets.usesLightgun(fileURL))
             runsCoreWorkOnThread = kind == .dolphin
             input.pointerCalibration = kind.pointerCalibration
             input.stickDrivesPointer = kind == .dolphin && game.system == .wii && wiiController != .classic
@@ -784,6 +817,8 @@ final class EmulatorSession {
             if kind != .flycast {
                 for index in 0..<playerCount { connectPort(index, core: core) }
             }
+            // A computer's keyboard on a port of its own (Fuse, 81), plugged in after the load, which 81 resets.
+            for keyboard in Computers.keyboardPorts(kind) { core.setControllerPortDevice?(keyboard.port, keyboard.device) }
             if directMetal, let layer {
                 hardwareLayer = layer
                 frameSize = layer.drawableSize
@@ -875,6 +910,31 @@ final class EmulatorSession {
         phase = .paused
         audio.flush()
         persistBatterySaveIfChanged()
+        flushCoreNVRAM()
+    }
+
+    /// MAME writes a game's NVRAM (CPS3 flash, settings, high scores) only when the game closes, and an app the system
+    /// ends in the background never closes it. Pausing, which leaving the app also does, writes the files that changed
+    /// (Tools/patches/mame-nvram-flush.patch). Off the main thread: a CPS3 game has tens of megabytes of flash to compare.
+    /// The background task keeps the app running until the files are written.
+    private func flushCoreNVRAM() {
+        guard let core, let flush = core.flushNVRAM else { return }
+        var task = UIBackgroundTaskIdentifier.invalid
+        task = UIApplication.shared.beginBackgroundTask(withName: "Arcade NVRAM") {
+            UIApplication.shared.endBackgroundTask(task)
+            task = .invalid
+        }
+        DispatchQueue.global(qos: .utility).async { [weak self] in
+            if let self {
+                self.coreLock.lock()
+                if !self.stopFlag, self.core === core { _ = flush() }
+                self.coreLock.unlock()
+            }
+            DispatchQueue.main.async {
+                if task != .invalid { UIApplication.shared.endBackgroundTask(task) }
+                task = .invalid
+            }
+        }
     }
 
     func resume() {

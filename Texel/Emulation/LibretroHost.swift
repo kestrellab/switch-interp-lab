@@ -42,7 +42,8 @@ extension LibretroCore.Kind {
 
     /// Cores that open the game file themselves. Their content is too large to load into memory first.
     var needsFullPath: Bool { self == .flycast || self == .vita || self == .mesen || self == .clownmdemu || self == .pceFast || self == .ngp || self == .pcsx || self == .armsx2 || self == .ppsspp || self == .play || self == .dolphin || self == .azahar
-        || self == .beetleSaturn || self == .yabause || self == .mame || self == .geolith || self == .freeintv || self == .pcfx || isComputer || isEngine }
+        || self == .beetleSaturn || self == .yabause || self == .mame || self == .geolith || self == .freeintv || self == .pcfx || isComputer
+        || Self.thirdBatchFullPath.contains(self) || isEngine }
 
     /// Cores whose console has a touch screen inside the game picture: touches on the picture reach the
     /// core as the libretro pointer device.
@@ -60,12 +61,17 @@ extension LibretroCore.Kind {
     /// Cores whose picture is not square-pixelled: the frame is shown at the aspect ratio the core
     /// reports (4:3 or 16:9 for a 640 x 528 Wii frame) instead of at its pixel size.
     var usesReportedAspect: Bool { [.flycast, .dolphin, .mesen, .mesens, .pcsx, .clownmdemu, .mupen, .beetleSaturn, .yabause, .gearsystem, .pceFast, .ngp, .wswan, .handy, .stella, .vb, .mame, .geolith, .virtualJaguar,
-                                                .prosystem, .a5200, .gearcoleco, .pcfx].contains(self) || isComputer || isEngine }
+                                                .prosystem, .a5200, .gearcoleco, .pcfx].contains(self) || isComputer
+        || Self.thirdBatchReportedAspect.contains(self) || isEngine }
 
     /// The device to plug into port 1 with `retro_set_controller_port_device`, for cores that start with
     /// nothing connected. Nil leaves the core's own default.
     func controllerDevice(for system: GameSystem) -> UInt32? {
         if self == .flycast || self == .armsx2 { return RetroDevice.joypad }
+        // PUAE gives the CD32's own pad (seven buttons) to a joypad plugged in once a CD32 disc has loaded.
+        if self == .puae && system == .cd32 { return RetroDevice.joypad }
+        // zcdi: the d-pad moves the CD-i's pointer and B and A are its two buttons.
+        if self == .zcdi { return RetroDevice.joypad }
         if self == .pcsx { return (2 << 8) | RetroDevice.analog } // PCSX DualShock
         // PrBoom's and TyrQuake's "modern" pad (an analog subclass): the left stick moves, the right stick turns and
         // looks. TyrQuake reads no pad at all until one is plugged in.
@@ -128,6 +134,9 @@ extension LibretroCore.Kind {
         case .gearcoleco:
             // A TV picture is 4:3 (the core's default is square pixels).
             return ["gearcoleco_aspect_ratio": "4:3 DAR"]
+        case .sameboy:
+            // Super Game Boy games start on the Super Game Boy, with their border and colours; the rest as a Game Boy or Game Boy Color.
+            return ["sameboy_model": "Auto (SGB)", "sameboy_border": "Super Game Boy only"]
         case .pokemini:
             // The bare 96 x 64 picture: Kestrel Lab's own screen effects draw the LCD, so the core's dot-matrix filter (and
             // the 4x picture it needs) is left off.
@@ -195,7 +204,7 @@ extension LibretroCore.Kind {
                 // (R3 taps), which a phone doesn't need: fingers touch the bottom screen directly.
                 "citra_analog_function": "c_stick",
             ]
-        case .blueMSX, .vice, .puae, .dosboxPure:
+        case _ where isComputer:
             return Computers.optionDefaults(for: self)
         case .scummvm, .prboom, .tyrquake, .ecwolf, .nxengine, .easyrpg:
             return Engines.optionDefaults(for: self)
@@ -249,8 +258,18 @@ extension LibretroCore.Kind {
             // Its VR option (on by default) would hand both eyes to a frontend that shows stereo; this one doesn't.
             return ["vb_3dmode": "anaglyph", "vb_anaglyph_preset": "disabled", "vb_color_mode": "black & red",
                     "vb_vr": "disabled", "vb_right_analog_to_digital": "enabled"]
-        case .puae:
-            // AROS without a Kickstart of the player's own (Computers).
+        case .zcdi:
+            // zcdi starts on the NTSC BIOS (cdi200.rom); with only the PAL one (cdi220b.rom) in System files, on that.
+            let folder = URL.applicationSupportDirectory.appending(path: "System", directoryHint: .isDirectory)
+            let ntsc = FileManager.default.fileExists(atPath: folder.appending(path: "cdi200.rom").path)
+            let pal = FileManager.default.fileExists(atPath: folder.appending(path: "cdi220b.rom").path)
+            return ["zcdi_preferred_bios": !ntsc && pal ? "pal" : "ntsc"]
+        case .puae where system == .cd32:
+            // A CD32 disc starts on a CD32 (PUAE's preset: Kickstart 3.1 with its extended ROM, the CD32 pad), never AROS,
+            // which can't run CD32 games; the player's own kick40060.CD32 and kick40060.CD32.ext are in System files.
+            return ["puae_model": "CD32", "puae_model_cd": "CD32", "puae_kickstart": "auto"]
+        case _ where isComputer:
+            // PUAE: AROS without a Kickstart of the player's own; the second set's machine and video choices (Computers).
             return Computers.optionDefaults(for: self, file: file)
         case .mame:
             // Light-gun games (American Laser Games, Laser Ghost...) read the libretro light gun, which a finger on the

@@ -155,6 +155,12 @@ extension SystemFile {
         case .msxBIOS: return existing(installed.map { Computers.msxROMFolder.appending(path: $0) })
         // VICE reads the C64's ROMs from vice/C64 and vice/DRIVES inside the System folder.
         case .c64ROMs: return existing(installed.map { Computers.c64ROMURL($0) })
+        // The second set of computers keeps each ROM in its core's own folder (Computers.roms(for:)).
+        case .vic20ROMs, .c128ROMs, .plus4ROMs, .petROMs, .spectrumROMs, .atari8bitROMs, .atariSTTOS, .macROM, .x1ROM, .pc98BIOS, .appleIIROMs:
+            let roms = computerSystem.map(Computers.roms(for:)) ?? []
+            return existing(installed.map { name in roms.first { $0.file == name }?.url ?? Computers.np2kaiFolder.appendingPathComponent(name) })
+        // Flycast reads the boards' BIOS sets from System/dc; the disc images are kept in NAOMI/disks.
+        case .naomiBIOS: return existing(NaomiSets.installedBIOS.map { NaomiSets.biosFolder.appending(path: $0) }) + NaomiSets.installedDisks
         default:
             // BIOS files kept in the shared System folder under the names `installed` lists.
             return existing(installed.map { Self.system.appending(path: $0) })

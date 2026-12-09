@@ -1,7 +1,7 @@
 import SwiftUI
 import UIKit
 
-/// A full keyboard over the game for the home computers (MSX, Commodore 64, Amiga, DOS), opened with the keyboard button
+/// A full keyboard over the game for the home computers (MSX, the Commodores, Amiga, DOS, Atari, Amstrad, Mac, Apple II, the Japanese PCs; the Sinclairs get their own 40 keys), opened with the keyboard button
 /// at the top of the screen. A PC layout, with a top row of the machine's own keys (the C64's RUN/STOP and RESTORE, the
 /// MSX's STOP and SELECT, the Amiga's Help, function keys). Shift, Ctrl, Alt and the machine's modifier keys stay down
 /// after a tap until the next key, so one finger can type a capital or a Ctrl combination; a second tap lets go.
@@ -89,7 +89,27 @@ struct ComputerKeyboard: View {
         numbers.map { Key(label: "F\($0)", code: RetroKey.f($0)) }
     }
 
+    /// The Sinclair machines' own 40-key layout: four rows of ten, as printed on the Spectrum and ZX81.
+    private static func sinclairRows(for system: GameSystem) -> [[Key]] {
+        let shift = Key(label: system == .zx81 ? "SHIFT" : "CAPS", code: RetroKey.leftShift, width: 1.3, sticky: true)
+        let top: [Key] = system == .zx81
+            // 81: RUBOUT is Backspace (SHIFT 0).
+            ? [Key(label: "RUBOUT", code: RetroKey.backspace, width: 2)]
+            // Fuse: EDIT is Esc (CAPS 1), DELETE Backspace (CAPS 0), the cursor keys CAPS 5 to 8.
+            : [Key(label: "EDIT", code: RetroKey.escape, width: 1.4), Key(label: "DELETE", code: RetroKey.backspace, width: 1.6),
+               Key(label: "←", code: RetroKey.left), Key(label: "↓", code: RetroKey.down), Key(label: "↑", code: RetroKey.up),
+               Key(label: "→", code: RetroKey.right)]
+        let lower: [Key] = [shift] + letters("zxcvbnm")
+            + (system == .zx81 ? [Key(label: ".", code: 46), Key(label: ",", code: 44)]
+                               : [Key(label: "SYM", code: RetroKey.leftControl, width: 1.2, sticky: true)])
+            + [Key(label: "SPACE", code: RetroKey.space, width: 1.6)]
+        return [top, letters("1234567890"), letters("qwertyuiop"),
+                letters("asdfghjkl") + [Key(label: system == .zx81 ? "NEW LINE" : "ENTER", code: RetroKey.returnKey, width: 1.8)],
+                lower]
+    }
+
     static func rows(for system: GameSystem) -> [[Key]] {
+        if system == .zxSpectrum || system == .zx81 { return sinclairRows(for: system) }
         let esc = Key(label: "Esc", code: RetroKey.escape)
         let top: [Key]
         switch system {
@@ -108,6 +128,34 @@ struct ComputerKeyboard: View {
         case .amiga:
             // PUAE: Help is Insert.
             top = [esc] + function(Array(1...10)) + [Key(label: "Del", code: RetroKey.delete), Key(label: "Help", code: RetroKey.insert, width: 1.2)]
+        case .vic20, .c128, .plus4, .pet:
+            // VICE, symbolic keymap, as the C64.
+            top = [Key(label: "RUN/STOP", code: RetroKey.escape, width: 1.8), Key(label: "RESTORE", code: RetroKey.pageUp, width: 1.7),
+                   Key(label: "CLR/HOME", code: RetroKey.home, width: 1.8), Key(label: "£", code: 92), Key(label: "←", code: 96)]
+                + function(system == .pet ? [] : [1, 3, 5, 7])
+        case .amstradCPC:
+            // Caprice32: CLR is Delete, COPY Alt; the function keys are the number pad's f0 to f9.
+            top = [esc] + function(Array(1...9)) + [Key(label: "CLR", code: RetroKey.delete), Key(label: "COPY", code: RetroKey.leftAlt, width: 1.3)]
+        case .atari8bit:
+            // Atari800: Option, Select and Start on F2 to F4, Reset F5, Help F6, Break Pause, Clear Home.
+            top = [esc, Key(label: "OPTION", code: RetroKey.f(2), width: 1.5), Key(label: "SELECT", code: RetroKey.f(3), width: 1.5),
+                   Key(label: "START", code: RetroKey.f(4), width: 1.5), Key(label: "RESET", code: RetroKey.f(5), width: 1.4),
+                   Key(label: "HELP", code: RetroKey.f(6), width: 1.3), Key(label: "BREAK", code: RetroKey.pause, width: 1.4),
+                   Key(label: "CLEAR", code: RetroKey.home, width: 1.4), Key(label: "INS", code: RetroKey.insert),
+                   Key(label: "DEL", code: RetroKey.delete)]
+        case .atariST:
+            // Hatari: Undo is End, Help F11.
+            top = [esc] + function(Array(1...10)) + [Key(label: "Undo", code: RetroKey.end, width: 1.2), Key(label: "Help", code: RetroKey.f(11), width: 1.2),
+                                                    Key(label: "Del", code: RetroKey.delete)]
+        case .mac:
+            // Mini vMac: Command is Alt, Control Ctrl.
+            top = [esc] + function(Array(1...8)) + [Key(label: "Del", code: RetroKey.delete),
+                                                   Key(label: "⌘", code: RetroKey.leftAlt, width: 1.3, sticky: true)]
+        case .appleII:
+            // AppleWin: Reset is End; the Open and Solid Apple keys are Alt.
+            top = [esc, Key(label: "RESET", code: RetroKey.end, width: 1.5),
+                   Key(label: "Open Apple", code: RetroKey.leftAlt, width: 1.6, sticky: true),
+                   Key(label: "Solid Apple", code: RetroKey.rightAlt, width: 1.6, sticky: true), Key(label: "Del", code: RetroKey.delete)]
         default:
             top = [esc] + function(Array(1...12))
         }

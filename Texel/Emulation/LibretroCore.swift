@@ -141,9 +141,94 @@ final class LibretroCore {
         case puae = "puae_libretro"
         /// DOS: DOSBox Pure.
         case dosboxPure = "dosbox_pure_libretro"
+        // The second set of home computers (cores/computers-2).
+        /// ZX Spectrum: Fuse, with Amstrad's ROMs built in (Amstrad allows them to be shared).
+        case fuse = "fuse_libretro"
+        /// Amstrad CPC: Caprice32, its ROMs built in.
+        case cap32 = "cap32_libretro"
+        /// Atari 400/800, XL and XE: Atari800, on Altirra's free OS and BASIC when there are no ROMs of the player's own.
+        case atari800 = "atari800_libretro"
+        /// Atari ST and STE: Hatari, booting EmuTOS (bundled) or the player's own TOS.
+        case hatari = "hatari_libretro"
+        /// VIC-20, Commodore 128, Plus/4 and PET: VICE's other machines, like x64sc built without Commodore's ROMs.
+        case viceVIC20 = "vice_xvic_libretro"
+        case viceC128 = "vice_x128_libretro"
+        case vicePlus4 = "vice_xplus4_libretro"
+        case vicePET = "vice_xpet_libretro"
+        /// ZX81: 81 (EightyOne), its ROM built in.
+        case zx81 = "81_libretro"
+        /// Macintosh: Mini vMac (a Mac II), on the player's own ROM.
+        case minivmac = "minivmac_libretro"
+        /// Sharp X1: X Millennium, on the player's own IPL ROM.
+        case xmil = "x1_libretro"
+        /// NEC PC-9801: Neko Project II Kai, on the player's own BIOS.
+        case np2kai = "np2kai_libretro"
+        /// Apple II, II+ and IIe: AppleWin, on the player's own ROMs.
+        case applewin = "applewin_libretro"
+
+        // MARK: The third batch (ThirdBatch.swift; Tools/build_core_consoles3.sh on cores/consoles-3)
+        /// Fairchild Channel F: FreeChaF, with the player's own BIOS.
+        case freechaf = "freechaf_libretro"
+        /// Magnavox Odyssey² and Philips Videopac: O2EM, with the player's own BIOS.
+        case o2em = "o2em_libretro"
+        /// Game & Watch: gw-libretro, which plays the .mgw packages made from MAME's artwork and simulations.
+        case gw = "gw_libretro"
+        /// Vectrex: vecx.
+        case vecx = "vecx_libretro"
+        /// Epoch Super Cassette Vision: EmuSCV, with the player's own BIOS.
+        case emuscv = "emuscv_libretro"
+        /// PC Engine SuperGrafx: Beetle SuperGrafx (only SuperGrafx games: PC Engine games stay on Beetle PCE Fast).
+        case supergrafx = "mednafen_supergrafx_libretro"
+        /// Watara Supervision: Potator.
+        case potator = "potator_libretro"
+        /// Mega Duck / Cougar Boy: SameDuck.
+        case sameduck = "sameduck_libretro"
+        /// Game Boy and Game Boy Color, the second engine a game can choose (with Super Game Boy borders): SameBoy.
+        case sameboy = "sameboy_libretro"
+        /// PICO-8 carts: fake-08.
+        case fake08 = "fake08_libretro"
+        /// TIC-80.
+        case tic80 = "tic80_libretro"
+        /// WASM-4.
+        case wasm4 = "wasm4_libretro"
+        /// LowRes NX.
+        case lowresnx = "lowresnx_libretro"
+        /// Arduboy: Arduous.
+        case arduous = "arduous_libretro"
+        /// Uzebox: Uzem.
+        case uzem = "uzem_libretro"
+        /// Vircon32.
+        case vircon32 = "vircon32_libretro"
+        /// Lutro (LÖVE-style Lua games).
+        case lutro = "lutro_libretro"
+        /// CHIP-8, SUPER-CHIP and XO-CHIP: JAXE.
+        case jaxe = "jaxe_libretro"
+
+        // MARK: The fourth batch (Tools/build_core_consoles4.sh on cores/consoles-4)
+        /// Philips CD-i: zcdi, with the player's own CD-i BIOS.
+        case zcdi = "zcdi_libretro"
+        /// VTech CreatiVision (with the player's own BIOS) and Nichibutsu My Vision: JollyCV.
+        case jollycv = "jollycv_libretro"
+        /// The Dreamcast's Visual Memory Unit: VeMUlator.
+        case vemulator = "vemulator_libretro"
+        /// Mattel HyperScan: HyperScanEmu.
+        case hyperscanemu = "hyperscanemu_libretro"
+        /// Bandai Playdia: PlaydiaEmu.
+        case playdiaemu = "playdiaemu_libretro"
+        /// MicroW8.
+        case uw8 = "uw8_libretro"
+        /// GameTank.
+        case gametank = "gametank_libretro"
+        /// Uxn / Varvara.
+        case uxn = "uxn_libretro"
 
         /// The computer cores: a keyboard device, disk control and, for some, a mouse.
-        var isComputer: Bool { self == .blueMSX || self == .vice || self == .puae || self == .dosboxPure }
+        var isComputer: Bool { self == .blueMSX || self == .vice || self == .puae || self == .dosboxPure || isSecondComputer }
+        var isSecondComputer: Bool {
+            [.fuse, .cap32, .atari800, .hatari, .viceVIC20, .viceC128, .vicePlus4, .vicePET, .zx81, .minivmac, .xmil, .np2kai, .applewin].contains(self)
+        }
+        /// VICE, any machine: the same options, ROM folder and disk handling.
+        var isVICE: Bool { [.vice, .viceVIC20, .viceC128, .vicePlus4, .vicePET].contains(self) }
 
         // MARK: Game engines
         /// Point-and-click adventures and more: ScummVM (built without its cloud, network and OpenGL parts).
@@ -243,7 +328,21 @@ final class LibretroCore {
             case .wolf3d: .ecwolf
             case .caveStory: .nxengine
             case .rpgMaker: .easyrpg
-            default: nil
+            case .zxSpectrum: .fuse
+            case .amstradCPC: .cap32
+            case .atari8bit: .atari800
+            case .atariST: .hatari
+            case .vic20: .viceVIC20
+            case .c128: .viceC128
+            case .plus4: .vicePlus4
+            case .pet: .vicePET
+            case .zx81: .zx81
+            case .mac: .minivmac
+            case .x1: .xmil
+            case .pc98: .np2kai
+            case .appleII: .applewin
+            // The third batch and the fantasy consoles (ThirdBatch.swift).
+            default: thirdBatch(system)
             }
         }
     }
@@ -293,6 +392,8 @@ final class LibretroCore {
     let setVitaSKUFlag: (@convention(c) (UInt32) -> Void)?
     /// The real length of the state the last `serialize` wrote.
     let stateSize: (@convention(c) () -> UInt64)?
+    /// MAME only (Tools/patches/mame-nvram-flush.patch): writes the running game's NVRAM files that changed.
+    let flushNVRAM: (@convention(c) () -> Bool)?
 
     init(kind: Kind) throws {
         self.kind = kind
@@ -345,6 +446,7 @@ final class LibretroCore {
         setVitaSystemRoot = optional("texel_vita_set_system_root")
         setVitaSKUFlag = optional("texel_vita_set_sku_flag")
         stateSize = optional("texel_play_state_size")
+        flushNVRAM = optional("retro_kestrel_nvram_flush")
     }
 
     #if DEBUG
@@ -388,6 +490,7 @@ final class LibretroCore {
         setVitaSystemRoot = nil
         setVitaSKUFlag = nil
         stateSize = nil
+        flushNVRAM = nil
     }
     #endif
 

@@ -139,12 +139,18 @@ final class RetroAchievements {
         // Home computers: MSX (blueMSX) and DOS (DOSBox Pure). RetroAchievements has no Commodore 64 or Amiga sets.
         case .msx: 29
         case .dos: 26
+        // The second set: the computers this rcheevos can hash (Amstrad CPC, Apple II, ZX Spectrum), on cores that give it the
+        // machine's RAM (Caprice32, AppleWin, Fuse).
+        case .amstradCPC: 37
+        case .appleII: 38
+        case .zxSpectrum: 59
         default: nil
         }
     }
 
     static let supportedSystems: [GameSystem] = [.atari2600, .intellivision, .colecoVision, .nes, .sg1000, .masterSystem, .atari7800, .snes, .pcEngine, .gb, .lynx, .jaguar, .gameGear, .virtualBoy, .gbc, .ngp, .wonderSwan, .gba, .genesis, .segaCD, .saturn, .pcfx, .n64, .ps1, .nds, .psp, .dreamcast, .neoGeoCD, .pokemonMini,
-                                                  .ps2, .gamecube, .wii, .arcade, .neoGeo, .msx, .dos]
+                                                  .ps2, .gamecube, .wii, .arcade, .neoGeo, .msx, .dos,
+                                                  .amstradCPC, .appleII, .zxSpectrum]
 
     /// The console rcheevos hashes this file as: PC Engine CD discs (.cue, .chd, .m3u) are a console of their own.
     static func consoleID(for system: GameSystem, file: URL) -> UInt32? {

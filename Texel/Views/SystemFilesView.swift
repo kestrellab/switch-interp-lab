@@ -16,8 +16,41 @@ enum SystemFile: String, CaseIterable, Identifiable {
     case msxBIOS, amigaKickstart
     /// The Commodore 64's KERNAL, BASIC, character and 1541 ROMs: needed, as VICE is built without Commodore's.
     case c64ROMs
+    /// The second set of home computers: Commodore's ROMs for the VIC-20, C128, Plus/4 and PET, the Mac II ROM, the X1's
+    /// IPL ROM and the Apple II's ROMs (needed); the PC-98's BIOS and font (recommended); the Pentagon's ROMs for
+    /// Spectrum TR-DOS disks, the Atari 8-bit's OS and BASIC and the Atari ST's TOS (optional: free ones are built in).
+    case vic20ROMs, c128ROMs, plus4ROMs, petROMs, spectrumROMs, atari8bitROMs, atariSTTOS, macROM, x1ROM, pc98BIOS, appleIIROMs
+    /// The third batch: the consoles whose engine has no free BIOS, and the NAOMI and Atomiswave boards' BIOS sets and discs.
+    case odyssey2BIOS, channelFBIOS, scvBIOS, cd32ROMs, naomiBIOS
+    /// The Famicom Disk System's BIOS, for .fds games on Mesen.
+    case fdsBIOS
+    /// The fourth batch: the CD-i's BIOS (and the Digital Video Cartridge's ROM) and the CreatiVision's BIOS.
+    case cdiBIOS, creatiVisionBIOS
 
     var id: String { rawValue }
+
+    /// The computer of the second set whose ROMs these are (`Computers.roms(for:)`), or nil.
+    var computerSystem: GameSystem? {
+        switch self {
+        case .vic20ROMs: .vic20
+        case .c128ROMs: .c128
+        case .plus4ROMs: .plus4
+        case .petROMs: .pet
+        case .spectrumROMs: .zxSpectrum
+        case .atari8bitROMs: .atari8bit
+        case .atariSTTOS: .atariST
+        case .macROM: .mac
+        case .x1ROM: .x1
+        case .pc98BIOS: .pc98
+        case .appleIIROMs: .appleII
+        default: nil
+        }
+    }
+
+    /// The file for a computer of the second set, if it takes any.
+    static func computerROMs(for system: GameSystem) -> SystemFile? {
+        allCases.first { $0.computerSystem == system }
+    }
 
     var system: GameSystem {
         switch self {
@@ -46,6 +79,16 @@ enum SystemFile: String, CaseIterable, Identifiable {
         case .msxBIOS: .msx
         case .amigaKickstart: .amiga
         case .c64ROMs: .c64
+        case .vic20ROMs, .c128ROMs, .plus4ROMs, .petROMs, .spectrumROMs, .atari8bitROMs, .atariSTTOS, .macROM, .x1ROM, .pc98BIOS, .appleIIROMs:
+            computerSystem ?? .c64
+        case .odyssey2BIOS: .odyssey2
+        case .channelFBIOS: .channelF
+        case .scvBIOS: .superCassetteVision
+        case .cd32ROMs: .cd32
+        case .naomiBIOS: .naomi
+        case .fdsBIOS: .nes
+        case .cdiBIOS: .cdi
+        case .creatiVisionBIOS: .creatiVision
         }
     }
 
@@ -79,6 +122,25 @@ enum SystemFile: String, CaseIterable, Identifiable {
         case .msxBIOS: "MSX2+ BIOS"
         case .amigaKickstart: "Kickstart"
         case .c64ROMs: "C64 ROMs (KERNAL, BASIC, character, 1541)"
+        case .vic20ROMs: "VIC-20 ROMs (KERNAL, BASIC, character, 1541)"
+        case .c128ROMs: "C128 ROMs (KERNAL, BASIC, character, C64, 1571)"
+        case .plus4ROMs: "Plus/4 ROMs (KERNAL, BASIC, 3-plus-1, 1541)"
+        case .petROMs: "PET ROMs (KERNAL, BASIC, editor, character)"
+        case .spectrumROMs: "Pentagon and TR-DOS ROMs"
+        case .atari8bitROMs: "OS and BASIC ROMs"
+        case .atariSTTOS: "TOS"
+        case .macROM: "Mac II ROM (MacII.ROM)"
+        case .x1ROM: "IPL ROM (IPLROM.X1)"
+        case .pc98BIOS: "BIOS and font"
+        case .appleIIROMs: "Apple II ROMs"
+        case .odyssey2BIOS: "BIOS (o2rom.bin)"
+        case .channelFBIOS: "BIOS (sl31253.bin, sl31254.bin)"
+        case .scvBIOS: "BIOS (upd7801g.s01)"
+        case .cd32ROMs: "Kickstart (kick40060.CD32, .ext)"
+        case .naomiBIOS: "BIOS sets and GD-ROM discs"
+        case .fdsBIOS: "Disk System BIOS (disksys.rom)"
+        case .cdiBIOS: "BIOS (cdi200.rom, cdi220b.rom, vmpega.rom)"
+        case .creatiVisionBIOS: "BIOS (bioscv.rom)"
         }
     }
 
@@ -88,6 +150,10 @@ enum SystemFile: String, CaseIterable, Identifiable {
         switch self {
         case .switchKeys, .ps2BIOS, .neoGeoBIOS, .neoGeoCDBIOS: .required
         case .intellivisionBIOS, .colecoBIOS, .pcfxBIOS, .c64ROMs: .required
+        case .vic20ROMs, .c128ROMs, .plus4ROMs, .petROMs, .macROM, .x1ROM, .appleIIROMs: .required
+        case .pc98BIOS: .recommended
+        case .odyssey2BIOS, .channelFBIOS, .scvBIOS, .cd32ROMs, .naomiBIOS: .required
+        case .cdiBIOS, .creatiVisionBIOS: .required
         case .switchFirmware, .atari5200BIOS: .recommended
         default: .optional
         }
@@ -123,12 +189,39 @@ enum SystemFile: String, CaseIterable, Identifiable {
         case .pokemonMiniBIOS: "Not needed: Kestrel Lab's engine includes a free replacement. The 4 KB original from your own Pokémon Mini shows the console's own start-up."
         case .msxBIOS: "Only for disks and tapes: cartridges run on C-BIOS, a free MSX BIOS included with Kestrel Lab. Three files from your own MSX2+, with blueMSX's names: MSX2P.rom, MSX2PEXT.rom and PANASONICDISK.rom."
         case .c64ROMs: "Needed for Commodore 64 games: the KERNAL (8 KB), BASIC (8 KB) and character (4 KB) ROMs from your own C64, and the 16 KB 1541 drive ROM for disks. Kestrel Lab doesn't include them. VICE's names (kernal-901227-03.bin and so on) or any name with kernal, basic or chargen in it work."
+        case .vic20ROMs: "Needed for VIC-20 games: the KERNAL (8 KB, the PAL kernal.901486-07), BASIC (8 KB) and character (4 KB) ROMs from your own VIC-20, and the 16 KB 1541 drive ROM for disks. Kestrel Lab doesn't include them. VICE's names or names with the part number work."
+        case .c128ROMs: "Needed for Commodore 128 games: the C128's KERNAL, BASIC low and high (16 KB each) and character ROM (8 KB), the C64 BASIC and KERNAL (8 KB each; the C64 ROMs you added are used), and the 32 KB 1571 drive ROM for disks. Use VICE's names (kernal-318020-05.bin and so on) or names with the part number."
+        case .plus4ROMs: "Needed for Plus/4 games: the KERNAL and BASIC (16 KB each, kernal-318004-05.bin and basic-318006-01.bin) and the two 3-plus-1 ROMs (317053 and 317054), and the 1541 drive ROM for disks. Use VICE's names or names with the part number."
+        case .petROMs: "Needed for PET games, which run on a PET 8032: the BASIC 4 (12 KB), KERNAL 4 (4 KB), 80-column editor and character ROMs (2 KB each), and the 2031 drive ROM for disks. Use VICE's names or names with the part number."
+        case .spectrumROMs: "Only for TR-DOS disks (.trd, .scl), which run on a Pentagon 128: 128p-0.rom, 128p-1.rom and trdos.rom. Every other Spectrum game runs on the ROMs built in, which Amstrad lets anyone share."
+        case .atari8bitROMs: "Not needed: games start on Altirra's free OS and BASIC, included. Atari's own from your computer (ATARIXL.ROM, 16 KB; ATARIOSB.ROM, 10 KB; ATARIBAS.ROM, 8 KB) help the few games that only run on them."
+        case .atariSTTOS: "Not needed: games start on EmuTOS, a free TOS included with Kestrel Lab. A TOS from your own ST (192 KB for TOS 1, 256 KB for TOS 1.62 or 2.06) runs the few games EmuTOS doesn't."
+        case .macROM: "Needed for Macintosh games: the 256 KB ROM of a Macintosh II from your own Mac (MacII.ROM). Kestrel Lab emulates a Mac II, which runs System 6 and 7 and black-and-white and color games."
+        case .x1ROM: "Needed for Sharp X1 games: the IPL ROM from your own X1 (IPLROM.X1)."
+        case .pc98BIOS: "Recommended: games can start without them on a simulated BIOS, but text needs the font. From your own PC-98, with Neko Project II's names: font.rom (or font.bmp), bios.rom, itf.rom and sound.rom."
+        case .appleIIROMs: "Needed for Apple II games: Apple2e_Enhanced.rom (16 KB) and Apple2e_Enhanced_Video.rom (4 KB) from your own Apple IIe, and DISK2.rom (256 bytes, the Disk II controller) for disks. For an Apple II Plus, Apple2_Plus.rom and Apple2_Video.rom. AppleWin's names work."
+        case .odyssey2BIOS: "Needed for Odyssey² and Videopac games: the 1 KB BIOS from your own console (o2rom.bin). c52.bin (Videopac+ G7000), g7400.bin and jopac.bin (G7400) can be added too."
+        case .channelFBIOS: "Needed for Channel F games: the two 1 KB ROMs from your own console, sl31253.bin and sl31254.bin (sl90025.bin is the Channel F II's first ROM). Add both."
+        case .scvBIOS: "Needed for Super Cassette Vision games: the 4 KB internal ROM of your own console's uPD7801G (upd7801g.s01)."
+        case .cd32ROMs: "Needed for Amiga CD32 games: the CD32's Kickstart 3.1 (kick40060.CD32) and its extended ROM (kick40060.CD32.ext), each 512 KB, from your own CD32. AROS can't run CD32 games."
+        case .naomiBIOS: "Needed for NAOMI and Atomiswave games: MAME's BIOS sets from your own board, zipped: naomi.zip (naomi2.zip for NAOMI 2 games, hod2bios.zip, f355bios.zip, airlbios.zip for those games) and awbios.zip for the Atomiswave. GD-ROM games also need their disc image, named as MAME names it (gdl-0001.chd)."
+        case .fdsBIOS: "Needed for Famicom Disk System games (FDS): the 8 KB BIOS from your own Disk System. Cartridge games don't need it."
+        case .cdiBIOS: "Needed for CD-i games: the 512 KB system ROM from your own CD-i player, cdi200.rom (a Mono-I NTSC player) or cdi220b.rom (PAL). Films and games that need the Digital Video Cartridge also need its 256 KB ROM (vmpega.rom)."
+        case .creatiVisionBIOS: "Needed for CreatiVision games: the 2 KB BIOS from your own console (bioscv.rom). My Vision games need nothing."
         case .amigaKickstart: "Not needed: games start on AROS, a free replacement. Some games only run on the real one, from your own Amiga: Kickstart 1.3 (kick34005.A500) for floppy games, 3.1 (kick40068.A1200) for WHDLoad and hard disk games."
         }
     }
 
     var allowsMultiple: Bool { self == .ps2BIOS || self == .dsBIOS || self == .ps1BIOS || self == .saturnBIOS || self == .pceSystemCard || self == .n3dsSeeds || self == .arcadeBIOS
-        || self == .neoGeoBIOS || self == .neoGeoCDBIOS || self == .intellivisionBIOS || self == .msxBIOS || self == .amigaKickstart || self == .c64ROMs }
+        || self == .neoGeoBIOS || self == .neoGeoCDBIOS || self == .intellivisionBIOS || self == .msxBIOS || self == .amigaKickstart || self == .c64ROMs
+        || self == .odyssey2BIOS || self == .channelFBIOS || self == .cd32ROMs || self == .naomiBIOS || self == .cdiBIOS || takesSeveralComputerROMs }
+    /// The second set's machines that need several ROM files (not the ST's TOS, the Mac's or the X1's one ROM).
+    private var takesSeveralComputerROMs: Bool {
+        switch self {
+        case .vic20ROMs, .c128ROMs, .plus4ROMs, .petROMs, .spectrumROMs, .atari8bitROMs, .pc98BIOS, .appleIIROMs: true
+        default: false
+        }
+    }
     var contentTypes: [UTType] { self == .switchFirmware ? [.folder, .zip] : [.item] }
 
     // MARK: Where each file lives
@@ -192,6 +285,16 @@ enum SystemFile: String, CaseIterable, Identifiable {
         case .msxBIOS: return Computers.installedMSXBIOS
         case .amigaKickstart: return Computers.installedKickstarts
         case .c64ROMs: return Computers.installedC64ROMs
+        case .vic20ROMs, .c128ROMs, .plus4ROMs, .petROMs, .spectrumROMs, .atari8bitROMs, .atariSTTOS, .macROM, .x1ROM, .pc98BIOS, .appleIIROMs:
+            return computerSystem.map(Computers.installedROMs(for:)) ?? []
+        case .odyssey2BIOS: return ThirdBatchBIOS.installed(ThirdBatchBIOS.odyssey2.map(\.file))
+        case .channelFBIOS: return ThirdBatchBIOS.installed(ThirdBatchBIOS.channelF.map(\.file))
+        case .scvBIOS: return ThirdBatchBIOS.installed([ThirdBatchBIOS.superCassetteVision])
+        case .cd32ROMs: return ThirdBatchBIOS.installed(ThirdBatchBIOS.cd32.map(\.file))
+        case .naomiBIOS: return NaomiSets.installedBIOS + NaomiSets.installedDisks.map(\.lastPathComponent)
+        case .fdsBIOS: return file(Self.system.appending(path: "disksys.rom"))
+        case .cdiBIOS: return ThirdBatchBIOS.installed(ThirdBatchBIOS.cdi)
+        case .creatiVisionBIOS: return ThirdBatchBIOS.installed([ThirdBatchBIOS.creatiVision])
         }
     }
 
@@ -337,6 +440,28 @@ enum SystemFile: String, CaseIterable, Identifiable {
                     throw ImportError.wrongFile(String(format: "%@ isn't an Intellivision Executive or GROM dump (exec.bin is 8 KB, grom.bin 2 KB).".localized, url.lastPathComponent))
                 }
                 try Self.publish(Data(contentsOf: url), to: Self.system.appending(path: name))
+            case .cdiBIOS:
+                // The system ROM is 512 KB, the Digital Video Cartridge's 256 KB. A system ROM is the PAL one when its
+                // name says so (cdi220b.rom, "pal"), otherwise the NTSC one.
+                let lower = url.lastPathComponent.lowercased()
+                let name: String
+                switch Self.size(url) ?? 0 {
+                case 512 << 10: name = lower.contains("220") || lower.contains("pal") ? "cdi220b.rom" : "cdi200.rom"
+                case 256 << 10: name = "vmpega.rom"
+                default:
+                    throw ImportError.wrongFile(String(format: "%@ isn't a CD-i BIOS. The system ROM is 512 KB, the Digital Video Cartridge's 256 KB.".localized, url.lastPathComponent))
+                }
+                try Self.publish(Data(contentsOf: url), to: Self.system.appending(path: name))
+            case .creatiVisionBIOS:
+                guard Self.size(url) == 2 << 10 else {
+                    throw ImportError.wrongFile(String(format: "%@ isn't a CreatiVision BIOS. That dump is exactly 2 KB.".localized, url.lastPathComponent))
+                }
+                try Self.publish(Data(contentsOf: url), to: Self.system.appending(path: ThirdBatchBIOS.creatiVision))
+            case .fdsBIOS:
+                guard Self.size(url) == 8 << 10 else {
+                    throw ImportError.wrongFile(String(format: "%@ isn't the Disk System BIOS. That dump is exactly 8 KB.".localized, url.lastPathComponent))
+                }
+                try Self.publish(Data(contentsOf: url), to: Self.system.appending(path: "disksys.rom"))
             case .colecoBIOS:
                 guard Self.size(url) == 8 << 10 else {
                     throw ImportError.wrongFile(String(format: "%@ isn't a ColecoVision BIOS. That dump is exactly 8 KB.".localized, url.lastPathComponent))
@@ -393,6 +518,45 @@ enum SystemFile: String, CaseIterable, Identifiable {
                    !FileManager.default.fileExists(atPath: Computers.c64ROMURL(Computers.drive1541II).path) {
                     try Self.publish(data, to: Computers.c64ROMURL(Computers.drive1541II))
                 }
+            case .vic20ROMs, .c128ROMs, .plus4ROMs, .petROMs, .spectrumROMs, .atari8bitROMs, .atariSTTOS, .macROM, .x1ROM, .pc98BIOS, .appleIIROMs:
+                // By the core's own name, then the part number or a word in the name, then the size (Computers.romName).
+                guard let system = computerSystem, let rom = Computers.romName(for: url, system: system) else {
+                    throw ImportError.wrongFile(String(format: "Kestrel Lab can't tell which %@ ROM %@ is. Name it as in the list (%@), then add it again.".localized,
+                                                       self.system.name, url.lastPathComponent,
+                                                       Computers.roms(for: self.system).map(\.file).joined(separator: ", ")))
+                }
+                let data = try Data(contentsOf: url)
+                guard rom.sizes.isEmpty || rom.sizes.contains(data.count) else {
+                    throw ImportError.wrongFile(String(format: "%@ isn't the right size for %@.".localized, url.lastPathComponent, rom.file))
+                }
+                try Computers.installROM(data, as: rom)
+            case .odyssey2BIOS, .channelFBIOS:
+                // By name; a 1 KB file with another name is the first one the console needs (o2rom.bin, sl31253.bin).
+                let names = self == .odyssey2BIOS ? ThirdBatchBIOS.odyssey2 : ThirdBatchBIOS.channelF
+                guard Self.size(url) == 1 << 10 else {
+                    throw ImportError.wrongFile(String(format: "%@ isn't a %@ BIOS. Those dumps are exactly 1 KB.".localized, url.lastPathComponent, system.name))
+                }
+                let lower = url.lastPathComponent.lowercased()
+                let name = names.first { $0.file == lower }?.file ?? names[0].file
+                try Self.publish(Data(contentsOf: url), to: Self.system.appending(path: name))
+            case .scvBIOS:
+                guard Self.size(url) == 4 << 10 else {
+                    throw ImportError.wrongFile(String(format: "%@ isn't a Super Cassette Vision BIOS. That dump is exactly 4 KB.".localized, url.lastPathComponent))
+                }
+                try Self.publish(Data(contentsOf: url), to: Self.system.appending(path: ThirdBatchBIOS.superCassetteVision))
+            case .cd32ROMs:
+                // Both are 512 KB: told apart by name ("ext" in the extended ROM's), as PUAE names them.
+                guard Self.size(url) == 512 << 10 else {
+                    throw ImportError.wrongFile(String(format: "%@ isn't a CD32 ROM. The CD32's Kickstart and extended ROM are 512 KB each.".localized, url.lastPathComponent))
+                }
+                let lower = url.lastPathComponent.lowercased()
+                let name = lower.contains("ext") ? ThirdBatchBIOS.cd32[1].file : ThirdBatchBIOS.cd32[0].file
+                try Self.publish(Data(contentsOf: url), to: Self.system.appending(path: name))
+            case .naomiBIOS:
+                guard NaomiSets.isBIOS(url) || NaomiSets.isDisk(url) else {
+                    throw ImportError.wrongFile(String(format: "%@ isn't a NAOMI or Atomiswave BIOS set or GD-ROM disc. Use MAME's names: naomi.zip, awbios.zip, gdl-0001.chd.".localized, url.lastPathComponent))
+                }
+                try NaomiSets.install(url)
             }
         }
         BIOSFolder.changed()
@@ -436,6 +600,12 @@ enum SystemFile: String, CaseIterable, Identifiable {
         case .msxBIOS: for name in installed { try? fm.removeItem(at: Computers.msxROMFolder.appending(path: name)) }
         case .amigaKickstart: for name in installed { try? fm.removeItem(at: Self.system.appending(path: name)) }
         case .c64ROMs: for name in installed { try? fm.removeItem(at: Computers.c64ROMURL(name)) }
+        case .vic20ROMs, .c128ROMs, .plus4ROMs, .petROMs, .spectrumROMs, .atari8bitROMs, .atariSTTOS, .macROM, .x1ROM, .pc98BIOS, .appleIIROMs:
+            if let system = computerSystem { Computers.removeROMs(for: system) }
+        case .odyssey2BIOS, .channelFBIOS, .scvBIOS, .cd32ROMs, .cdiBIOS, .creatiVisionBIOS:
+            for name in installed { try? fm.removeItem(at: Self.system.appending(path: name)) }
+        case .naomiBIOS: NaomiSets.removeAll()
+        case .fdsBIOS: try? fm.removeItem(at: Self.system.appending(path: "disksys.rom"))
         }
     }
 
@@ -565,7 +735,9 @@ struct SystemFilesView: View {
 
     private let leftSystems: [GameSystem] = [.nintendoSwitch, .wiiu, .ps2]
     private let rightSystems: [GameSystem] = [.n3ds, .nds, .ps1, .saturn, .gba, .masterSystem, .gameGear, .pcEngine, .lynx, .arcade, .neoGeo, .neoGeoCD,
-                                              .intellivision, .colecoVision, .atari5200, .atari7800, .pcfx, .pokemonMini, .msx, .c64, .amiga]
+                                              .intellivision, .colecoVision, .atari5200, .atari7800, .pcfx, .pokemonMini, .msx, .c64, .amiga,
+                                              .pet, .appleII, .atari8bit, .vic20, .zxSpectrum, .x1, .pc98, .plus4, .mac, .c128, .atariST,
+                                              .channelF, .odyssey2, .superCassetteVision, .cd32, .naomi, .nes, .cdi, .creatiVision]
 
     var body: some View {
         AdaptiveForm {

@@ -96,6 +96,13 @@ struct GamePreferences: Codable, Equatable {
     // Home computers.
     /// Commodore 64: the controller is the joystick in port 1 instead of port 2. Most games read port 2, some port 1.
     var c64JoystickPortOne: Bool?
+    /// The machine a computer game runs on, as the core's own option value (`Computers.modelChoices`). Nil: the default.
+    var computerModel: String?
+    /// ZX Spectrum: the joystick interface the game reads (`Computers.spectrumJoysticks`). Nil: Kempston.
+    var computerJoystick: String?
+    /// Game Boy and Game Boy Color: run on SameBoy (Super Game Boy borders and colours) instead of mGBA. Its save states
+    /// aren't mGBA's, so states made on one engine don't load on the other.
+    var gameBoySameBoy: Bool?
 
     func profile(global: PerformanceProfile = .global()) -> PerformanceProfile { performanceProfile ?? global }
 
@@ -177,6 +184,9 @@ struct GamePreferences: Codable, Equatable {
             result["mupen64plus-txHiresFullAlphaChannel"] = "True"
         }
         if system == .c64, c64JoystickPortOne == true { result["vice_joyport"] = "1" }
+        if let model = computerModel, let choices = Computers.modelChoices(for: system), choices.models.contains(where: { $0.id == model }) {
+            result[choices.key] = model
+        }
         return result
     }
 }
@@ -187,7 +197,9 @@ struct GamePreferencesView: View {
         case gameLanguage, screenEffect, runAhead
         case widescreen, noInterlacing, hdTextures, texturePack, metalFX
         // Home computers.
+        case c64JoystickPort, computerModel, computerJoystick
         case c64JoystickPort
+        case gameBoyEngine
         var id: Self { self }
         var title: String {
             switch self {
@@ -218,6 +230,9 @@ struct GamePreferencesView: View {
             case .screenEffect: "Screen effect"
             case .runAhead: "Run-ahead"
             case .c64JoystickPort: "Joystick in port 1"
+            case .computerModel: "Model"
+            case .computerJoystick: "Joystick"
+            case .gameBoyEngine: "Use SameBoy"
             }
         }
     }
@@ -271,6 +286,7 @@ struct GamePreferencesView: View {
         if system == .nds { rows.append(.dsSwap) }
         // Holding the DS like a book (Brain Age) is for the iPhone Duo, open with the fold down the middle.
         if system == .nds && FoldingPhone.isCurrent { rows.append(.dsBook) }
+        if system == .gb || system == .gbc { rows.append(.gameBoyEngine) }
         return rows
     }
 
@@ -285,6 +301,8 @@ struct GamePreferencesView: View {
         if game.system == .wii { rows.append(.wiiController) }
         if game.system == .nintendoSwitch { rows.append(.switchController) }
         if game.system == .c64 { rows.append(.c64JoystickPort) }
+        if Computers.modelChoices(for: game.system) != nil { rows.append(.computerModel) }
+        if game.system == .zxSpectrum { rows.append(.computerJoystick) }
         return rows + [.profile, .controls]
     }
 
@@ -432,7 +450,7 @@ struct GamePreferencesView: View {
                 .accessibilityLabel(item.title.localized)
                 .accessibilityValue(current)
                 .accessibilityHint(effectiveProfile.summary.localized)
-            case .aspect, .resolution, .wiiuScreens, .dualLayout, .dsBook, .wiiController, .switchController, .ps2EEFloat, .ps2GSQueue, .ps2Speedups, .profile, .gameLanguage, .screenEffect, .runAhead:
+            case .aspect, .resolution, .wiiuScreens, .dualLayout, .dsBook, .wiiController, .switchController, .ps2EEFloat, .ps2GSQueue, .ps2Speedups, .profile, .gameLanguage, .screenEffect, .runAhead, .computerModel, .computerJoystick:
                 let current = (choices(item).first { $0.id == selected(item) }?.title ?? "").localized
                 Button {
                     open(item)
@@ -481,6 +499,11 @@ struct GamePreferencesView: View {
                 }
             case .controls:
                 Button(item.title.localized) { showTouchControls = true }
+            case .gameBoyEngine:
+                Toggle(isOn: Binding(get: { preferences.gameBoySameBoy == true }, set: { preferences.gameBoySameBoy = $0 ? true : nil })) {
+                    Text(item.title.localized)
+                    Text("Runs this game on SameBoy instead of mGBA: Super Game Boy games show their border and colours. Save states made on one engine don't load on the other; battery saves carry over.")
+                }
             case .c64JoystickPort:
                 Toggle(isOn: Binding(get: { preferences.c64JoystickPortOne == true }, set: { preferences.c64JoystickPortOne = $0 ? true : nil })) {
                     Text(item.title.localized)
@@ -637,6 +660,13 @@ struct GamePreferencesView: View {
             let global = RunAhead.global()
             return [Choice(id: "", title: String(format: "Use default (%@)".localized, global.title.localized))]
                 + RunAhead.allCases.map { Choice(id: String($0.rawValue), title: $0.title) }
+        case .computerModel:
+            let models = Computers.modelChoices(for: game.system)?.models ?? []
+            return models.enumerated().map { index, model in
+                Choice(id: index == 0 ? "" : model.id, title: index == 0 ? String(format: "%@ (default)".localized, model.title) : model.title)
+            }
+        case .computerJoystick:
+            return Computers.spectrumJoysticks.enumerated().map { index, stick in Choice(id: index == 0 ? "" : stick.id, title: stick.title) }
         case .profile:
             return [Choice(id: "", title: "Console default")] + mappings.profiles(for: game.system).map {
                 Choice(id: $0.id.uuidString, title: $0.name)
@@ -663,6 +693,8 @@ struct GamePreferencesView: View {
         case .gameLanguage: preferences.gameLanguage?.rawValue ?? ""
         case .screenEffect: preferences.screenEffect?.rawValue ?? ""
         case .runAhead: preferences.runAhead.map { String($0.rawValue) } ?? ""
+        case .computerModel: preferences.computerModel ?? ""
+        case .computerJoystick: preferences.computerJoystick ?? ""
         default: ""
         }
     }
@@ -716,6 +748,10 @@ struct GamePreferencesView: View {
             preferences.keepsScreenEffectWhenSlow = nil
         case .runAhead:
             preferences.runAhead = Int(id).flatMap(RunAhead.init(rawValue:))
+        case .computerModel:
+            preferences.computerModel = id.isEmpty ? nil : id
+        case .computerJoystick:
+            preferences.computerJoystick = id.isEmpty ? nil : id
         case .profile:
             if selected(row) != id {
                 if pro.isPro { mappings.setChoice(mappings.profile(UUID(uuidString: id)), for: game) }
@@ -784,7 +820,7 @@ struct GamePreferencesView: View {
         case .back: dismiss()
         case .confirm:
             switch focus {
-            case .performanceProfile, .aspect, .resolution, .wiiuScreens, .dualLayout, .dsBook, .wiiController, .switchController, .ps2EEFloat, .ps2GSQueue, .ps2Speedups, .profile, .gameLanguage, .screenEffect, .runAhead: open(focus)
+            case .performanceProfile, .aspect, .resolution, .wiiuScreens, .dualLayout, .dsBook, .wiiController, .switchController, .ps2EEFloat, .ps2GSQueue, .ps2Speedups, .profile, .gameLanguage, .screenEffect, .runAhead, .computerModel, .computerJoystick: open(focus)
             case .smooth: preferences.smoothPixels.toggle()
             case .dsSwap: preferences.dsSwapScreens = preferences.dsSwapScreens != true
             case .tv: tvExpanded.toggle()
@@ -797,11 +833,12 @@ struct GamePreferencesView: View {
             case .metalFX: preferences.metalFX = !usesMetalFX
             case .texturePack: importingPack = true
             case .c64JoystickPort: preferences.c64JoystickPortOne = preferences.c64JoystickPortOne == true ? nil : true
+            case .gameBoyEngine: preferences.gameBoySameBoy = preferences.gameBoySameBoy == true ? nil : true
             }
         case .left, .right:
             let forward = command == .right
             switch focus {
-            case .performanceProfile, .aspect, .resolution, .wiiuScreens, .dualLayout, .dsBook, .wiiController, .switchController, .ps2EEFloat, .ps2GSQueue, .ps2Speedups, .profile, .gameLanguage, .screenEffect, .runAhead:
+            case .performanceProfile, .aspect, .resolution, .wiiuScreens, .dualLayout, .dsBook, .wiiController, .switchController, .ps2EEFloat, .ps2GSQueue, .ps2Speedups, .profile, .gameLanguage, .screenEffect, .runAhead, .computerModel, .computerJoystick:
                 let ids = choices(focus).map(\.id)
                 if let index = ids.firstIndex(of: selected(focus)) {
                     choose(ids[min(max(index + (forward ? 1 : -1), 0), ids.count - 1)], for: focus)
@@ -817,6 +854,7 @@ struct GamePreferencesView: View {
             case .hdTextures: preferences.hdTextures = forward ? true : nil
             case .metalFX: preferences.metalFX = forward
             case .c64JoystickPort: preferences.c64JoystickPortOne = forward ? true : nil
+            case .gameBoyEngine: preferences.gameBoySameBoy = forward ? true : nil
             }
         default: break
         }

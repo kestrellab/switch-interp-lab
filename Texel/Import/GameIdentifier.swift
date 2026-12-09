@@ -54,6 +54,9 @@ actor GameIdentifier {
         case .c64, .amiga, .dos: nil
         // Game engines: games are named from their folders.
         case .scummvm, .doom, .quake, .wolf3d, .caveStory, .rpgMaker: nil
+        case .pet, .appleII, .atari8bit, .vic20, .zx81, .zxSpectrum, .x1, .pc98, .amstradCPC, .plus4, .mac, .c128, .atariST: nil
+        // The third batch: cartridge lists by checksum where No-Intro has one (ThirdBatch.swift).
+        case .channelF, .odyssey2, .gameAndWatch, .vectrex, .superCassetteVision, .superGrafx, .supervision, .megaDuck, .cd32, .naomi, .atomiswave, .pico8, .tic80, .wasm4, .lowResNX, .arduboy, .uzebox, .vircon32, .lutro, .chip8, .cdi, .creatiVision, .myVision, .vmu, .hyperScan, .playdia, .microW8, .gameTank, .uxn: system.thirdBatchChecksumList.map { (path: $0, method: Method.checksum) }
         }
     }
 
@@ -140,7 +143,7 @@ actor GameIdentifier {
         case .snes where data.count % 1024 == 512:
             // Copier header.
             data = data.dropFirst(512)
-        case .pcEngine where data.count % 8192 == 512:
+        case .pcEngine where data.count % 8192 == 512, .superGrafx where data.count % 8192 == 512:
             // A copier header, too.
             data = data.dropFirst(512)
         case .n64:

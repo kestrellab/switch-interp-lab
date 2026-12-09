@@ -280,12 +280,30 @@ actor CoverArt {
         case .wolf3d: "Wolfenstein_3D"
         case .caveStory: "Cave_Story"
         case .rpgMaker: "RPG_Maker"
+        case .pet: "Commodore_-_PET"
+        case .appleII: "Apple_-_II"
+        case .atari8bit: "Atari_-_8-bit"
+        case .vic20: "Commodore_-_VIC-20"
+        case .zx81: "Sinclair_-_ZX_81"
+        case .zxSpectrum: "Sinclair_-_ZX_Spectrum"
+        case .x1: "Sharp_-_X1"
+        case .pc98: "NEC_-_PC-98"
+        case .amstradCPC: "Amstrad_-_CPC"
+        case .plus4: "Commodore_-_Plus-4"
+        case .mac: "Apple_-_Macintosh"
+        case .c128: "Commodore_-_128"
+        case .atariST: "Atari_-_ST"
+        // The third batch: the systems the libretro database has art for. Pinned to a name the listing won't find for the
+        // rest (the Mega Duck, PICO-8 carts, Uzebox and CHIP-8 have no collection).
+        case .channelF, .odyssey2, .gameAndWatch, .vectrex, .superCassetteVision, .superGrafx, .supervision, .megaDuck, .cd32, .naomi, .atomiswave, .pico8, .tic80, .wasm4, .lowResNX, .arduboy, .uzebox, .vircon32, .lutro, .chip8, .cdi, .creatiVision, .myVision, .vmu, .hyperScan, .playdia, .microW8, .gameTank, .uxn: system.thirdBatchCoverRepository ?? "None"
         }
     }
 
     func find(originalName: String, title: String, system: GameSystem) async -> Match? {
         // The libretro database has no Switch collection (404, Nov 2026); its art comes from SteamGridDB only.
         guard system != .nintendoSwitch else { return nil }
+        // Nor for the systems of the third batch it has no collection for.
+        if !system.thirdBatchName.isEmpty, system.thirdBatchCoverRepository == nil { return nil }
         // The database replaces these characters in file names.
         let direct = String(originalName.map { "&*/:`<>?\\|\"".contains($0) ? "_" : $0 })
         if let data = await download(direct, system: system) {
