@@ -23,7 +23,7 @@ was opt-in ("Top screen on TV", off by default); no 3DS split; no way to keep mi
 - PS2 web shows the phone panel.
 
 ## Build status
-Run 90 (0adcaa0) was cancelled in the queue, not a compile failure, and has been re-queued. There's no passing build yet as of writing.
+Build 94 (e9b4eab, engine=new) passed and was uploaded to TestFlight. Run 90 had been cancelled in the queue.
 
 ## To test (Apple TV or USB-C/HDMI)
 1. In the library, the TV mirrors the phone. Start a game and it fills the TV, while the phone shows controls and a "Playing on the TV" panel.
