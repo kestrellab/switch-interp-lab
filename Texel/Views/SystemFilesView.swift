@@ -18,6 +18,8 @@ enum SystemFile: String, CaseIterable, Identifiable {
     case c64ROMs
     /// The third batch: the consoles whose engine has no free BIOS, and the NAOMI and Atomiswave boards' BIOS sets and discs.
     case odyssey2BIOS, channelFBIOS, scvBIOS, cd32ROMs, naomiBIOS
+    /// The Famicom Disk System's BIOS, for .fds games on Mesen.
+    case fdsBIOS
 
     var id: String { rawValue }
 
@@ -53,6 +55,7 @@ enum SystemFile: String, CaseIterable, Identifiable {
         case .scvBIOS: .superCassetteVision
         case .cd32ROMs: .cd32
         case .naomiBIOS: .naomi
+        case .fdsBIOS: .nes
         }
     }
 
@@ -91,6 +94,7 @@ enum SystemFile: String, CaseIterable, Identifiable {
         case .scvBIOS: "BIOS (upd7801g.s01)"
         case .cd32ROMs: "Kickstart (kick40060.CD32, .ext)"
         case .naomiBIOS: "BIOS sets and GD-ROM discs"
+        case .fdsBIOS: "Disk System BIOS (disksys.rom)"
         }
     }
 
@@ -141,6 +145,7 @@ enum SystemFile: String, CaseIterable, Identifiable {
         case .scvBIOS: "Needed for Super Cassette Vision games: the 4 KB internal ROM of your own console's uPD7801G (upd7801g.s01)."
         case .cd32ROMs: "Needed for Amiga CD32 games: the CD32's Kickstart 3.1 (kick40060.CD32) and its extended ROM (kick40060.CD32.ext), each 512 KB, from your own CD32. AROS can't run CD32 games."
         case .naomiBIOS: "Needed for NAOMI and Atomiswave games: MAME's BIOS sets from your own board, zipped: naomi.zip (naomi2.zip for NAOMI 2 games, hod2bios.zip, f355bios.zip, airlbios.zip for those games) and awbios.zip for the Atomiswave. GD-ROM games also need their disc image, named as MAME names it (gdl-0001.chd)."
+        case .fdsBIOS: "Needed for Famicom Disk System games (FDS): the 8 KB BIOS from your own Disk System. Cartridge games don't need it."
         case .amigaKickstart: "Not needed: games start on AROS, a free replacement. Some games only run on the real one, from your own Amiga: Kickstart 1.3 (kick34005.A500) for floppy games, 3.1 (kick40068.A1200) for WHDLoad and hard disk games."
         }
     }
@@ -216,6 +221,7 @@ enum SystemFile: String, CaseIterable, Identifiable {
         case .scvBIOS: return ThirdBatchBIOS.installed([ThirdBatchBIOS.superCassetteVision])
         case .cd32ROMs: return ThirdBatchBIOS.installed(ThirdBatchBIOS.cd32.map(\.file))
         case .naomiBIOS: return NaomiSets.installedBIOS + NaomiSets.installedDisks.map(\.lastPathComponent)
+        case .fdsBIOS: return file(Self.system.appending(path: "disksys.rom"))
         }
     }
 
@@ -361,6 +367,11 @@ enum SystemFile: String, CaseIterable, Identifiable {
                     throw ImportError.wrongFile(String(format: "%@ isn't an Intellivision Executive or GROM dump (exec.bin is 8 KB, grom.bin 2 KB).".localized, url.lastPathComponent))
                 }
                 try Self.publish(Data(contentsOf: url), to: Self.system.appending(path: name))
+            case .fdsBIOS:
+                guard Self.size(url) == 8 << 10 else {
+                    throw ImportError.wrongFile(String(format: "%@ isn't the Disk System BIOS. That dump is exactly 8 KB.".localized, url.lastPathComponent))
+                }
+                try Self.publish(Data(contentsOf: url), to: Self.system.appending(path: "disksys.rom"))
             case .colecoBIOS:
                 guard Self.size(url) == 8 << 10 else {
                     throw ImportError.wrongFile(String(format: "%@ isn't a ColecoVision BIOS. That dump is exactly 8 KB.".localized, url.lastPathComponent))
@@ -489,6 +500,7 @@ enum SystemFile: String, CaseIterable, Identifiable {
         case .c64ROMs: for name in installed { try? fm.removeItem(at: Computers.c64ROMURL(name)) }
         case .odyssey2BIOS, .channelFBIOS, .scvBIOS, .cd32ROMs: for name in installed { try? fm.removeItem(at: Self.system.appending(path: name)) }
         case .naomiBIOS: NaomiSets.removeAll()
+        case .fdsBIOS: try? fm.removeItem(at: Self.system.appending(path: "disksys.rom"))
         }
     }
 
@@ -619,7 +631,7 @@ struct SystemFilesView: View {
     private let leftSystems: [GameSystem] = [.nintendoSwitch, .wiiu, .ps2]
     private let rightSystems: [GameSystem] = [.n3ds, .nds, .ps1, .saturn, .gba, .masterSystem, .gameGear, .pcEngine, .lynx, .arcade, .neoGeo, .neoGeoCD,
                                               .intellivision, .colecoVision, .atari5200, .atari7800, .pcfx, .pokemonMini, .msx, .c64, .amiga,
-                                              .channelF, .odyssey2, .superCassetteVision, .cd32, .naomi]
+                                              .channelF, .odyssey2, .superCassetteVision, .cd32, .naomi, .nes]
 
     var body: some View {
         AdaptiveForm {

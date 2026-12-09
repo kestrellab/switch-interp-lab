@@ -841,6 +841,8 @@ struct GameDetailView: View {
         case .c64: return Computers.missingC64ROMs(for: library.fileURL(for: game)).isEmpty ? nil : .c64ROMs
         // The third batch: O2EM, FreeChaF and EmuSCV start through the console's own BIOS, the CD32 through its own
         // Kickstart and extended ROM, and Flycast's NAOMI and Atomiswave games through the board's BIOS set.
+        // Famicom Disk System games start through the Disk System's BIOS.
+        case .nes: return game.fileName.lowercased().hasSuffix(".fds") && SystemFile.fdsBIOS.installed.isEmpty ? .fdsBIOS : nil
         case .odyssey2: return SystemFile.odyssey2BIOS.installed.contains("o2rom.bin") ? nil : .odyssey2BIOS
         case .channelF: return SystemFile.channelFBIOS.installed.contains("sl31254.bin")
             && !Set(SystemFile.channelFBIOS.installed).isDisjoint(with: ["sl31253.bin", "sl90025.bin"]) ? nil : .channelFBIOS

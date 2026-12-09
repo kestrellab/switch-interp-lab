@@ -211,7 +211,7 @@ enum RomIdentifier {
         "dos1541-325302-01+901229-05.bin", "7800 bios (u).rom", "7800 bios (e).rom",
         // The third batch.
         "o2rom.bin", "c52.bin", "g7400.bin", "jopac.bin", "sl31253.bin", "sl31254.bin", "sl90025.bin", "upd7801g.s01",
-        "kick40060.cd32", "kick40060.cd32.ext", "dmg_boot.bin", "cgb_boot.bin", "sgb_boot.bin",
+        "kick40060.cd32", "kick40060.cd32.ext", "dmg_boot.bin", "cgb_boot.bin", "sgb_boot.bin", "disksys.rom",
     ]
 
     private static func isSystemFile(_ url: URL) -> Bool {
