@@ -792,3 +792,21 @@ int nsz_convert(const char *input, const char *output, nsz_progress_fn progress,
 int nsz_convert_ncz(const char *input, const char *output, char *error, size_t error_size) {
     return convert(input, output, KIND_NCZ, NULL, NULL, error, error_size);
 }
+
+size_t nsz_zstd_decode_prefix(const void *source, size_t source_size, void *destination, size_t destination_size) {
+    if (!source || !destination || destination_size == 0) return 0;
+    ZSTD_DStream *stream = ZSTD_createDStream();
+    if (!stream) return 0;
+    ZSTD_initDStream(stream);
+    ZSTD_inBuffer in = { source, source_size, 0 };
+    ZSTD_outBuffer out = { destination, destination_size, 0 };
+    // Stops at the first error, at the end of the frame, when the output is full or when a step makes no progress.
+    for (int steps = 0; out.pos < out.size && steps < 1 << 16; steps++) {
+        size_t before_in = in.pos, before_out = out.pos;
+        size_t result = ZSTD_decompressStream(stream, &out, &in);
+        if (ZSTD_isError(result) || result == 0) break;
+        if (in.pos == before_in && out.pos == before_out) break;
+    }
+    ZSTD_freeDStream(stream);
+    return out.pos;
+}

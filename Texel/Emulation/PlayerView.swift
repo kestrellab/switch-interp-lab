@@ -166,7 +166,7 @@ struct PlayerView: View {
     private enum MenuItem: Int, CaseIterable {
         // Controller focus follows this order, which matches the menu: settings, restart and exit come right after the
         // game column.
-        case resume, musicSource, track, playback, brightness, sound, preferences, restart, exit, quickRewind, save, load, rewind, disc
+        case resume, musicSource, track, playback, brightness, sound, preferences, restart, exit, quickRewind, save, load, rewind, disc, lynxRotation
         case translate, ambientGlow, fastForward, sourceLanguage, targetLanguage, rearTouch, wiiController, motionPlus, phoneMotion, stickSwing
         case cheats, controllerLook, skinChoice, touchControls, screenshot
     }
@@ -181,6 +181,7 @@ struct PlayerView: View {
             case .skinChoice: showsTouchPad && skins.display(for: game.system) == .skin
                 && PauseLookPicker.entries(for: game.system, skins: skins, supportsImports: true).count > 1
             case .disc: session.discCount > 1
+            case .lynxRotation: game.system == .lynx
             case .translate: game.system.supportsTextTranslation
             case .sourceLanguage, .targetLanguage: game.system.supportsTextTranslation && translateGame
             case .rearTouch: game.system == .vita
@@ -654,6 +655,10 @@ struct PlayerView: View {
                     menuRow(.disc, String(format: "Switch disc · %lld of %lld".localized, session.discNumber, session.discCount), "opticaldisc")
                 }
             }
+            if game.system == .lynx {
+                // Games held upright (Gauntlet, Klax) say so in their cartridge header; homebrew often doesn't.
+                menuRow(.lynxRotation, "Rotate screen", "rotate.right", value: LynxRotation.title(session.lynxRotation))
+            }
             // Quick switches as small symbol buttons side by side; their names are for VoiceOver.
             HStack(spacing: 6) {
                 if game.system.supportsTextTranslation {
@@ -904,6 +909,10 @@ struct PlayerView: View {
             } else {
                 show(session.switchDisc() ? String(format: "Disc %lld inserted".localized, session.discNumber) : "Couldn’t switch discs")
             }
+        case .lynxRotation:
+            let next = LynxRotation.next(after: session.lynxRotation)
+            session.setLynxRotation(next, for: game)
+            show(String(format: "Screen rotation: %@".localized, LynxRotation.title(next)))
         case .fastForward:
             // 2× is free. 4× is part of Pro: going past 2× offers it once a session, from the paused menu.
             if pro.isPro {
