@@ -9,11 +9,12 @@
 #   vb:         Beetle VB, Virtual Boy (GPL-2).
 #   geolith:    Geolith, Neo Geo AES/MVS (.neo cartridges) and Neo Geo CD (BSD-3). Needs the player's own BIOS zips.
 #   virtualjaguar: Virtual Jaguar, Atari Jaguar cartridges (GPL-3). Boots without a BIOS (its HLE BIOS); release v3.9.1.
-# Home computers (each boots without the player's own ROMs):
+# Home computers (all but the C64 boot without the player's own ROMs):
 #   bluemsx:    blueMSX, MSX/MSX2/MSX2+ (blueMSX licence: zlib-style for its own files, GPL for the openMSX/fMSX-SDL
 #               sound chips, a free-use notice on the V9938 command engine). Boots cartridges on C-BIOS (BSD-2), which
 #               the app ships beside it (Texel/Resources/bluemsx_assets.zip), never the proprietary ROMs in its tree.
-#   vice:       VICE x64sc, Commodore 64 (GPL-2). Its KERNAL, BASIC, character and 1541 ROMs are compiled in.
+#   vice:       VICE x64sc, Commodore 64 (GPL-2). Built with no Commodore ROMs inside (patch vice-0002): it loads the
+#               player's own KERNAL, BASIC, character and 1541 ROMs from system/vice/C64 and system/vice/DRIVES.
 #   puae:       PUAE, Amiga (GPL-2). AROS is built in for players without a Kickstart; no IPF (capsimg) support.
 #   dosbox_pure: DOSBox Pure, DOS (GPL-2). Built without its recompiler (DISABLE_DYNAREC).
 # All are interpreters; none uses a recompiler, which iOS doesn't allow.
