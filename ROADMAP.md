@@ -3,7 +3,7 @@
 Ideas to add over time, in the order agreed. Checked items are done; the rest are waiting their turn.
 
 ## In progress (agreed order)
-1. [ ] **Run-ahead** for the retro consoles: cuts input lag by running a frame or two ahead (Off / 1 / 2 frames).
+1. [x] **Run-ahead** for the retro consoles: cuts input lag by running a frame or two ahead (Off / 1 / 2 frames).
 2. [ ] **Start-up tests in CI**: every emulator boots a free homebrew test game on each update, so breakages are caught before TestFlight.
 3. [ ] **Neo Geo with Geolith**: AES/MVS cartridges and Neo Geo CD, with MAME `.zip` sets converted to `.neo` at import.
 4. [ ] **Switch speed**: next targets are graphics-side memory translation (about 16–19% of time) and .NET memory clean-up (about 8–13%). Guided by Mario Kart numbers from the latest build.
