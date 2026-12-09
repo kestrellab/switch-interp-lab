@@ -1,0 +1,13 @@
+diff --git a/deps/libz/zutil.h b/deps/libz/zutil.h
+index 6a961e1..90fe92d 100644
+--- a/deps/libz/zutil.h
++++ b/deps/libz/zutil.h
+@@ -128,7 +128,7 @@ extern char z_errmsg[10][21]; /* indexed by 2-zlib_error */
+ #    if defined(__MWERKS__) && __dest_os != __be_os && __dest_os != __win32_os
+ #      include <unix.h> /* for fdopen */
+ #    else
+-#      ifndef fdopen
++#      if !defined(fdopen) && !defined(__APPLE__)
+ #        define fdopen(fd,mode) NULL /* No fdopen() */
+ #      endif
+ #    endif

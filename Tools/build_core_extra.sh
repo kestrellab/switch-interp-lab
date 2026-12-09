@@ -101,8 +101,7 @@ build_slice() {
   cp "$src/$license" "$fw/LICENSE"
   # For the privacy manifest review: the required-reason APIs the core imports (stat family, disk space, boot time).
   echo "Imported required-reason APIs ($sdk):"
-  nm -u "$fw/$name" | grep -E '^_(stat|fstat|lstat|fstatat|getattrlist|getattrlistbulk|fgetattrlist|statfs|fstatfs|statvfs|fstatvfs|getattrlistat|mach_absolute_time|clock_gettime|clock_gettime_nsec_np)' | tr '
-' ' ' || true
+  nm -u "$fw/$name" | grep -E '^_(stat|fstat|lstat|fstatat|getattrlist|getattrlistbulk|fgetattrlist|statfs|fstatfs|statvfs|fstatvfs|getattrlistat|mach_absolute_time|clock_gettime|clock_gettime_nsec_np)($|[$])' | tr '\n' ' ' || true
   echo
   echo "https://github.com/$repo/tree/$rev" > "$fw/SOURCE"
   cat > "$fw/Info.plist" <<EOF
