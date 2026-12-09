@@ -32,6 +32,8 @@ extension GameSystem {
         case .nes, .snes, .genesis, .gb, .gbc, .gba, .ps1, .nds: true
         case .sg1000, .masterSystem, .gameGear, .pcEngine: true
         case .atari2600, .lynx, .ngp, .wonderSwan, .virtualBoy: true
+        // blueMSX: an 8-bit machine with states of a few hundred KB.
+        case .msx: true
         default: false
         }
     }
@@ -43,7 +45,7 @@ extension LibretroCore.Kind {
     /// these is on its list of cores that don't.
     var supportsRunAhead: Bool {
         switch self {
-        case .mesen, .mesens, .clownmdemu, .mgba, .pcsx, .melonds, .gearsystem, .pceFast, .stella, .handy, .ngp, .wswan, .vb: true
+        case .mesen, .mesens, .clownmdemu, .mgba, .pcsx, .melonds, .gearsystem, .pceFast, .stella, .handy, .ngp, .wswan, .vb, .blueMSX: true
         default: false
         }
     }

@@ -94,6 +94,11 @@ extension ScreenshotMode {
         case .psp: (480, 272, 480.0 / 272, 0, 890)
         case .vita: (960, 544, 960.0 / 544, 0, 2100)
         case .wiiu, .nintendoSwitch: (1280, 720, 16.0 / 9, 0, 6800)
+        // Home computers.
+        case .msx: (256, 192, 4.0 / 3, 16, 0.1)
+        case .c64: (384, 272, 4.0 / 3, 16, 0.17)
+        case .amiga: (720, 568, 4.0 / 3, 0, 0.9)
+        case .dos: (320, 200, 4.0 / 3, 0, 20)
         }
     }
 

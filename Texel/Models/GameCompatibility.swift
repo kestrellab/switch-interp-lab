@@ -85,6 +85,9 @@ struct GameCompatibility: Decodable, Equatable {
             return VitaContent.at(file).map { [$0.titleID] } ?? []
         case .wiiu, .arcade, .neoGeo, .neoGeoCD:
             return []
+        // Home computers: the list names their games by title.
+        case .msx, .c64, .amiga, .dos:
+            return []
         }
     }
 

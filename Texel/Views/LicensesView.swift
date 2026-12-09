@@ -118,6 +118,47 @@ struct OpenSourceComponent: Identifiable, Hashable {
               sourceURL: "https://github.com/libretro/mame", frameworkName: "mame_libretro"),
         .init(id: "geolith", name: "Geolith", role: "Neo Geo and Neo Geo CD core", license: "BSD-3-Clause",
               sourceURL: "https://github.com/libretro/geolith-libretro", frameworkName: "geolith_libretro"),
+        // MARK: Home computers
+        .init(id: "bluemsx", name: "blueMSX", role: "MSX core", license: "blueMSX license (BSD-style; some parts GPL-2.0 from openMSX)",
+              sourceURL: "https://github.com/libretro/blueMSX-libretro", frameworkName: "bluemsx_libretro"),
+        .init(id: "cbios", name: "C-BIOS 0.23", role: "Free MSX BIOS, included for MSX cartridges", license: "BSD-2-Clause",
+              sourceURL: "https://cbios.sourceforge.net", notice: """
+              Copyright (c) 2002-2005 BouKiCHi.  All rights reserved.
+              Copyright (c) 2003 Reikan.  All rights reserved.
+              Copyright (c) 2004-2006,2008 Maarten ter Huurne.  All rights reserved.
+              Copyright (c) 2004-2006,2008 Albert Beevendorp.  All rights reserved.
+              Copyright (c) 2004-2005 Patrick van Arkel.  All rights reserved.
+              Copyright (c) 2004 Manuel Bilderbeek.  All rights reserved.
+              Copyright (c) 2004-2006 Joost Yervante Damad.  All rights reserved.
+              Copyright (c) 2004-2006 Jussi Pitkänen.  All rights reserved.
+              Copyright (c) 2004-2007 Eric Boon.  All rights reserved.
+
+              Redistribution and use in source and binary forms, with or without
+              modification, are permitted provided that the following conditions
+              are met:
+              1. Redistributions of source code must retain the above copyright
+                 notice, this list of conditions and the following disclaimer.
+              2. Redistributions in binary form must reproduce the above copyright
+                 notice, this list of conditions and the following disclaimer in the
+                 documentation and/or other materials provided with the distribution.
+
+              THIS SOFTWARE IS PROVIDED BY THE AUTHOR ``AS IS'' AND ANY EXPRESS OR
+              IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES
+              OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED.
+              IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY DIRECT, INDIRECT,
+              INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT
+              NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+              DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+              THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+              (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF
+              THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+              """),
+        .init(id: "vice", name: "VICE (x64sc)", role: "Commodore 64 core", license: "GPL-2.0-or-later",
+              sourceURL: "https://github.com/libretro/vice-libretro", frameworkName: "vice_x64sc_libretro"),
+        .init(id: "puae", name: "PUAE", role: "Amiga core, with AROS as its built-in Kickstart replacement", license: "GPL-2.0 (AROS: AROS Public License)",
+              sourceURL: "https://github.com/libretro/libretro-uae", frameworkName: "puae_libretro"),
+        .init(id: "dosbox_pure", name: "DOSBox Pure", role: "DOS core", license: "GPL-2.0",
+              sourceURL: "https://github.com/libretro/dosbox-pure", frameworkName: "dosbox_pure_libretro"),
         .init(id: "melonds", name: "melonDS", role: "Nintendo DS core", license: "GPL-3.0",
               sourceURL: "https://github.com/melonDS-emu/melonDS", frameworkName: "melonds_libretro"),
         .init(id: "mupen64plus", name: "mupen64plus-next", role: "Nintendo 64 core", license: "GPL-2.0-or-later",

@@ -119,6 +119,19 @@ final class LibretroCore {
         /// Neo Geo AES/MVS cartridges (.neo) and the Neo Geo CD: Geolith, with the player's own BIOS zips.
         case geolith = "geolith_libretro"
 
+        // MARK: Home computers
+        /// MSX, MSX2 and MSX2+: blueMSX, booting cartridges on the free C-BIOS when there is no BIOS of the player's own.
+        case blueMSX = "bluemsx_libretro"
+        /// Commodore 64: VICE's cycle-exact x64sc.
+        case vice = "vice_x64sc_libretro"
+        /// Amiga: PUAE, booting on its built-in AROS when there is no Kickstart of the player's own.
+        case puae = "puae_libretro"
+        /// DOS: DOSBox Pure.
+        case dosboxPure = "dosbox_pure_libretro"
+
+        /// The computer cores: a keyboard device, disk control and, for some, a mouse.
+        var isComputer: Bool { self == .blueMSX || self == .vice || self == .puae || self == .dosboxPure }
+
         /// PlayStation 2 has two cores. ARMSX2 is the more compatible one but needs a BIOS file from the
         /// player's own console in System/pcsx2/bios; Play! needs none, so it runs when there is no BIOS.
         static var playStation2: Kind {
@@ -177,6 +190,10 @@ final class LibretroCore {
             case .n3ds: .azahar
             case .arcade: .mame
             case .neoGeo, .neoGeoCD: .geolith
+            case .msx: .blueMSX
+            case .c64: .vice
+            case .amiga: .puae
+            case .dos: .dosboxPure
             default: nil
             }
         }

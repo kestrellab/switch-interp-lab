@@ -24,7 +24,7 @@ extension GameSystem {
     /// Consoles whose save states are too large for rewind by default; Kestrel Labs can turn it on for them.
     /// The GameCube's are about 40 MB, so it captures only every two seconds ("slow rewind"). Virtual Jaguar's are a fixed
     /// 2.5 MB (the Jaguar's 2 MB of RAM and its chips).
-    var labsRewind: Bool { [.n64, .psp, .dreamcast, .saturn, .segaCD, .jaguar, .gamecube].contains(self) }
+    var labsRewind: Bool { [.n64, .psp, .dreamcast, .saturn, .segaCD, .jaguar, .gamecube].contains(self) || self == .amiga }
     /// Rewind for this console, counting the Kestrel Labs switch. Arcade rewinds by default, with the same checks as the
     /// Labs consoles, because MAME's state size depends on the game's board.
     var rewindAvailable: Bool { supportsRewind || self == .arcade || (labsRewind && KestrelLabs.heavyRewind) }

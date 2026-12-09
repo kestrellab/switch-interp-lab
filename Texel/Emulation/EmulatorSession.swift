@@ -68,6 +68,12 @@ private let environmentCallback: RetroEnvironment = { command, data in
             data?.storeBytes(of: UnsafePointer(directory.path), as: UnsafePointer<CChar>?.self)
             return true
         }
+        // A computer core's own folder inside System (blueMSX's machines and databases); its saves still go to the game's
+        // save folder.
+        if command == RetroEnv.getSystemDirectory, let directory = activeSession?.coreSystemDirectory {
+            data?.storeBytes(of: UnsafePointer(directory.path), as: UnsafePointer<CChar>?.self)
+            return true
+        }
         if command == RetroEnv.getSaveDirectory, let directory = activeSession?.gameSaveDirectory {
             data?.storeBytes(of: UnsafePointer(directory.path), as: UnsafePointer<CChar>?.self)
             return true
@@ -81,6 +87,11 @@ private let environmentCallback: RetroEnvironment = { command, data in
         }
         #endif
         data?.storeBytes(of: UnsafePointer(systemDirectory), as: UnsafePointer<CChar>?.self)
+        return true
+    case 12: // RETRO_ENVIRONMENT_SET_KEYBOARD_CALLBACK
+        // Computer cores take typed keys as events (ComputerInput). Other cores keep the answer they had.
+        guard let computer = activeSession?.computer else { return LibretroHost.environment(command, data) ?? false }
+        computer.keyboardEvent = data?.load(as: ComputerInput.KeyboardEvent?.self)
         return true
     case 51 | 0x10000: // RETRO_ENVIRONMENT_GET_INPUT_BITMASKS
         return true
@@ -173,8 +184,10 @@ private let inputStateCallback: RetroInputState = { port, device, index, id in
     }
     if device == RetroDevice.analog { return input.axis(stick: index, axis: id) }
     if device == RetroDevice.pointer { return session.usesPointer && index == 0 ? input.pointerValue(id: id) : 0 }
-    // Only the Jaguar's on-screen keypad presses keys; with it closed (and on every other console) nothing is down.
-    if device == RetroDevice.keyboard { return input.keypadKey(id) }
+    // A computer's keyboard; otherwise only the Jaguar's on-screen keypad presses keys, and with it closed (and on every
+    // other console) nothing is down.
+    if device == RetroDevice.keyboard { return session.computer?.key(id) ?? input.keypadKey(id) }
+    if device == RetroDevice.mouse { return port == 0 ? session.computer?.mouse(id) ?? 0 : 0 }
     // Device 1 is the standard joypad.
     guard device == RetroDevice.joypad else { return 0 }
     if id == RetroDevice.joypadMask { return Int16(truncatingIfNeeded: input.current) }
@@ -235,6 +248,7 @@ final class EmulatorSession {
     }
 
     fileprivate func pollPlayers() {
+        computer?.poll()
         input.poll(seats.first.flatMap { $0?.extendedGamepad })
         for port in activeSecondaryPorts {
             additionalInputs[port - 1].poll(seats[port]?.extendedGamepad, includeMenu: true)
@@ -450,6 +464,10 @@ final class EmulatorSession {
 
     @ObservationIgnored fileprivate var gameSystemDirectory: CoreSaveDirectory?
     @ObservationIgnored fileprivate var gameSaveDirectory: CoreSaveDirectory?
+    /// The system directory for cores that keep their own folder in System (`Computers.systemFolder(for:)`).
+    @ObservationIgnored fileprivate var coreSystemDirectory: CoreSaveDirectory?
+    /// The keyboard and mouse of a home computer core; nil for consoles.
+    @ObservationIgnored private(set) var computer: ComputerInput?
     var translatedLines: [GameTextLine] = []
     private(set) var gamePreferences = GamePreferences()
     /// LCD grid, CRT or scanlines over the picture; the screen views draw it (software frames) or the hardware
@@ -550,7 +568,16 @@ final class EmulatorSession {
                 // gets its own folder, as on the Saturn.
                 gameSaveDirectory = try CoreSaveDirectory(support.appendingPathComponent("MemoryCards/NeoGeo/" + game.id.uuidString))
                 PadSpec.neoGeoCoin = !NeoGeo.isDisc(fileURL) && NeoGeo.runsAsArcade
+            } else if let folder = Computers.saveFolder(for: kind, game: game.id) {
+                // Home computers: saves, disk writes and the cores' own files (Computers).
+                gameSaveDirectory = try CoreSaveDirectory(folder)
             } else { gameSaveDirectory = nil }
+            if kind == .blueMSX { Computers.prepareBlueMSX() }
+            coreSystemDirectory = try Computers.systemFolder(for: kind).map { try CoreSaveDirectory($0) }
+            if let problem = Computers.loadProblem(for: kind, file: fileURL) { throw LibretroError.guest(problem) }
+            // The file the core opens: a C64 game plays its own copy of its disks (Computers.c64WorkingCopy).
+            let launchURL = kind == .vice ? Computers.c64WorkingCopy(of: fileURL, in: Computers.saveFolder(for: kind, game: game.id)!) : fileURL
+            computer = kind.isComputer ? ComputerInput() : nil
             if kind == .mame {
                 // MAME finds a clone's parent set, BIOS and device ROMs by name in its ROM folders, while each library game
                 // has a folder of its own: link the library's arcade sets where the core looks (ArcadeSets).
@@ -638,7 +665,7 @@ final class EmulatorSession {
                     core.setVitaSystemRoot?(nil)
                 }
             }
-            let loaded = fileURL.path.withCString { path in
+            let loaded = launchURL.path.withCString { path in
                 romData.withUnsafeBytes { bytes -> Bool in
                     var info = RetroGameInfo(path: path, data: kind.needsFullPath ? nil : bytes.baseAddress, size: bytes.count, meta: nil)
                     return withUnsafePointer(to: &info) { core.loadGame(UnsafeRawPointer($0)) }
@@ -813,6 +840,7 @@ final class EmulatorSession {
         }
         audio.stop()
         input.releaseAll()
+        computer?.releaseAll()
         self.core = nil
         vitaSystemAccess = nil
         if activeSession === self { activeSession = nil }

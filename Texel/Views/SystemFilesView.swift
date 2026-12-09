@@ -10,6 +10,8 @@ enum SystemFile: String, CaseIterable, Identifiable {
     case masterSystemBIOS, gameGearBIOS, pceSystemCard, lynxBIOS
     case arcadeBIOS
     case neoGeoBIOS, neoGeoCDBIOS
+    // Home computers: both optional (C-BIOS and AROS start games without them).
+    case msxBIOS, amigaKickstart
 
     var id: String { rawValue }
 
@@ -31,6 +33,8 @@ enum SystemFile: String, CaseIterable, Identifiable {
         case .arcadeBIOS: .arcade
         case .neoGeoBIOS: .neoGeo
         case .neoGeoCDBIOS: .neoGeoCD
+        case .msxBIOS: .msx
+        case .amigaKickstart: .amiga
         }
     }
 
@@ -55,6 +59,8 @@ enum SystemFile: String, CaseIterable, Identifiable {
         case .arcadeBIOS: "BIOS and device sets"
         case .neoGeoBIOS: "BIOS (aes.zip or neogeo.zip)"
         case .neoGeoCDBIOS: "BIOS (neocdz.zip)"
+        case .msxBIOS: "MSX2+ BIOS"
+        case .amigaKickstart: "Kickstart"
         }
     }
 
@@ -90,11 +96,13 @@ enum SystemFile: String, CaseIterable, Identifiable {
         case .arcadeBIOS: "Only for games that need one: neogeo.zip for Neo Geo games, qsound_hle.zip for CPS2, namco51.zip and others for some classics. MAME 0.289 sets, zipped. Adding them with your games works too."
         case .neoGeoBIOS: "Needed for Neo Geo games. MAME's BIOS sets, zipped, from your own system: aes.zip runs games as the home console, neogeo.zip as the arcade MVS (insert a coin with Select). The arcade's neogeo.zip is used when you added it for Arcade games. irrmaze.zip is only for The Irritating Maze."
         case .neoGeoCDBIOS: "Needed for Neo Geo CD games: neocdz.zip from your own Neo Geo CDZ (MAME's BIOS set). neocd.zip, the front and top loaders' BIOS, can be added too."
+        case .msxBIOS: "Only for disks and tapes: cartridges run on C-BIOS, a free MSX BIOS included with Kestrel Lab. Three files from your own MSX2+, with blueMSX's names: MSX2P.rom, MSX2PEXT.rom and PANASONICDISK.rom."
+        case .amigaKickstart: "Not needed: games start on AROS, a free replacement. Some games only run on the real one, from your own Amiga: Kickstart 1.3 (kick34005.A500) for floppy games, 3.1 (kick40068.A1200) for WHDLoad and hard disk games."
         }
     }
 
     var allowsMultiple: Bool { self == .ps2BIOS || self == .dsBIOS || self == .ps1BIOS || self == .saturnBIOS || self == .pceSystemCard || self == .n3dsSeeds || self == .arcadeBIOS
-        || self == .neoGeoBIOS || self == .neoGeoCDBIOS }
+        || self == .neoGeoBIOS || self == .neoGeoCDBIOS || self == .msxBIOS || self == .amigaKickstart }
     var contentTypes: [UTType] { self == .switchFirmware ? [.folder, .zip] : [.item] }
 
     // MARK: Where each file lives
@@ -149,6 +157,8 @@ enum SystemFile: String, CaseIterable, Identifiable {
         case .arcadeBIOS: return ArcadeSets.installedSupportFiles
         case .neoGeoBIOS: return NeoGeo.installedBIOS(cd: false)
         case .neoGeoCDBIOS: return NeoGeo.installedBIOS(cd: true)
+        case .msxBIOS: return Computers.installedMSXBIOS
+        case .amigaKickstart: return Computers.installedKickstarts
         }
     }
 
@@ -283,6 +293,24 @@ enum SystemFile: String, CaseIterable, Identifiable {
                 do { try NeoGeo.installBIOS(url, cd: self == .neoGeoCDBIOS) } catch {
                     throw ImportError.wrongFile(error.localizedDescription)
                 }
+            case .msxBIOS:
+                // By blueMSX's name, any case; a 32 KB file can only be the MSX2+ BIOS itself.
+                let lower = url.lastPathComponent.lowercased()
+                let size = Self.size(url)
+                guard let index = Computers.msxBIOSNames.firstIndex(where: { $0.lowercased() == lower }) ?? (size == 32 << 10 ? 0 : nil) else {
+                    throw ImportError.wrongFile(String(format: "Kestrel Lab can't tell which MSX2+ ROM %@ is. Name it MSX2P.rom (32 KB), MSX2PEXT.rom (16 KB) or PANASONICDISK.rom (16 KB), then add it again.".localized, url.lastPathComponent))
+                }
+                guard size == Computers.msxBIOSSizes[index] else {
+                    throw ImportError.wrongFile(String(format: "%@ isn't the right size for %@.".localized, url.lastPathComponent, Computers.msxBIOSNames[index]))
+                }
+                try Self.publish(Data(contentsOf: url), to: Computers.msxROMFolder.appending(path: Computers.msxBIOSNames[index]))
+            case .amigaKickstart:
+                // By its name or checksum; otherwise by size, as the 1.3 (256 KB) or 3.1 A1200 (512 KB) Kickstart.
+                let size = Self.size(url)
+                guard let name = Computers.kickstartName(for: url) ?? (size == 256 << 10 ? "kick34005.A500" : size == 512 << 10 ? "kick40068.A1200" : nil) else {
+                    throw ImportError.wrongFile(String(format: "%@ isn't a Kickstart ROM. Those dumps are 256 KB or 512 KB; encrypted Amiga Forever ROMs can't be used.".localized, url.lastPathComponent))
+                }
+                try Self.publish(Data(contentsOf: url), to: Self.system.appending(path: name))
             }
         }
         return note
@@ -314,6 +342,8 @@ enum SystemFile: String, CaseIterable, Identifiable {
         case .arcadeBIOS: ArcadeSets.removeSupportFiles()
         case .neoGeoBIOS: NeoGeo.removeBIOS(cd: false)
         case .neoGeoCDBIOS: NeoGeo.removeBIOS(cd: true)
+        case .msxBIOS: for name in installed { try? fm.removeItem(at: Computers.msxROMFolder.appending(path: name)) }
+        case .amigaKickstart: for name in installed { try? fm.removeItem(at: Self.system.appending(path: name)) }
         }
     }
 
@@ -442,7 +472,7 @@ struct SystemFilesView: View {
     @State private var revision = 0
 
     private let leftSystems: [GameSystem] = [.nintendoSwitch, .wiiu, .ps2]
-    private let rightSystems: [GameSystem] = [.n3ds, .nds, .ps1, .saturn, .gba, .masterSystem, .gameGear, .pcEngine, .lynx, .arcade, .neoGeo, .neoGeoCD]
+    private let rightSystems: [GameSystem] = [.n3ds, .nds, .ps1, .saturn, .gba, .masterSystem, .gameGear, .pcEngine, .lynx, .arcade, .neoGeo, .neoGeoCD, .msx, .amiga]
 
     var body: some View {
         AdaptiveForm {

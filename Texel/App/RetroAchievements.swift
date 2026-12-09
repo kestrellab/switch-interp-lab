@@ -118,11 +118,15 @@ final class RetroAchievements {
         // Neo Geo cartridges are hashed as arcade sets by their file name on RetroAchievements, which a converted .neo
         // doesn't match, so only the Neo Geo CD is recognised.
         case .neoGeoCD: 56
+        // Home computers: MSX (blueMSX) and DOS (DOSBox Pure). RetroAchievements has no Commodore 64 or Amiga sets.
+        case .msx: 29
+        case .dos: 26
         default: nil
         }
     }
 
-    static let supportedSystems: [GameSystem] = [.atari2600, .nes, .sg1000, .masterSystem, .snes, .pcEngine, .gb, .lynx, .jaguar, .gameGear, .virtualBoy, .gbc, .ngp, .wonderSwan, .gba, .genesis, .segaCD, .saturn, .n64, .ps1, .nds, .psp, .dreamcast, .neoGeoCD]
+    static let supportedSystems: [GameSystem] = [.atari2600, .nes, .sg1000, .masterSystem, .snes, .pcEngine, .gb, .lynx, .jaguar, .gameGear, .virtualBoy, .gbc, .ngp, .wonderSwan, .gba, .genesis, .segaCD, .saturn, .n64, .ps1, .nds, .psp, .dreamcast, .neoGeoCD,
+                                                  .msx, .dos]
 
     private init() {
         kra_init(Self.send, Self.event)

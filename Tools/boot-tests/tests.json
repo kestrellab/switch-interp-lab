@@ -63,6 +63,23 @@
      "fullpath": true, "vulkan": true, "require": ["loaded", "frames", "picture", "state", "state_same"], "frames": 600, "timeout": 400,
      "options": {"citra_use_fastinterp": "enabled", "citra_graphics_api": "Software", "citra_resolution_factor": "1",
                  "citra_layout_option": "default", "citra_large_screen_proportion": "2.00",
-                 "citra_use_disk_shader_cache": "enabled", "citra_analog_function": "c_stick"}}
+                 "citra_use_disk_shader_cache": "enabled", "citra_analog_function": "c_stick"}},
+    {"id": "msx", "system": "MSX (C-BIOS)", "core": "bluemsx_libretro", "content": ["stripes-msx.rom"], "fullpath": true,
+     "allow_fail": true, "assets": {"from": "bluemsx_assets", "to": ""}, "options": {"bluemsx_msxtype": "Auto"}},
+    {"id": "c64", "system": "Commodore 64", "core": "vice_x64sc_libretro", "content": ["stripes-c64.prg"], "fullpath": true,
+     "allow_fail": true, "require": ["loaded", "frames", "picture", "audio", "tone", "state"],
+     "options": {"vice_keyboard_keymap": "symbolic", "vice_read_vicerc": "disabled", "vice_statusbar_startup": "disabled",
+                 "vice_mapper_reset": "---", "vice_mapper_statusbar": "---", "vice_mapper_vkbd": "---",
+                 "vice_mapper_select": "RETROK_F1", "vice_mapper_start": "RETROK_RETURN",
+                 "vice_floppy_write_protection": "disabled", "vice_joyport": "2"}},
+    {"id": "amiga", "system": "Amiga (AROS)", "core": "puae_libretro", "content": ["stripes-amiga.adf.gz"], "fullpath": true,
+     "allow_fail": true, "frames": 600, "require": ["loaded", "frames", "picture", "audio", "state"],
+     "options": {"puae_kickstart": "aros", "puae_floppy_write_redirect": "enabled", "puae_use_whdload": "enabled",
+                 "puae_mapper_mouse_toggle": "---", "puae_mapper_statusbar": "---", "puae_mapper_select": "RETROK_ESCAPE",
+                 "puae_mapper_start": "RETROK_RETURN", "puae_physicalmouse": "enabled", "puae_statusbar_startup": "disabled"}},
+    {"id": "dos", "system": "DOS", "core": "dosbox_pure_libretro", "content": ["stripes-dos.zip"], "fullpath": true,
+     "allow_fail": true, "frames": 600, "require": ["loaded", "frames", "picture", "audio", "state"],
+     "options": {"dosbox_pure_mouse_input": "virtual", "dosbox_pure_voodoo_perf": "1", "dosbox_pure_savestate": "on",
+                 "dosbox_pure_auto_mapping": "true"}}
   ]
 }

@@ -158,6 +158,21 @@ extension GameSystem {
         // and R press C+D and A+B together.
         case .neoGeo, .neoGeoCD:
             [(.b, "A"), (.a, "B"), (.y, "C"), (.x, "D"), (.select, "Select / Coin"), (.start, "Start"), (.l, "C+D"), (.r, "A+B")]
+        // MARK: Home computers
+        // blueMSX (libretro.c): the joystick's two triggers on A and B; the keyboard is on screen and on a hardware one.
+        case .msx:
+            [(.a, "Trigger A"), (.b, "Trigger B")]
+        // VICE: B is the joystick's fire button, X Space, L2 RUN/STOP and R2 Return; Kestrel Lab puts F1 on Select and
+        // Return on Start (Computers.optionDefaults).
+        case .c64:
+            [(.b, "Fire"), (.x, "Space"), (.select, "F1"), (.start, "Return"), (.l2, "RUN/STOP"), (.r2, "Return")]
+        // PUAE: B fires, X is Space, L2 and R2 the mouse buttons; Select is Esc and Start Return (Computers).
+        case .amiga:
+            [(.b, "Fire"), (.a, "Fire 2"), (.x, "Space"), (.select, "Esc"), (.start, "Return"), (.l2, "Left mouse button"),
+             (.r2, "Right mouse button")]
+        // DOSBox Pure maps the pad per game from its own list of games; otherwise the pad is a joystick.
+        case .dos:
+            [(.b, "Button 1"), (.a, "Button 2"), (.y, "Button 3"), (.x, "Button 4")]
         }
     }
 

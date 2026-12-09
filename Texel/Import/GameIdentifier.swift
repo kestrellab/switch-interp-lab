@@ -42,6 +42,9 @@ actor GameIdentifier {
         // Arcade sets are recognised by name from the core's own list (ArcadeSets) when they are imported.
         // Neo Geo games are named from the set (lithogen's list) or the .neo header when they are imported (NeoGeo).
         case .wiiu, .n3ds, .vita, .nintendoSwitch, .arcade, .neoGeo, .neoGeoCD: nil
+        // Home computers: MSX cartridges by checksum; disks, tapes and DOS folders are named from the file.
+        case .msx: ("metadat/no-intro/Microsoft - MSX.dat", .checksum)
+        case .c64, .amiga, .dos: nil
         }
     }
 
