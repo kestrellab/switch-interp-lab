@@ -239,6 +239,38 @@ struct PadStyle: Identifiable, Equatable {
             // A PC gamepad in grey: dark grey d-pad and buttons with pale numbers.
             return make(shell: [0x5A5C63, 0x33353A], corner: 40, dpad: 0x2B2C31, face: 0x2B2C31, faceText: 0xE6E7EB, key: 0x2B2C31,
                         keyText: 0xE6E7EB, label: 0xE6E7EB)
+        case .vic20, .c128, .plus4, .pet:
+            // Commodore's own joystick (the VIC-1311): black, a red fire button.
+            return make(shell: [0x2B2B2F, 0x121214], corner: 30, dpad: 0x1C1C1F, face: 0xD02F2A, key: 0x8E8F95, keyText: 0x1E1E22,
+                        label: 0xC9CACF)
+        case .zxSpectrum, .zx81:
+            // Sinclair black with the Spectrum's rainbow red, yellow and cyan.
+            return make(shell: [0x232326, 0x0E0E10], corner: 26, dpad: 0x3A3B40, face: 0xD8322A, faceText: 0xFFFFFF, key: 0x4A4B52,
+                        keyText: 0xF2C230, label: 0x35B8D8)
+        case .amstradCPC:
+            // The CPC's JY2 joystick: black, red fire, the keyboard's green and blue print.
+            return make(shell: [0x2A2A2E, 0x111113], corner: 26, dpad: 0x1C1C1F, face: 0xC8312B, key: 0x3C8D4A, keyText: 0xFFFFFF,
+                        label: 0x5B8FD9)
+        case .atari8bit:
+            // The CX40: black, a red fire button, the XL's silver print.
+            return make(shell: [0x2A2A2E, 0x0F0F11], corner: 22, dpad: 0x1C1C1F, face: 0xC8312B, key: 0x9C9DA3, keyText: 0x1E1E22,
+                        label: 0xC9CACF)
+        case .atariST:
+            // The ST's grey, a black stick, red fire.
+            return make(shell: [0xD9D8D2, 0xB9B8B0], corner: 28, dpad: 0x2E2E33, face: 0xC8312B, key: 0x6E6F75, keyText: 0xFFFFFF,
+                        label: 0x3E3F45)
+        case .mac:
+            // Platinum, as the Macintosh II.
+            return make(shell: [0xE4E2DC, 0xC9C7C0], corner: 30, dpad: 0x8E8F95, face: 0x8E8F95, faceText: 0xFFFFFF, key: 0x8E8F95,
+                        keyText: 0xFFFFFF, label: 0x4B4F5C)
+        case .x1, .pc98:
+            // A Japanese PC's pale pad: grey keys, red buttons.
+            return make(shell: [0xE3E3E0, 0xC4C4C0], corner: 36, dpad: 0x2A2A2E, face: 0xC8312B, faceText: 0xFFFFFF, key: 0x55565C,
+                        label: 0x2A2A2E)
+        case .appleII:
+            // Apple beige with the paddles' black knobs and the rainbow logo's colours.
+            return make(shell: [0xE6DDC6, 0xCBBF9F], corner: 30, dpad: 0x2E2E33, face: 0x3E3F45, faceText: 0xFFFFFF, key: 0x7E8798,
+                        keyText: 0xFFFFFF, label: 0x4B4F5C)
         }
     }
 
@@ -275,6 +307,14 @@ struct PadStyle: Identifiable, Equatable {
         case .c64: "Competition Pro"
         case .amiga: "Amiga Beige"
         case .dos: "PC Gamepad"
+        case .vic20, .c128, .plus4, .pet: "Commodore Joystick"
+        case .zxSpectrum, .zx81: "Sinclair Black"
+        case .amstradCPC: "JY2 Joystick"
+        case .atari8bit: "CX40 Joystick"
+        case .atariST: "ST Grey"
+        case .mac: "Platinum"
+        case .x1, .pc98: "PC Pad"
+        case .appleII: "Apple Beige"
         }
     }
 
@@ -815,6 +855,44 @@ struct PadSpec {
         case .dos:
             return PadSpec(
                 faces: diamond(top: ("4", .x), right: ("2", .a), bottom: ("1", .b), left: ("3", .y), size: 48, spread: 42),
+                keys: [])
+        case .vic20, .c128, .plus4, .pet:
+            // As the C64: fire, Space, F1 and Return.
+            return PadSpec(
+                faces: [Face(label: "Fire", pad: .b, x: -30, y: 22, size: 72), Face(label: "Space", pad: .x, x: 50, y: -22, size: 50)],
+                keys: [Key(label: "F1", pad: .select), Key(label: "Return", pad: .start)])
+        case .zxSpectrum:
+            // Fire, and Enter and Space, which start most games.
+            return PadSpec(
+                faces: [Face(label: "Fire", pad: .b, x: -30, y: 22, size: 72)],
+                keys: [Key(label: "Enter", pad: .l), Key(label: "Space", pad: .r)])
+        case .zx81:
+            return PadSpec(faces: [Face(label: "Fire", pad: .b, x: -10, y: 10, size: 72)], keys: [])
+        case .amstradCPC:
+            return PadSpec(
+                faces: [Face(label: "Fire 1", pad: .b, x: -30, y: 22, size: 64), Face(label: "Fire 2", pad: .a, x: 50, y: -22, size: 56)],
+                keys: [])
+        case .atari8bit:
+            // Fire, and the console keys most games start with.
+            return PadSpec(
+                faces: [Face(label: "Fire", pad: .b, x: -30, y: 22, size: 72), Face(label: "Space", pad: .y, x: 50, y: -22, size: 50)],
+                keys: [Key(label: "Option", pad: .l), Key(label: "Select", pad: .select), Key(label: "Start", pad: .start)])
+        case .atariST:
+            return PadSpec(
+                faces: [Face(label: "Fire", pad: .b, x: -30, y: 22, size: 72), Face(label: "Jump", pad: .y, x: 50, y: -22, size: 50)],
+                keys: [])
+        case .mac:
+            // Drag on the picture to move the mouse; the pad can move it instead (Select), with A clicking.
+            return PadSpec(
+                faces: [Face(label: "Click", pad: .a, x: -10, y: 10, size: 72)],
+                keys: [Key(label: "Pad mouse", pad: .select)])
+        case .x1, .pc98:
+            return PadSpec(
+                faces: diamond(top: ("3", .x), right: ("1", .a), bottom: ("2", .b), left: ("4", .y), size: 48, spread: 42),
+                keys: [])
+        case .appleII:
+            return PadSpec(
+                faces: [Face(label: "0", pad: .a, x: 38, y: -10, size: 60), Face(label: "1", pad: .b, x: -38, y: 22, size: 60)],
                 keys: [])
         }
     }

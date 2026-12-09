@@ -128,12 +128,17 @@ final class RetroAchievements {
         // Home computers: MSX (blueMSX) and DOS (DOSBox Pure). RetroAchievements has no Commodore 64 or Amiga sets.
         case .msx: 29
         case .dos: 26
+        // The second set: the computers this rcheevos can hash (Amstrad CPC, Apple II, ZX Spectrum), on cores that give it the
+        // machine's RAM (Caprice32, AppleWin, Fuse).
+        case .amstradCPC: 37
+        case .appleII: 38
+        case .zxSpectrum: 59
         default: nil
         }
     }
 
     static let supportedSystems: [GameSystem] = [.atari2600, .colecoVision, .nes, .sg1000, .masterSystem, .atari7800, .snes, .pcEngine, .gb, .lynx, .jaguar, .gameGear, .virtualBoy, .gbc, .ngp, .wonderSwan, .gba, .genesis, .segaCD, .saturn, .pcfx, .n64, .ps1, .nds, .psp, .dreamcast, .neoGeoCD, .pokemonMini,
-                                                  .msx, .dos]
+                                                  .msx, .dos, .amstradCPC, .appleII, .zxSpectrum]
 
     private init() {
         kra_init(Self.send, Self.event)

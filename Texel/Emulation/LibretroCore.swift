@@ -141,9 +141,38 @@ final class LibretroCore {
         case puae = "puae_libretro"
         /// DOS: DOSBox Pure.
         case dosboxPure = "dosbox_pure_libretro"
+        // The second set of home computers (cores/computers-2).
+        /// ZX Spectrum: Fuse, with Amstrad's ROMs built in (Amstrad allows them to be shared).
+        case fuse = "fuse_libretro"
+        /// Amstrad CPC: Caprice32, its ROMs built in.
+        case cap32 = "cap32_libretro"
+        /// Atari 400/800, XL and XE: Atari800, on Altirra's free OS and BASIC when there are no ROMs of the player's own.
+        case atari800 = "atari800_libretro"
+        /// Atari ST and STE: Hatari, booting EmuTOS (bundled) or the player's own TOS.
+        case hatari = "hatari_libretro"
+        /// VIC-20, Commodore 128, Plus/4 and PET: VICE's other machines, like x64sc built without Commodore's ROMs.
+        case viceVIC20 = "vice_xvic_libretro"
+        case viceC128 = "vice_x128_libretro"
+        case vicePlus4 = "vice_xplus4_libretro"
+        case vicePET = "vice_xpet_libretro"
+        /// ZX81: 81 (EightyOne), its ROM built in.
+        case zx81 = "81_libretro"
+        /// Macintosh: Mini vMac (a Mac II), on the player's own ROM.
+        case minivmac = "minivmac_libretro"
+        /// Sharp X1: X Millennium, on the player's own IPL ROM.
+        case xmil = "x1_libretro"
+        /// NEC PC-9801: Neko Project II Kai, on the player's own BIOS.
+        case np2kai = "np2kai_libretro"
+        /// Apple II, II+ and IIe: AppleWin, on the player's own ROMs.
+        case applewin = "applewin_libretro"
 
         /// The computer cores: a keyboard device, disk control and, for some, a mouse.
-        var isComputer: Bool { self == .blueMSX || self == .vice || self == .puae || self == .dosboxPure }
+        var isComputer: Bool { self == .blueMSX || self == .vice || self == .puae || self == .dosboxPure || isSecondComputer }
+        var isSecondComputer: Bool {
+            [.fuse, .cap32, .atari800, .hatari, .viceVIC20, .viceC128, .vicePlus4, .vicePET, .zx81, .minivmac, .xmil, .np2kai, .applewin].contains(self)
+        }
+        /// VICE, any machine: the same options, ROM folder and disk handling.
+        var isVICE: Bool { [.vice, .viceVIC20, .viceC128, .vicePlus4, .vicePET].contains(self) }
 
         /// PlayStation 2 has two cores. ARMSX2 is the more compatible one but needs a BIOS file from the
         /// player's own console in System/pcsx2/bios; Play! needs none, so it runs when there is no BIOS.
@@ -220,6 +249,19 @@ final class LibretroCore {
             case .c64: .vice
             case .amiga: .puae
             case .dos: .dosboxPure
+            case .zxSpectrum: .fuse
+            case .amstradCPC: .cap32
+            case .atari8bit: .atari800
+            case .atariST: .hatari
+            case .vic20: .viceVIC20
+            case .c128: .viceC128
+            case .plus4: .vicePlus4
+            case .pet: .vicePET
+            case .zx81: .zx81
+            case .mac: .minivmac
+            case .x1: .xmil
+            case .pc98: .np2kai
+            case .appleII: .applewin
             default: nil
             }
         }

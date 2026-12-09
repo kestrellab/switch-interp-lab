@@ -199,6 +199,35 @@ extension GameSystem {
         // DOSBox Pure maps the pad per game from its own list of games; otherwise the pad is a joystick.
         case .dos:
             [(.b, "Button 1"), (.a, "Button 2"), (.y, "Button 3"), (.x, "Button 4")]
+        // The second set of computers, each as its core reads the pad.
+        // VICE's other machines: as the C64 (Computers.secondSetOptionDefaults).
+        case .vic20, .c128, .plus4, .pet:
+            [(.b, "Fire"), (.x, "Space"), (.select, "F1"), (.start, "Return"), (.l2, "RUN/STOP"), (.r2, "Return")]
+        // Fuse (libretro.c): every face button fires; L is Enter and R Space.
+        case .zxSpectrum:
+            [(.b, "Fire"), (.a, "Fire"), (.y, "Fire"), (.l, "Enter"), (.r, "Space")]
+        // 81 (libretro.cpp): the joystick keys 5 to 8, every button is 0.
+        case .zx81:
+            [(.b, "0 (fire)"), (.a, "0 (fire)")]
+        // Caprice32: B and A the joystick's two fire buttons.
+        case .amstradCPC:
+            [(.b, "Fire 1"), (.a, "Fire 2")]
+        // Atari800 (libretro-core.c): B and A fire, Y Space, X Return; the console keys on Select, Start and L.
+        case .atari8bit:
+            [(.b, "Fire"), (.a, "Fire 2"), (.y, "Space"), (.x, "Return"), (.select, "Select"), (.start, "Start"), (.l, "Option"),
+             (.l2, "Esc"), (.r2, "Help")]
+        // Hatari (main_retro.c): B fires, Y jumps (Up), A is the third button; the mouse is the picture.
+        case .atariST:
+            [(.b, "Fire"), (.y, "Jump"), (.a, "Fire 3")]
+        // Mini vMac (retrostubs.c): the Mac has no joystick; Select switches the pad to moving the mouse, A clicks.
+        case .mac:
+            [(.select, "Pad moves the mouse"), (.a, "Click")]
+        // X Millennium (joymng.c) and Neko Project II Kai: the joystick's buttons on A, B, X and Y.
+        case .x1, .pc98:
+            [(.a, "Button 1"), (.b, "Button 2"), (.x, "Button 3"), (.y, "Button 4")]
+        // AppleWin (libretro.cpp): the joystick's two buttons (Open and Solid Apple).
+        case .appleII:
+            [(.a, "Button 0"), (.b, "Button 1")]
         }
     }
 

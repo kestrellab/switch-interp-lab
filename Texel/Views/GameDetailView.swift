@@ -529,13 +529,12 @@ struct GameDetailView: View {
             // The Intellivision, ColecoVision and PC-FX cores start every game through the console's own BIOS, and the
             // C64 through the player's own ROMs.
             VStack(alignment: .leading, spacing: 10) {
-                Label(bios == .c64ROMs ? "Commodore 64 games need the ROMs from your own C64.".localized
-                                       : String(format: "%@ games need the BIOS from your own console.".localized, game.system.name),
+                Label(biosHeadline(bios, for: game.system),
                       systemImage: "cpu")
                     .font(.callout.weight(.semibold))
                 Text(consoleBIOSMessage ?? bios.detail.localized + " " + "Add it here or in Settings → System files.".localized)
                     .font(.footnote).foregroundStyle(.secondary)
-                Button { pickingConsoleBIOS = true } label: { Label(bios == .c64ROMs ? "Add C64 ROMs…" : "Add BIOS…", systemImage: "plus") }
+                Button { pickingConsoleBIOS = true } label: { Label(bios == .c64ROMs ? "Add C64 ROMs…" : bios.computerSystem != nil ? "Add ROMs…" : "Add BIOS…", systemImage: "plus") }
                     .buttonStyle(.bordered)
             }
             .padding(14)
@@ -830,6 +829,13 @@ struct GameDetailView: View {
     }
 
     /// The BIOS an Intellivision, ColecoVision or PC-FX game still needs, or nil. The Intellivision needs both its files.
+    /// The line over the BIOS card: the C64's ROMs, another computer's ROMs, or a console's BIOS.
+    private func biosHeadline(_ bios: SystemFile, for system: GameSystem) -> String {
+        if bios == .c64ROMs { return "Commodore 64 games need the ROMs from your own C64.".localized }
+        if bios.computerSystem != nil { return String(format: "%@ games need the ROMs from your own computer.".localized, system.name) }
+        return String(format: "%@ games need the BIOS from your own console.".localized, system.name)
+    }
+
     private func missingConsoleBIOS(_ game: Game) -> SystemFile? {
         _ = biosRevision
         switch game.system {
@@ -839,6 +845,10 @@ struct GameDetailView: View {
         // VICE is built without Commodore's ROMs: every game needs the player's KERNAL, BASIC and character ROMs, disk
         // games the 1541 drive ROM too.
         case .c64: return Computers.missingC64ROMs(for: library.fileURL(for: game)).isEmpty ? nil : .c64ROMs
+        // The second set of computers that need the player's own ROMs (VICE's other machines, the Mac, X1, Apple II).
+        case let system where GameSystem.secondComputers.contains(system):
+            let missing = Computers.missingROMs(for: system, file: library.fileURL(for: game), model: GamePreferences.read(game.id).computerModel)
+            return missing.isEmpty ? nil : SystemFile.computerROMs(for: system)
         default: return nil
         }
     }
@@ -893,6 +903,15 @@ struct GameDetailView: View {
             return
         }
         if let bios = missingConsoleBIOS(game) {
+            if bios.computerSystem != nil {
+                // The second set of computers: which of the machine's ROMs are still missing for this game.
+                let missing: [String] = Computers.missingROMs(for: game.system, file: library.fileURL(for: game),
+                                                              model: GamePreferences.read(game.id).computerModel).map(\.title)
+                let intro: String = String(format: "Add your %@ ROMs to play this game. ".localized, game.system.name)
+                let still: String = String(format: "Still missing: %@.".localized, missing.joined(separator: ", "))
+                consoleBIOSMessage = intro + bios.detail.localized + " " + still
+                return
+            }
             consoleBIOSMessage = bios == .c64ROMs
                 ? "Add your C64 ROMs to play this game. ".localized + bios.detail.localized
                     + " " + String(format: "Still missing: %@.".localized, Computers.missingC64ROMs(for: library.fileURL(for: game)).map { file in Computers.c64ROMs.first { $0.file == file }?.title ?? file }.joined(separator: ", "))

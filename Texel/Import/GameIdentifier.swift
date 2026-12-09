@@ -52,6 +52,7 @@ actor GameIdentifier {
         // Home computers: MSX cartridges by checksum; disks, tapes and DOS folders are named from the file.
         case .msx: ("metadat/no-intro/Microsoft - MSX.dat", .checksum)
         case .c64, .amiga, .dos: nil
+        case .pet, .appleII, .atari8bit, .vic20, .zx81, .zxSpectrum, .x1, .pc98, .amstradCPC, .plus4, .mac, .c128, .atariST: nil
         }
     }
 

@@ -18,11 +18,18 @@ enum GameSystem: String, Codable, CaseIterable, Identifiable {
     /// Kept in their own block after every console: keyboards, disks and mice rather than pads. MSX covers MSX, MSX2 and
     /// MSX2+ software (blueMSX); then the Commodore 64 (VICE), the Amiga (PUAE) and DOS (DOSBox Pure).
     case msx, c64, amiga, dos
+    /// The second set of home computers, in release order: the Commodore PET (VICE xpet), Apple II (AppleWin), Atari 8-bit
+    /// (Atari800), VIC-20 (VICE xvic), ZX81 (81), ZX Spectrum (Fuse), Sharp X1 (X Millennium), NEC PC-98 (Neko Project II
+    /// Kai), Amstrad CPC (Caprice32), Commodore Plus/4 (VICE xplus4), the Macintosh (Mini vMac), the Commodore 128 (VICE
+    /// x128) and the Atari ST (Hatari).
+    case pet, appleII, atari8bit, vic20, zx81, zxSpectrum, x1, pc98, amstradCPC, plus4, mac, c128, atariST
 
     /// Home computers: a keyboard (on screen or attached), disks to change, and for some a mouse.
-    var isComputer: Bool { [.msx, .c64, .amiga, .dos].contains(self) }
+    var isComputer: Bool { [.msx, .c64, .amiga, .dos].contains(self) || GameSystem.secondComputers.contains(self) }
+    static let secondComputers: Set<GameSystem> = [.pet, .appleII, .atari8bit, .vic20, .zx81, .zxSpectrum, .x1, .pc98, .amstradCPC, .plus4,
+                                                   .mac, .c128, .atariST]
     /// Computers whose games are played with a mouse as often as a joystick: a drag on the picture moves it.
-    var usesMouse: Bool { self == .amiga || self == .dos }
+    var usesMouse: Bool { self == .amiga || self == .dos || self == .atariST || self == .mac || self == .pc98 }
 
     var id: String { rawValue }
 
@@ -36,6 +43,7 @@ enum GameSystem: String, Codable, CaseIterable, Identifiable {
         case .intellivision, .colecoVision, .atari5200, .atari7800, .pcfx: 2
         // Two joystick ports; DOS games read one pad through DOSBox Pure's mapper.
         case .msx, .c64, .amiga: 2
+        case .atari8bit, .zxSpectrum, .x1, .amstradCPC, .plus4, .c128, .atariST: 2
         default: 1
         }
     }
@@ -87,6 +95,19 @@ enum GameSystem: String, Codable, CaseIterable, Identifiable {
         case .c64: "Commodore 64"
         case .amiga: "Amiga"
         case .dos: "DOS"
+        case .pet: "Commodore PET"
+        case .appleII: "Apple II"
+        case .atari8bit: "Atari 8-bit"
+        case .vic20: "VIC-20"
+        case .zx81: "ZX81"
+        case .zxSpectrum: "ZX Spectrum"
+        case .x1: "Sharp X1"
+        case .pc98: "PC-98"
+        case .amstradCPC: "Amstrad CPC"
+        case .plus4: "Commodore Plus/4"
+        case .mac: "Macintosh"
+        case .c128: "Commodore 128"
+        case .atariST: "Atari ST"
         }
     }
 
@@ -136,6 +157,19 @@ enum GameSystem: String, Codable, CaseIterable, Identifiable {
         case .c64: "C64"
         case .amiga: "AMIGA"
         case .dos: "DOS"
+        case .pet: "PET"
+        case .appleII: "APPLE II"
+        case .atari8bit: "A8"
+        case .vic20: "VIC-20"
+        case .zx81: "ZX81"
+        case .zxSpectrum: "ZX"
+        case .x1: "X1"
+        case .pc98: "PC-98"
+        case .amstradCPC: "CPC"
+        case .plus4: "+4"
+        case .mac: "MAC"
+        case .c128: "C128"
+        case .atariST: "ST"
         }
     }
 
@@ -192,7 +226,10 @@ enum GameSystem: String, Codable, CaseIterable, Identifiable {
 
     /// The home computers sit together off the consoles' teal-to-rose arc, from orange to amber, so they read as one
     /// family and adding them moved no console's colour.
-    private static let computerHues: [GameSystem: Double] = [.msx: 0.075, .c64: 0.11, .amiga: 0.145, .dos: 0.18]
+    private static let computerHues: [GameSystem: Double] = [.msx: 0.075, .c64: 0.11, .amiga: 0.145, .dos: 0.18,
+        // The second set, from red through the free stretch beyond amber, between and after the first four.
+        .pet: 0.0, .appleII: 0.02, .atari8bit: 0.04, .vic20: 0.058, .zx81: 0.093, .zxSpectrum: 0.128, .x1: 0.163, .pc98: 0.198,
+        .amstradCPC: 0.215, .plus4: 0.232, .mac: 0.249, .c128: 0.266, .atariST: 0.283]
 
     /// Width over height of this system's retail box, so a row of its box scans needs almost no cropping.
     var boxAspect: CGFloat {
@@ -214,10 +251,12 @@ enum GameSystem: String, Codable, CaseIterable, Identifiable {
         case .pokemonMini: 0.78
         // Computer games came in upright boxes (or big-box PC boxes, about as tall).
         case .msx, .c64, .amiga, .dos: 0.71
+        case .pet, .appleII, .atari8bit, .vic20, .zx81, .zxSpectrum, .x1, .pc98, .amstradCPC, .plus4, .mac, .c128, .atariST: 0.71
         }
     }
 
-    var supportsSaveStates: Bool { self != .wiiu && self != .vita && self != .nintendoSwitch }
+    /// Mini vMac (the Macintosh) can't save states.
+    var supportsSaveStates: Bool { self != .wiiu && self != .vita && self != .nintendoSwitch && self != .mac }
 
     /// Continuous capture is enabled only on lightweight cores. New cores start with it off.
     var supportsRewind: Bool {
@@ -241,6 +280,9 @@ enum GameSystem: String, Codable, CaseIterable, Identifiable {
         // blueMSX's states are a few hundred KB (up to 512 KB of mapped RAM on an MSX2+, video memory and the chips);
         // VICE x64sc's are about 100 KB for a C64 with its 1541.
         case .msx, .c64: true
+        // The 8-bit machines of the second set: Fuse, Caprice32, Atari800, 81 and VICE keep states of tens to a few hundred
+        // KB. Not the ST, PC-98, X1 or Apple II (megabytes of RAM, or states the boot tests haven't checked).
+        case .pet, .vic20, .zx81, .zxSpectrum, .amstradCPC, .atari8bit, .plus4, .c128: true
         // Not the Sega CD: it runs on the Genesis core, whose states then also carry the Mega CD's 768 KB of RAM and its
         // second 68000, so continuous capture would cost far more there than on the cartridge consoles.
         default: false

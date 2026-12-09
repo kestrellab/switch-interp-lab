@@ -40,6 +40,22 @@ enum RomIdentifier {
         "d80", "d82", "g41", "p00", "d6z", "d7z", "d8z", "g6z", "g4z", "x6z", "nib", "nbz", "d2m", "d4m", "tcrt",
         "adf", "adz", "dms", "hdf", "hdz", "lha", "fdi",
         "dosz", "ima", "vhd", "jrc",
+    ].union(secondComputerExtensions)
+
+    /// The second set of home computers: ZX Spectrum (tapes, snapshots, +3 and TR-DOS disks, cartridges), Amstrad CPC
+    /// (tapes, cartridges; disks and snapshots share .dsk and .sna), Atari 8-bit (disks, programs, cartridges), Atari ST
+    /// (floppies), ZX81 (tapes), Macintosh (disk images), Sharp X1 and PC-98 (floppies and hard disks), Apple II (floppies
+    /// and hard disks). The VIC-20, C128, Plus/4 and PET share the C64's files; their headers tell them apart.
+    static let secondComputerExtensions: Set<String> = [
+        "tzx", "z80", "sna", "szx", "rzx", "trd", "scl", "dck",
+        "cdt", "cpr",
+        "atr", "xex", "xfd", "atx", "car", "dcm",
+        "st", "msa", "stx", "dim",
+        "p", "t81",
+        "hvf",
+        "2d", "dx1", "tfd", "d88", "88d", "2hd", "hdm", "xdf", "dup",
+        "d98", "98d", "hdi", "nhd", "thd", "nfd", "fdd",
+        "do", "po", "woz", "2mg", "2img", "hdv",
     ]
 
     /// What each console's engine opens, from the cores' own lists (libretro `valid_extensions`, read from the builds in
@@ -84,6 +100,20 @@ enum RomIdentifier {
                "d8z", "g6z", "g4z", "x6z", "m3u", "nib", "nbz", "d2m", "d4m", "tcrt"],
         .amiga: ["adf", "adz", "dms", "fdi", "hdf", "hdz", "lha", "m3u"],
         .dos: ["zip", "dosz", "iso", "chd", "cue", "img", "ima", "vhd", "jrc", "m3u"],
+        // The second set of home computers (each core's valid_extensions, less the archives the importer unpacks).
+        .zxSpectrum: ["tzx", "tap", "z80", "rzx", "scl", "trd", "dsk", "dck", "sna", "szx", "m3u"],
+        .amstradCPC: ["dsk", "sna", "tap", "cdt", "cpr", "m3u"],
+        .atari8bit: ["xfd", "atr", "dcm", "cas", "bin", "atx", "car", "rom", "xex", "m3u"],
+        .atariST: ["st", "msa", "dim", "stx", "m3u"],
+        .vic20: ["d64", "d71", "d80", "d81", "d82", "g64", "x64", "t64", "tap", "prg", "p00", "crt", "bin", "m3u"],
+        .c128: ["d64", "d71", "d80", "d81", "d82", "g64", "x64", "t64", "tap", "prg", "p00", "crt", "bin", "m3u"],
+        .plus4: ["d64", "d71", "d80", "d81", "d82", "g64", "x64", "t64", "tap", "prg", "p00", "crt", "bin", "m3u"],
+        .pet: ["d64", "d71", "d80", "d81", "d82", "g64", "x64", "t64", "tap", "prg", "p00", "m3u"],
+        .zx81: ["p", "tzx", "t81"],
+        .mac: ["dsk", "img", "hvf"],
+        .x1: ["dx1", "2d", "2hd", "tfd", "d88", "88d", "hdm", "xdf", "dup"],
+        .pc98: ["d88", "88d", "d98", "98d", "fdi", "xdf", "hdm", "dup", "2hd", "tfd", "nfd", "fdd", "img", "thd", "nhd", "hdi", "m3u"],
+        .appleII: ["do", "dsk", "nib", "po", "woz", "2mg", "2img", "hdv", "m3u"],
     ]
 
     /// The consoles whose engines open this kind of file, in library order.
@@ -124,6 +154,7 @@ enum RomIdentifier {
     static func system(for url: URL) -> GameSystem? { identify(url)?.system }
 
     private static func computer(for url: URL) -> Verdict? {
+        if let second = secondComputer(for: url) { return second }
         switch url.pathExtension.lowercased() {
         case "mx1", "mx2", "dsk", "cas", "ri": return (.msx, true)
         // An MSX cartridge opens with "AB" at its start (or at 16 KB, for those that start at page 2).
@@ -134,6 +165,85 @@ enum RomIdentifier {
         case "dosz", "ima", "vhd", "jrc": return (.dos, true)
         default: return nil
         }
+    }
+
+    /// The second set of home computers, and the files they share with the MSX, C64, Amiga and each other, told apart by
+    /// their headers. Nil leaves the file to the first set's rules.
+    private static func secondComputer(for url: URL) -> Verdict? {
+        let ext = url.pathExtension.lowercased()
+        func starts(_ text: String, at offset: UInt64 = 0) -> Bool {
+            let bytes = Array(text.utf8)
+            return read(url, at: offset, count: bytes.count) == bytes
+        }
+        switch ext {
+        case "tzx", "z80", "szx", "rzx", "trd", "scl", "dck": return (.zxSpectrum, true)
+        case "cdt", "cpr": return (.amstradCPC, true)
+        case "atr", "xex", "xfd", "atx", "car", "dcm": return (.atari8bit, true)
+        case "st", "msa", "stx", "dim": return (.atariST, true)
+        case "p", "t81": return (.zx81, true)
+        case "hvf": return (.mac, true)
+        case "do", "po", "woz", "2mg", "2img", "hdv": return (.appleII, true)
+        case "2d", "dx1": return (.x1, true)
+        case "d98", "98d", "hdi", "nhd", "thd", "nfd", "fdd": return (.pc98, true)
+        // Disks both Japanese cores open: an X1 disk is most often a 2D one.
+        case "tfd", "2hd", "hdm", "xdf", "dup": return (.pc98, false)
+        case "d88", "88d":
+            // The D88 header's media byte: 00 is a 2D disk (the X1's), 10 2DD and 20 2HD (the PC-98's).
+            return read(url, at: 0x1B, count: 1) == [0] ? (.x1, true) : (.pc98, true)
+        case "sna":
+            return starts("MV - SNA") ? (.amstradCPC, true) : (.zxSpectrum, true)
+        case "tap":
+            if starts("C64-TAPE-RAW") { return (.c64, true) }
+            if starts("C16-TAPE-RAW") { return (.plus4, true) }
+            // A Spectrum tape opens with a 19-byte header block: 13 00, then the header flag 00.
+            if read(url, at: 0, count: 3) == [0x13, 0x00, 0x00] { return (.zxSpectrum, true) }
+            return (.c64, false)
+        case "cas":
+            // Atari 8-bit tapes open with "FUJI"; the rest are MSX tapes.
+            return starts("FUJI") ? (.atari8bit, true) : nil
+        case "nib":
+            // A C64 nibbler image says so; the rest are Apple II nibble images.
+            return starts("MNIB-1541-RAW") ? (.c64, true) : (.appleII, true)
+        case "fdi":
+            // Disk2FDI's Amiga images say so; the rest are the PC-98's FDI.
+            return starts("Formatted Disk Image") ? (.amiga, true) : (.pc98, true)
+        case "crt":
+            if starts("C128 CARTRIDGE") { return (.c128, true) }
+            if starts("VIC20 CARTRIDGE") { return (.vic20, true) }
+            if starts("PLUS4 CARTRIDGE") || starts("C16 CARTRIDGE") { return (.plus4, true) }
+            return nil
+        case "prg":
+            // The load address in the first two bytes: $1C01 the C128's BASIC, $1201 an expanded VIC-20's, $0401 the
+            // PET's, $1001 an unexpanded VIC-20's or the Plus/4's (asked). The C64's $0801 and the rest stay the C64's.
+            guard let address = read(url, at: 0, count: 2), address.count == 2 else { return nil }
+            switch (address[0], address[1]) {
+            case (0x01, 0x1C): return (.c128, true)
+            case (0x01, 0x12): return (.vic20, true)
+            case (0x01, 0x04): return (.pet, true)
+            case (0x01, 0x10): return (.vic20, false)
+            default: return nil
+            }
+        case "dsk":
+            // Amstrad's disk format, used by the CPC and the Spectrum +3: the CPC's sectors are numbered from C1 (data)
+            // or 41 (system), the +3's from 01.
+            if starts("MV - CPC") || starts("EXTENDED CPC DSK") {
+                guard let sector = read(url, at: 0x100 + 0x18 + 2, count: 1)?.first else { return (.amstradCPC, false) }
+                return sector & 0xC0 != 0 ? (.amstradCPC, true) : (.zxSpectrum, true)
+            }
+            // A 140 KB DOS 3.3 or ProDOS order floppy is the Apple II's.
+            if fileSize(url) == 143_360 { return (.appleII, true) }
+            if isMacDiskImage(url) { return (.mac, true) }
+            return nil
+        default:
+            return nil
+        }
+    }
+
+    /// A Macintosh floppy or hard disk image: an HFS ("BD") or MFS (D2 D7) volume at 1 KB, or at 1 KB past a DiskCopy 4.2
+    /// header (84 bytes).
+    private static func isMacDiskImage(_ url: URL) -> Bool {
+        let signatures: [[UInt8]] = [[0x42, 0x44], [0xD2, 0xD7], [0x48, 0x2B]]
+        return [UInt64(1024), 1024 + 84].contains { offset in read(url, at: offset, count: 2).map(signatures.contains) == true }
     }
 
     /// .rom is used by several consoles; the file's own header tells most of them apart.
@@ -189,6 +299,14 @@ enum RomIdentifier {
         "amiga-os-130.rom", "amiga-os-204.rom", "amiga-os-310-a1200.rom", "amiga-os-310-a600.rom",
         "kernal-901227-03.bin", "basic-901226-01.bin", "chargen-901225-01.bin", "dos1541ii-251968-03.bin",
         "dos1541-325302-01+901229-05.bin", "7800 bios (u).rom", "7800 bios (e).rom",
+        // The second set of home computers (Computers.roms(for:)).
+        "kernal.901486-07.bin", "basic-901486-01.bin", "chargen-901460-03.bin", "kernal-318020-05.bin", "basiclo-318018-04.bin",
+        "basichi-318019-04.bin", "chargen-390059-01.bin", "dos1571-310654-05.bin", "kernal-318004-05.bin", "basic-318006-01.bin",
+        "3plus1-317053-01.bin", "3plus1-317054-01.bin", "kernal-4.901465-22.bin", "basic-4.901465-23-20-21.bin",
+        "edit-4-80-b-50hz.901474-04_.bin", "characters-2.901447-10.bin", "dos2031-901484-03+05.bin",
+        "128p-0.rom", "128p-1.rom", "trdos.rom", "atarixl.rom", "atariosb.rom", "ataribas.rom", "tos.img", "macii.rom",
+        "iplrom.x1", "font.rom", "itf.rom", "sound.rom", "apple2e_enhanced.rom", "apple2e_enhanced_video.rom", "disk2.rom",
+        "apple2e.rom", "apple2_plus.rom", "apple2_video.rom",
     ]
 
     private static func isSystemFile(_ url: URL) -> Bool {
@@ -330,6 +448,7 @@ enum RomIdentifier {
             return (.ps1, false)
         case "img":
             if let console = discConsole(url), [.ps1, .ps2].contains(console) { return (console, true) }
+            if isMacDiskImage(url) { return (.mac, true) }
             // A floppy or hard disk image: a PC boot sector (55 AA at its end) and no CD file system.
             if isPCDiskImage(url) { return (.dos, true) }
             return (.ps1, false)

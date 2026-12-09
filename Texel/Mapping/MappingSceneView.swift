@@ -189,6 +189,7 @@ struct MappingSceneView: UIViewRepresentable {
             // Home computers: a joystick, drawn as the simplest pad.
             case .msx, .c64, .amiga: .nintendo
             case .dos: .superNintendo
+            case .pet, .appleII, .atari8bit, .vic20, .zx81, .zxSpectrum, .x1, .pc98, .amstradCPC, .plus4, .mac, .c128, .atariST: .nintendo
             }
         }
 

@@ -191,7 +191,7 @@ extension LibretroCore.Kind {
                 // (R3 taps), which a phone doesn't need: fingers touch the bottom screen directly.
                 "citra_analog_function": "c_stick",
             ]
-        case .blueMSX, .vice, .puae, .dosboxPure:
+        case _ where isComputer:
             return Computers.optionDefaults(for: self)
         default:
             return [:]
@@ -243,8 +243,8 @@ extension LibretroCore.Kind {
             // Its VR option (on by default) would hand both eyes to a frontend that shows stereo; this one doesn't.
             return ["vb_3dmode": "anaglyph", "vb_anaglyph_preset": "disabled", "vb_color_mode": "black & red",
                     "vb_vr": "disabled", "vb_right_analog_to_digital": "enabled"]
-        case .puae:
-            // AROS without a Kickstart of the player's own (Computers).
+        case _ where isComputer:
+            // PUAE: AROS without a Kickstart of the player's own; the second set's machine and video choices (Computers).
             return Computers.optionDefaults(for: self, file: file)
         case .mame:
             // Light-gun games (American Laser Games, Laser Ghost...) read the libretro light gun, which a finger on the

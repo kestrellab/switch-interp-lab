@@ -76,6 +76,11 @@ def run_test(test, args, work):
         # LibretroKind.bundledAssets: support files the core expects in the system folder.
         shutil.copytree(os.path.join(ROOT, "Cores", test["assets"]["from"]),
                         os.path.join(folder, "system", test["assets"]["to"]), symlinks=True, dirs_exist_ok=True)
+    for copy in test.get("system_files", []):
+        # One bundled file under another name in the system folder, as the app puts it there (EmuTOS as Hatari's tos.img).
+        target = os.path.join(folder, "system", copy["to"])
+        os.makedirs(os.path.dirname(target), exist_ok=True)
+        shutil.copyfile(os.path.join(ROOT, "Cores", copy["from"]), target)
     command = list(args.spawn) + [
         os.path.abspath(args.runner), "--core", binary, "--content", content,
         "--frames", str(test["frames"]), "--state-frames", str(test["state_frames"]),

@@ -273,6 +273,19 @@ actor CoverArt {
         case .c64: "Commodore_-_64"
         case .amiga: "Commodore_-_Amiga"
         case .dos: "DOS"
+        case .pet: "Commodore_-_PET"
+        case .appleII: "Apple_-_II"
+        case .atari8bit: "Atari_-_8-bit"
+        case .vic20: "Commodore_-_VIC-20"
+        case .zx81: "Sinclair_-_ZX_81"
+        case .zxSpectrum: "Sinclair_-_ZX_Spectrum"
+        case .x1: "Sharp_-_X1"
+        case .pc98: "NEC_-_PC-98"
+        case .amstradCPC: "Amstrad_-_CPC"
+        case .plus4: "Commodore_-_Plus-4"
+        case .mac: "Apple_-_Macintosh"
+        case .c128: "Commodore_-_128"
+        case .atariST: "Atari_-_ST"
         }
     }
 

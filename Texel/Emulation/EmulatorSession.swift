@@ -177,17 +177,24 @@ private let inputPollCallback: RetroInputPoll = {
     session.pollPlayers()
 }
 
-private let inputStateCallback: RetroInputState = { port, device, index, id in
-    guard let session = activeSession, let input = session.playerInput(port) else { return 0 }
+private let inputStateCallback: RetroInputState = { port, requested, index, id in
+    guard let session = activeSession else { return 0 }
+    // A computer's keyboard and mouse, on whichever port the core reads them. Some computer cores (81) ask with the
+    // subclassed device they were given (RETRO_DEVICE_SUBCLASS), so for computers only the base device counts.
+    let device = session.computer != nil ? requested & 0xFF : requested
+    if let computer = session.computer {
+        if device == RetroDevice.keyboard { return computer.key(id) }
+        if device == RetroDevice.mouse { return port == 0 ? computer.mouse(id) : 0 }
+    }
+    guard let input = session.playerInput(port) else { return 0 }
     if device == RetroDevice.pointer && input.system == .vita {
         return input.vitaPointerValue(panel: index, id: id)
     }
     if device == RetroDevice.analog { return input.axis(stick: index, axis: id) }
     if device == RetroDevice.pointer { return session.usesPointer && index == 0 ? input.pointerValue(id: id) : 0 }
-    // A computer's keyboard; otherwise only the Jaguar's on-screen keypad presses keys, and with it closed (and on every
-    // other console) nothing is down.
-    if device == RetroDevice.keyboard { return session.computer?.key(id) ?? input.keypadKey(id) }
-    if device == RetroDevice.mouse { return port == 0 ? session.computer?.mouse(id) ?? 0 : 0 }
+    // Only the Jaguar's on-screen keypad presses keys; with it closed (and on every other console) nothing is down.
+    if device == RetroDevice.keyboard { return input.keypadKey(id) }
+    if device == RetroDevice.mouse { return 0 }
     // Arcade light-gun games: player 1's gun is the finger on the picture.
     if device == RetroDevice.lightgun { return session.usesLightgun && port == 0 ? input.lightgunValue(id: id) : 0 }
     // Device 1 is the standard joypad.
@@ -316,7 +323,8 @@ final class EmulatorSession {
 
     private func connectPort(_ index: Int, core: LibretroCore) {
         let system = input.system
-        let type = system == .wii && core.kind == .dolphin ? wiiController.device(motionPlus: motionPlus) : core.kind.controllerDevice(for: system)
+        let type = system == .wii && core.kind == .dolphin ? wiiController.device(motionPlus: motionPlus)
+            : Computers.portDevice(core.kind, port: index, joystick: gamePreferences.computerJoystick) ?? core.kind.controllerDevice(for: system)
         if index == 0 && type == nil { return }
         let connected = index == 0 || seats[index] != nil
         core.setControllerPortDevice?(UInt32(index), connected ? type ?? RetroDevice.joypad : 0)
@@ -581,10 +589,15 @@ final class EmulatorSession {
                 gameSaveDirectory = try CoreSaveDirectory(folder)
             } else { gameSaveDirectory = nil }
             if kind == .blueMSX { Computers.prepareBlueMSX() }
+            // The machine the player chose for this game, on computers that offer one (Computers.modelChoices).
+            let computerPreferences = GamePreferences.read(game.id)
+            if kind.isSecondComputer { Computers.prepareSecondSet(kind, model: computerPreferences.computerModel) }
             coreSystemDirectory = try Computers.systemFolder(for: kind).map { try CoreSaveDirectory($0) }
-            if let problem = Computers.loadProblem(for: kind, file: fileURL) { throw LibretroError.guest(problem) }
-            // The file the core opens: a C64 game plays its own copy of its disks (Computers.c64WorkingCopy).
-            let launchURL = kind == .vice ? Computers.c64WorkingCopy(of: fileURL, in: Computers.saveFolder(for: kind, game: game.id)!) : fileURL
+            if let problem = Computers.loadProblem(for: kind, system: game.system, file: fileURL, model: computerPreferences.computerModel) {
+                throw LibretroError.guest(problem)
+            }
+            // The file the core opens: a computer that writes to its disks plays the game's own copy of them (Computers.launchFile).
+            let launchURL = kind.isComputer ? Computers.launchFile(for: kind, file: fileURL, game: game.id) : fileURL
             computer = kind.isComputer ? ComputerInput() : nil
             if kind == .mame {
                 // MAME finds a clone's parent set, BIOS and device ROMs by name in its ROM folders, while each library game
@@ -708,6 +721,8 @@ final class EmulatorSession {
             if kind != .flycast {
                 for index in 0..<playerCount { connectPort(index, core: core) }
             }
+            // A computer's keyboard on a port of its own (Fuse, 81), plugged in after the load, which 81 resets.
+            for keyboard in Computers.keyboardPorts(kind) { core.setControllerPortDevice?(keyboard.port, keyboard.device) }
             if directMetal, let layer {
                 hardwareLayer = layer
                 frameSize = layer.drawableSize
