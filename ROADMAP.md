@@ -22,7 +22,6 @@ Ideas to add over time, in the order agreed. Checked items are done; the rest ar
 ## Arcade
 - [x] Arcade CHD support (CPS3 / Street Fighter III, Gottlieb laserdiscs); American Laser Games driver added (alg; MAME has no good laserdisc dumps yet, patch wiring the LDP-1450 untested); touch light gun
 - [ ] RetroAchievements for arcade games
-- [ ] Smaller MAME core (now 85 MB with American Laser Games): drop CPS3 and/or the Midway T/W/Y boards if not wanted
 - [ ] Check .7z sets' checksums like .zip sets
 
 ## Play on the big screen and with controllers
@@ -57,7 +56,7 @@ Ideas to add over time, in the order agreed. Checked items are done; the rest ar
 - [x] Atari 2600/7800 games named `.bin` recognised automatically (checksum lists, build 79)
 - [ ] Sega CD CHD files compressed with zstd recognised (now filed as Saturn)
 - [ ] Lynx screen-rotate button
-- [ ] Hogwarts Legacy black sky (Switch graphics bug, parked)
+- [ ] Hogwarts Legacy black sky (Switch graphics bug, shelved by owner 2026-12-09)
 
 ## Not possible on iPhone
 - PS3, Xbox, Xbox 360: need JIT, which Apple doesn't allow for this kind of app.
