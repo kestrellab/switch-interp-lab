@@ -107,6 +107,64 @@ enum ArcadeSets {
         return archive.contains { $0.type == .file && known.contains($0.checksum) }
     }
 
+    // MARK: Sets the core can't run
+
+    /// Any MAME arcade set, from `mame_all_sets.bin` (Tools/arcade/make_all_sets.py): every set of MAME 0.289 that takes
+    /// coins, not only the drivers built into the core. Used to say so when a player adds a set the core can't run,
+    /// instead of unpacking its ROM chips as console games.
+    struct KnownSet: Sendable {
+        let name: String
+        /// MAME's driver file ("alg" for American Laser Games).
+        let driver: String
+        let title: String
+        /// A Neo Geo game (it or its parent runs on the neogeo BIOS): Geolith can run it after conversion.
+        let isNeoGeo: Bool
+    }
+
+    private static let allSets: [String: KnownSet] = {
+        guard let url = Bundle.main.url(forResource: "mame_all_sets", withExtension: "bin"),
+              let packed = try? Data(contentsOf: url),
+              let data = try? (packed as NSData).decompressed(using: .zlib) as Data else { return [:] }
+        var sets: [String: KnownSet] = [:]
+        for line in String(decoding: data, as: UTF8.self).split(separator: "\n") where !line.hasPrefix("#") {
+            let fields = line.split(separator: "\t", maxSplits: 3, omittingEmptySubsequences: false)
+            guard fields.count == 4 else { continue }
+            let name = String(fields[0])
+            sets[name] = KnownSet(name: name, driver: String(fields[1]), title: String(fields[3]), isNeoGeo: fields[2] == "n")
+        }
+        return sets
+    }()
+
+    /// File types only console games use. A ZIP holding one of these is a ZIP of console games, whatever its name.
+    private static let consoleOnlyExtensions: Set<String> = RomIdentifier.romExtensions
+        .subtracting(["bin", "rom", "img", "prg", "int", "min", "cv", "col", "abs", "o", "sg", "ws", "gb", "md", "neo", "chd"])
+
+    /// A MAME arcade set the core doesn't include: the file is named after a MAME set that isn't in `arcade_games.json`,
+    /// and (for an archive) it holds no console game file. Nil for sets the core runs and for anything else.
+    static func otherSet(for url: URL) -> KnownSet? {
+        guard extensions.contains(url.pathExtension.lowercased()) else { return nil }
+        let name = url.deletingPathExtension().lastPathComponent.lowercased()
+        guard table.sets[name] == nil, let set = allSets[name] else { return nil }
+        if url.pathExtension.lowercased() == "zip", let archive = try? Archive(url: url, accessMode: .read) {
+            for entry in archive where entry.type == .file {
+                if consoleOnlyExtensions.contains((entry.path as NSString).pathExtension.lowercased()) { return nil }
+            }
+        }
+        return set
+    }
+
+    /// What the importer says about a set the core can't run, and a tally of its driver (so the drivers players want
+    /// can be seen: UserDefaults "kestrel.arcade.wantedDrivers", also in the log).
+    static func notIncludedMessage(for set: KnownSet, file: URL) -> String {
+        let key = "kestrel.arcade.wantedDrivers"
+        var wanted = UserDefaults.standard.dictionary(forKey: key) as? [String: Int] ?? [:]
+        wanted[set.driver, default: 0] += 1
+        UserDefaults.standard.set(wanted, forKey: key)
+        NSLog("kestrel-arcade wanted driver %@ (set %@)", set.driver, set.name)
+        return String(format: "%@ (%@) is an arcade game that Kestrel Lab's MAME doesn't include yet (driver %@).".localized,
+                      set.title, file.lastPathComponent, set.driver)
+    }
+
     /// A playable arcade game's file.
     static func isGame(_ url: URL) -> Bool { isArcadeFile(url) && set(for: url)?.isGame == true }
 

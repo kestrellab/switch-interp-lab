@@ -361,6 +361,12 @@ final class ImportSession {
             result.problems.append(problem)
             return result
         }
+        // A MAME set the arcade core doesn't include (maddog.zip): say so, rather than unpacking its ROM chips as games.
+        if unit.root == nil, let other = ArcadeSets.otherSet(for: unit.primary), !other.isNeoGeo {
+            result.problems.append(ArcadeSets.notIncludedMessage(for: other, file: unit.primary))
+            return result
+        }
+        var fromArchive = false
         // Check space before copying a large game: a full disk partway through a multi-gigabyte copy is slow to fail
         // and leaves the player guessing. Archives can unpack larger than they are, so they get twice their size.
         let sourceSize = unit.root.map { folderSize($0, system: .vita) }
@@ -391,8 +397,13 @@ final class ImportSession {
                 var files: [URL] = []
                 var folders: [Unit] = []
                 collect(in: folder, files: &files, folders: &folders)
+                fromArchive = true
                 if unit.primary.pathExtension.lowercased() == "vpk" {
                     found = folders.filter { $0.problem != nil || $0.primary.lastPathComponent == "eboot.bin" }
+                } else if folders.isEmpty, RomIdentifier.looksLikeArcadeROMSet(files) {
+                    // ROM chips of one arcade board (an unknown or renamed MAME set): never one game per chip.
+                    result.problems.append(String(format: "%@ looks like an arcade ROM set (its files are a board's ROM chips), but MAME 0.289 has no set by this name. Arcade sets must keep MAME's own name (sf2.zip).".localized, source))
+                    return result
                 } else {
                     found = folders + group(files).filter { RomIdentifier.isRom($0.primary) || SwitchCompressed.isContainer($0.primary) }
                 }
@@ -447,6 +458,12 @@ final class ImportSession {
                 continue
             }
             let system = identified.system
+            // Inside an archive, a file named like a ROM chip is never filed under a console by guesswork.
+            if fromArchive, identified.isGuess, RomIdentifier.looksLikeROMChip(item.primary) {
+                result.problems.append(String(format: "%@ · %@: this looks like one ROM chip of an arcade board, not a console game, so it wasn't added.".localized,
+                                              source, item.primary.lastPathComponent))
+                continue
+            }
             let size = item.root.map { folderSize($0, system: system) } ?? ([item.primary] + item.extras).reduce(Int64(0)) { total, file in
                 total + Int64((try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
             }

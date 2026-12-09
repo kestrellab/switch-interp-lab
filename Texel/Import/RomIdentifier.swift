@@ -20,7 +20,7 @@ enum RomIdentifier {
         // Boy and iQue DS files, Multivision cartridges, GameCube/Wii programs, compressed and other 3DS formats, Jaguar
         // programs, 7800 CDF, ColecoVision ADAM data packs, and more disc formats (cdrdao TOC, CDRWIN CBN, Alcohol MDS/MDF,
         // Nero NRG, raw IMG, PS2 ZSO and ISZ).
-        "unif", "fig", "swc", "bs", "sgb", "ids", "u1", "mv", "tgc", "dol",
+        "unif", "fig", "swc", "bs", "sgb", "ids", "mv", "tgc", "dol",
         "z3dsx", "zcci", "zcxi", "axf", "bcci", "bcxi", "abs", "cof", "cdf", "ddp",
         "toc", "cbn", "mdf", "mds", "nrg", "zso", "isz", "img",
     ]).union(computerExtensions)
@@ -53,7 +53,7 @@ enum RomIdentifier {
         .ps1: ["bin", "cue", "img", "mdf", "pbp", "toc", "cbn", "m3u", "chd", "iso", "exe"],
         .nds: ["nds", "dsi", "ids"],
         .dreamcast: ["chd", "cdi", "elf", "cue", "gdi", "m3u"],
-        .n64: ["n64", "v64", "z64", "bin", "u1"],
+        .n64: ["n64", "v64", "z64", "bin"],
         .gb: ["gb", "sgb"], .gbc: ["gbc"], .gba: ["gba"],
         .ps2: ["elf", "iso", "ciso", "chd", "cso", "zso", "bin", "mdf", "nrg", "img", "m3u", "isz", "cue"],
         .saturn: ["cue", "ccd", "chd", "toc", "m3u", "iso", "mds"],
@@ -105,7 +105,7 @@ enum RomIdentifier {
     /// Files that are never filed by their extension alone when no rule recognises them: archives that aren't arcade or
     /// DOS games are unpacked instead, markdown isn't a Mega Drive game, a package or EBOOT.BIN that isn't a Vita game
     /// isn't anything the app runs.
-    private static let neverGuessed: Set<String> = ["zip", "7z", "md", "pkg"].union(sniffedExtensions)
+    private static let neverGuessed: Set<String> = Set(["zip", "7z", "md", "pkg"]).union(sniffedExtensions)
 
     static func identify(_ url: URL) -> Identification? {
         let ext = url.pathExtension.lowercased()
@@ -163,7 +163,9 @@ enum RomIdentifier {
         let ext = url.pathExtension.lowercased()
         // An arcade ROM set (a ZIP named and filled the way MAME expects) is opened by the core as it is, never unpacked.
         // A ZIP that isn't an arcade set can still be a DOS game, opened by DOSBox Pure as it is.
-        if ArcadeSets.extensions.contains(ext) { return ArcadeSets.isArcadeFile(url) || DOSGames.isGame(url) }
+        if ArcadeSets.extensions.contains(ext) {
+            return ArcadeSets.isArcadeFile(url) || DOSGames.isGame(url) || ArcadeSets.otherSet(for: url)?.isNeoGeo == true
+        }
         if isSystemFile(url) { return false }
         switch ext {
         case "md": return isMegaDriveImage(url)
@@ -200,7 +202,7 @@ enum RomIdentifier {
         switch url.pathExtension.lowercased() {
         case "nes", "fds", "unf", "unif": return (.nes, true)
         case "sfc", "smc", "fig", "swc", "bs": return (.snes, true)
-        case "n64", "z64", "v64", "u1": return (.n64, true)
+        case "n64", "z64", "v64": return (.n64, true)
         case "gb", "sgb": return (.gb, true)
         case "gbc": return (.gbc, true)
         case "gba": return (.gba, true)
@@ -232,6 +234,8 @@ enum RomIdentifier {
         case let ext where computerExtensions.contains(ext): return computer(for: url)
         case "zip", "7z":
             if ArcadeSets.isArcadeFile(url) { return ArcadeSets.set(for: url)?.isGame == true ? (GameSystem.arcade, true) : nil }
+            // A MAME Neo Geo set the arcade core doesn't list still runs on Geolith, converted to .neo.
+            if let other = ArcadeSets.otherSet(for: url), other.isNeoGeo { return (.neoGeo, true) }
             return DOSGames.isGame(url) ? (GameSystem.dos, true) : nil
         case "m3u":
             guard let discs = try? DiscFiles.companions(of: url), let first = discs.first else { return nil }
@@ -622,6 +626,36 @@ enum RomIdentifier {
         case [0, 0, 0, 2]: return .wii
         default: return nil
         }
+    }
+
+    // MARK: Arcade ROM chips
+
+    /// A file named like one ROM chip of an arcade board rather than a game: no extension, a chip-style extension (.u1,
+    /// .ic12, .2a, .03 1), or a short .bin/.rom name ending in a chip or part number ("lbh 101 u1", "bounty 01"). Such a
+    /// file is never filed under a console by guesswork.
+    static func looksLikeROMChip(_ url: URL) -> Bool {
+        let ext = url.pathExtension.lowercased()
+        if ext.isEmpty { return true }
+        if ext.range(of: #"^(u|ic|ic_)?\d+[a-z]?$|^[a-z]\d{1,2}[a-z]?$|^(prom|pal|gal|epr|mpr|snd|chr|spr|gfx\d*|obj|bg|fg|pcm|eprom)$|\s"#,
+                     options: .regularExpression) != nil, !romExtensions.contains(ext) { return true }
+        guard ["bin", "rom"].contains(ext) else { return false }
+        let stem = url.deletingPathExtension().lastPathComponent.lowercased()
+        return stem.count <= 14 && stem.range(of: #"(^|[\s_.-])(u|ic)\d+[a-z]?$|[\s_.-]\d{2,3}[a-z]?$|^[a-z]{0,4}\d+[a-z]?$"#,
+                                               options: .regularExpression) != nil
+    }
+
+    /// Files unpacked from one archive that look like an arcade board's ROM chips rather than console games: two or more
+    /// files (leaving out text and pictures), most of them chip-named, none a disc sheet or a console-only format. Such an
+    /// archive is not split into one game per chip.
+    static func looksLikeArcadeROMSet(_ files: [URL]) -> Bool {
+        let extras: Set<String> = ["txt", "nfo", "diz", "md", "pdf", "jpg", "jpeg", "png", "gif", "htm", "html", "xml", "dat", "url", "ini", "cfg"]
+        let roms = files.filter { !extras.contains($0.pathExtension.lowercased()) }
+        guard roms.count >= 2 else { return false }
+        let consoleOnly = romExtensions.subtracting(["bin", "rom", "img"])
+        if roms.contains(where: { consoleOnly.contains($0.pathExtension.lowercased()) || DiscFiles.isDescriptor($0) }) { return false }
+        // Arcade ROM chips are small: a few megabytes at most.
+        guard roms.allSatisfy({ fileSize($0) <= 16 << 20 }) else { return false }
+        return roms.filter(looksLikeROMChip).count * 2 >= roms.count
     }
 
     // MARK: Headers of the newer formats
