@@ -2,12 +2,9 @@ import Metal
 import SwiftUI
 import UniformTypeIdentifiers
 
-private final class SwitchSurface: UIView {
-    // MoltenVK configures its swapchain on the render thread. Give it a layer
-    // of its own so UIKit retains control of the view's backing layer.
-    private let metal = CAMetalLayer()
-    let imageLayer = CALayer()
-    var ready: ((CAMetalLayer) -> Void)?
+/// Fingers on the view, in 0...1 across it, sent to the guest's touch screen: on the picture, or (TV mode) on the
+/// panel standing in for it while the picture is on the TV.
+private class SwitchTouchView: UIView {
     /// Fingers on the picture, in 0...1 across it, sent to the guest's touch screen. Nil: touches aren't taken.
     var onTouches: (([CGPoint]) -> Void)? {
         didSet {
@@ -46,6 +43,14 @@ private final class SwitchSurface: UIView {
         super.didMoveToWindow()
         if window == nil, !fingers.isEmpty { fingers.removeAll(); sendFingers() }
     }
+}
+
+private final class SwitchSurface: SwitchTouchView {
+    // MoltenVK configures its swapchain on the render thread. Give it a layer
+    // of its own so UIKit retains control of the view's backing layer.
+    private let metal = CAMetalLayer()
+    let imageLayer = CALayer()
+    var ready: ((CAMetalLayer) -> Void)?
 
     override func layoutSubviews() {
         super.layoutSubviews()
@@ -70,6 +75,19 @@ private final class SwitchSurface: UIView {
         if metal.drawableSize != pixels { metal.drawableSize = pixels }
         CATransaction.commit()
         ready?(metal)
+    }
+}
+
+/// TV mode: the picture is on the TV. In touch screen mode this panel is the Switch's touch screen.
+private struct SwitchTVTouchPad: UIViewRepresentable {
+    let onTouches: (([CGPoint]) -> Void)?
+    func makeUIView(context: Context) -> SwitchTouchView {
+        let view = SwitchTouchView()
+        view.backgroundColor = .clear
+        return view
+    }
+    func updateUIView(_ view: SwitchTouchView, context: Context) {
+        if (view.onTouches == nil) != (onTouches == nil) { view.onTouches = onTouches }
     }
 }
 
@@ -147,6 +165,21 @@ struct SwitchPlayerView: View {
         return !pad.isConnected && !touchScreenMode
     }
 
+    /// TV mode: the surface (and with it MoltenVK's layer) is in the TV's window.
+    private var onTV: Bool {
+        ExternalGameDisplay.shared.connected && ExternalGameDisplay.shared.switchSurface === surface
+    }
+
+    /// Starts the game once the surface has a size, on this device or on the TV, whichever lays it out first.
+    private func startGame(_ layer: CAMetalLayer) {
+        let preferences = GamePreferences.read(game.id)
+        session.start(game: library.fileURL(for: game), layer: layer, imageLayer: surface.imageLayer,
+                      renderScale: preferences.profile().switchRenderScale,
+                      language: GameLanguage.environment(for: .nintendoSwitch,
+                                                         language: preferences.language(for: .nintendoSwitch))?.value,
+                      controller: preferences.switchController)
+    }
+
     private var needsKeys: Bool { library.fileURL(for: game).pathExtension.lowercased() != "nro" && !keysReady }
 
     private var errorActions: [GameProblemView.Action] {
@@ -198,13 +231,15 @@ struct SwitchPlayerView: View {
                                     },
                                     hinge: overlay ? nil : hingeSplit(area),
                                     menu: { showMenu = true }) { _ in
-                        SwitchDisplay(surface: surface, onTouches: session.takesTouches ? { session.touch($0) } : nil) { layer in
-                            let preferences = GamePreferences.read(game.id)
-                            session.start(game: library.fileURL(for: game), layer: layer, imageLayer: surface.imageLayer,
-                                          renderScale: preferences.profile().switchRenderScale,
-                                          language: GameLanguage.environment(for: .nintendoSwitch,
-                                                                             language: preferences.language(for: .nintendoSwitch))?.value,
-                                          controller: preferences.switchController)
+                        Group {
+                            if onTV {
+                                // The picture is on the TV (TVGameView hosts the surface); this device is the controller.
+                                TVPhonePanel()
+                                    .overlay { SwitchTVTouchPad(onTouches: session.takesTouches ? { session.touch($0) } : nil) }
+                            } else {
+                                SwitchDisplay(surface: surface, onTouches: session.takesTouches ? { session.touch($0) } : nil,
+                                              start: startGame)
+                            }
                         }.aspectRatio(16.0 / 9, contentMode: .fit)
                         // Centred on the game's screen, not on the whole view, where it sat over the controls.
                         .overlay {
@@ -255,9 +290,18 @@ struct SwitchPlayerView: View {
         .onAppear {
             session.input.system = game.system
             session.input.mapping = mappings.active(for: game, isPro: pro.isPro)
+            surface.ready = startGame
+            if !needsKeys { ExternalGameDisplay.shared.switchSurface = surface }
+        }
+        .onChange(of: needsKeys || session.error != nil) { _, blocked in
+            // The keys arrived (or the game stopped): the TV shows the game only while there is one to show.
+            ExternalGameDisplay.shared.switchSurface = blocked ? nil : surface
         }
         .recordsFrameRate(game: game.id, running: !showMenu && phase == .active && session.rendering) { session.measuredFPS }
-        .onDisappear { session.stop() }
+        .onDisappear {
+            if ExternalGameDisplay.shared.switchSurface === surface { ExternalGameDisplay.shared.switchSurface = nil }
+            session.stop()
+        }
         .keepsScreenAwakeWhilePlaying()
         .onChange(of: session.finished) { if session.finished { dismiss() } }
         .onChange(of: showMenu) { session.pause(showMenu || phase != .active) }

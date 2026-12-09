@@ -11,13 +11,17 @@ struct GameScreenView: View {
     var external = false
     var acceptsTouch: Bool?
     var screenName: String?
+    /// Where touches land in the picture when that differs from what is shown (TV mode with the screens swapped).
+    var touchCrop: CGRect?
 
     var body: some View {
         let display = ExternalGameDisplay.shared
         let onTV = display.connected && display.session === session
         let hostsHardware = !secondary && external == onTV
+        // The second picture of a split 3DS has a Metal layer of its own (nil for every other console).
         GameScreenSurface(session: session, crop: crop, secondary: secondary, external: external,
-                          hardwareLayer: hostsHardware ? session.hardwareLayer : nil,
+                          hardwareLayer: secondary ? session.secondHardwareLayer : (hostsHardware ? session.hardwareLayer : nil),
+                          touchCrop: touchCrop,
                           smoothPixels: session.gamePreferences.smoothPixels,
                           screenEffect: session.screenEffect,
                           acceptsTouch: acceptsTouch ?? (session.usesPointer || session.usesLightgun),
@@ -42,6 +46,7 @@ private struct GameScreenSurface: UIViewRepresentable {
     let secondary: Bool
     let external: Bool
     let hardwareLayer: CALayer?
+    let touchCrop: CGRect?
     let smoothPixels: Bool
     let screenEffect: ScreenEffect
     let acceptsTouch: Bool
@@ -68,6 +73,7 @@ private struct GameScreenSurface: UIViewRepresentable {
         view.isAccessibilityElement = screenName != nil
         view.accessibilityLabel = screenName
         view.hardwareLayer = hardwareLayer
+        view.pointerCrop = touchCrop
         view.setScreenEffect(screenEffect, parameters: session.screenEffectParameters)
         if hardwareLayer == nil, view.layer.contents == nil, let frame = session.presentedSoftwareFrame {
             GameSurfaceView.show(frame, on: view.layer)
@@ -166,7 +172,7 @@ struct PlayerView: View {
     private enum MenuItem: Int, CaseIterable {
         // Controller focus follows this order, which matches the menu: settings, restart and exit come right after the
         // game column.
-        case resume, musicSource, track, playback, brightness, sound, preferences, restart, exit, quickRewind, save, load, rewind, disc, lynxRotation
+        case resume, musicSource, track, playback, brightness, sound, preferences, restart, exit, quickRewind, save, load, rewind, disc, lynxRotation, tvSwap
         case translate, ambientGlow, fastForward, sourceLanguage, targetLanguage, rearTouch, wiiController, motionPlus, phoneMotion, stickSwing
         case cheats, controllerLook, skinChoice, touchControls, screenshot, pictureInPicture
     }
@@ -182,6 +188,7 @@ struct PlayerView: View {
                 && PauseLookPicker.entries(for: game.system, skins: skins, supportsImports: true).count > 1
             case .disc: session.discCount > 1
             case .lynxRotation: game.system == .lynx
+            case .tvSwap: splitsForTV
             case .translate: game.system.supportsTextTranslation
             case .sourceLanguage, .targetLanguage: game.system.supportsTextTranslation && translateGame
             case .rearTouch: game.system == .vita
@@ -191,6 +198,11 @@ struct PlayerView: View {
             default: true
             }
         }
+    }
+
+    /// TV mode with the DS or 3DS screens split between the TV and this device: the pause menu can swap them.
+    private var splitsForTV: Bool {
+        ExternalGameDisplay.shared.splitsDSScreens(for: session) || ExternalGameDisplay.shared.splits3DSScreens(for: session)
     }
 
     private var allowsTriggerRewind: Bool {
@@ -216,7 +228,9 @@ struct PlayerView: View {
                 // Only upright: held sideways (the fold top to bottom) the usual landscape layout stays.
                 let splitAtHinge = !overlay && (hingePartiallyOpen || (showsTouchPad && style.id == "duo")) && duo.foldAcross
                     && !(game.system == .nds && hingePartiallyOpen && showsTouchPad && style.usesButtonColors)
+                // TV mode: the DS or 3DS top screen on the TV and the touch screen here, as one 4:3 screen.
                 let splitDSScreens = ExternalGameDisplay.shared.splitsDSScreens(for: session)
+                    || ExternalGameDisplay.shared.splits3DSScreens(for: session)
                 // A DS game played on its side (Brain Age): the DS turned a quarter, screens side by side. Only while the
                 // screen is wider than tall: held upright, the player turns the phone instead and sees the usual DS. With
                 // the TV showing the top screen, the phone keeps the touch screen as usual.
@@ -315,8 +329,12 @@ struct PlayerView: View {
                 .coordinateSpace(.named("player"))
                 .disabled(showMenu || showQuickRewind || showRewind || paywallFeature != nil)
                 .accessibilityHidden(showMenu || showQuickRewind || showRewind || paywallFeature != nil)
-                .onChange(of: displayWide ? arrangement.azaharOption : "default", initial: true) { _, value in
+                // Split for the TV, the 3DS draws its screens one above the other, each at full size, for cropping.
+                .onChange(of: displayWide && !splitDSScreens ? arrangement.azaharOption : "default", initial: true) { _, value in
                     if game.system == .n3ds { session.setThreeDSLayout(value) }
+                }
+                .onChange(of: [splitDSScreens, ExternalGameDisplay.shared.swapsScreens], initial: true) { _, value in
+                    if game.system == .n3ds { session.setThreeDSTVSplit(value[0], swapped: value[1]) }
                 }
                 .onChange(of: landscape && !(splitAtHinge && duo.controls != nil), initial: true) { _, wide in layoutIsLandscape = wide }
                 .background(SplitViewReader { inSplitView = $0 }.allowsHitTesting(false))
@@ -457,8 +475,21 @@ struct PlayerView: View {
 
     @ViewBuilder
     private func gamePicture(in size: CGSize, landscape: Bool, arrangement: DualScreenLayout, fill: Bool, open: Bool? = nil) -> some View {
-        if ExternalGameDisplay.shared.splitsDSScreens(for: session) {
-            DSSingleScreen(session: session, panel: .touch)
+        let display = ExternalGameDisplay.shared
+        if display.splitsDSScreens(for: session) {
+            DSSingleScreen(session: session, panel: .touch, swapped: display.swapsScreens)
+                .frame(width: size.width, height: size.height)
+        } else if display.splits3DSScreens(for: session) {
+            // The 3DS screen the TV isn't showing, on its own Metal layer; touches go to the touch screen.
+            GameScreenView(session: session, crop: session.tvTouchRect, secondary: true, acceptsTouch: true,
+                           screenName: display.swapsScreens ? "3DS top screen" : "3DS touch screen")
+                .aspectRatio(display.swapsScreens ? 5.0 / 3 : 4.0 / 3, contentMode: .fit)
+                .frame(width: size.width, height: size.height)
+        } else if display.connected && display.session === session && game.system != .nds && game.system != .n3ds
+                    && !session.usesPointer && !session.usesLightgun {
+            // The picture is on the TV; this device is the controller. Touch-screen games keep their picture here.
+            TVPhonePanel()
+                .aspectRatio(session.frameSize.width / max(1, session.frameSize.height), contentMode: .fit)
                 .frame(width: size.width, height: size.height)
         } else if game.system == .nds {
             DSScreenPair(session: session, size: size, layout: arrangement, landscape: landscape,
@@ -662,6 +693,10 @@ struct PlayerView: View {
             if game.system == .lynx {
                 // Games held upright (Gauntlet, Klax) say so in their cartridge header; homebrew often doesn't.
                 menuRow(.lynxRotation, "Rotate screen", "rotate.right", value: LynxRotation.title(session.lynxRotation))
+            }
+            if splitsForTV {
+                menuRow(.tvSwap, ExternalGameDisplay.shared.swapsScreens ? "Top screen on the TV" : "Touch screen on the TV",
+                        "rectangle.2.swap")
             }
             // Quick switches as small symbol buttons side by side; their names are for VoiceOver.
             HStack(spacing: 6) {
@@ -933,6 +968,7 @@ struct PlayerView: View {
             let image = session.currentImage.map { UIImage(cgImage: $0) }
             Task { screenshotStatus = await GameScreenshot.save(image) }
         case .restart: confirmRestart = true
+        case .tvSwap: ExternalGameDisplay.shared.swapsScreens.toggle()
         case .preferences: showPreferences = true
         case .cheats: showCheats = true
         case .touchControls:
@@ -1162,7 +1198,7 @@ struct PlayerView: View {
         let preferences = GamePreferences.read(game.id)
         session.setScreenEffect(preferences.screenEffect(for: game.system), for: game.system,
                                 keepWhenSlow: preferences.keepsScreenEffectWhenSlow == true)
-        session.dsTopScreenOnTV = game.system == .nds && preferences.dsTopScreenOnTV == true
+        session.dsTopScreenOnTV = (game.system == .nds || game.system == .n3ds) && preferences.dsTopScreenOnTV != false
         dsSwapScreens = game.system == .nds && preferences.dsSwapScreens == true
         dsBook = game.system == .nds && FoldingPhone.isCurrent ? preferences.dsBook : nil
         #if DEBUG

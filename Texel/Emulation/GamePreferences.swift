@@ -205,7 +205,7 @@ struct GamePreferencesView: View {
             case .ps2GSQueue: "GS packet queue"
             case .ps2Speedups: "Interpreter speed-ups"
             case .tv: "Play on a TV"
-            case .dsTopScreenOnTV: "Top screen on TV"
+            case .dsTopScreenOnTV: "Screens split between TV and phone"
             case .touchPlayerOne: "Touch controls for Player 1"
             case .profile: "Profile"
             case .controls: "Touch controls"
@@ -280,7 +280,7 @@ struct GamePreferencesView: View {
 
     private var controllerRows: [Row] {
         var rows: [Row] = [.tv]
-        if game.system == .nds { rows.append(.dsTopScreenOnTV) }
+        if game.system == .nds || game.system == .n3ds { rows.append(.dsTopScreenOnTV) }
         if game.system.supportsTouchMultiplayer { rows.append(.touchPlayerOne) }
         if game.system == .wii { rows.append(.wiiController) }
         if game.system == .nintendoSwitch { rows.append(.switchController) }
@@ -457,18 +457,22 @@ struct GamePreferencesView: View {
                 }
             case .tv:
                 DisclosureGroup(isExpanded: $tvExpanded) {
+                    Toggle(isOn: Binding(get: { ExternalGameDisplay.shared.enabled }, set: { ExternalGameDisplay.shared.enabled = $0 })) {
+                        Text("Game on the TV")
+                        Text("Off: the TV mirrors this device's screen. Applies to every game.")
+                    }
                     if ExternalGameDisplay.shared.connected {
                         Label("External display connected", systemImage: "tv")
                     }
                     Text("Connect an external display by cable, or open Screen Mirroring in Control Center and choose an AirPlay receiver on the same Wi-Fi network.")
-                    Text("During play, the game appears on the TV. Use the touch controls on this device or pair a controller in Bluetooth settings.")
+                    Text("During play, the game fills the TV at the TV's own resolution and this device becomes the controller: use the touch controls here or pair a controller in Bluetooth settings. DS and 3DS put the top screen on the TV and the touch screen here; the Wii U puts the GamePad screen here. In the library the TV mirrors this device.")
                 } label: {
                     Label(item.title.localized, systemImage: "airplayvideo")
                 }
             case .dsTopScreenOnTV:
-                Toggle(isOn: Binding(get: { preferences.dsTopScreenOnTV == true }, set: { preferences.dsTopScreenOnTV = $0 })) {
+                Toggle(isOn: Binding(get: { preferences.dsTopScreenOnTV != false }, set: { preferences.dsTopScreenOnTV = $0 })) {
                     Text(item.title.localized)
-                    Text("Keep the DS touch screen on this device when a TV is connected.")
+                    Text("The top screen goes on the TV and the touch screen stays on this device. Swap them from the pause menu.")
                 }
             case .touchPlayerOne:
                 Toggle(isOn: Binding(get: { preferences.touchPlayerOne == true }, set: { preferences.touchPlayerOne = $0 })) {
@@ -784,7 +788,7 @@ struct GamePreferencesView: View {
             case .smooth: preferences.smoothPixels.toggle()
             case .dsSwap: preferences.dsSwapScreens = preferences.dsSwapScreens != true
             case .tv: tvExpanded.toggle()
-            case .dsTopScreenOnTV: preferences.dsTopScreenOnTV = preferences.dsTopScreenOnTV != true
+            case .dsTopScreenOnTV: preferences.dsTopScreenOnTV = preferences.dsTopScreenOnTV == false
             case .touchPlayerOne: preferences.touchPlayerOne = preferences.touchPlayerOne != true
             case .controls: showTouchControls = true
             case .widescreen: preferences.widescreen = preferences.widescreen == true ? nil : true
