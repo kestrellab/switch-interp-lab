@@ -34,14 +34,13 @@ enum EngineGames {
 
     /// Files a ScummVM game folder is known by: the SCUMM games' index files (000.LFL, MONKEY.000 with MONKEY.001,
     /// COMI.LA0, the Humongous .HE0), Sierra's RESOURCE.MAP and AGI's LOGDIR, and the main file of other engines'
-    /// games (Beneath a Steel Sky, Broken Sword, Flight of the Amazon Queen, Simon the Sorcerer, Discworld, Grim Fandango,
-    /// Blade Runner, Gobliiins, Drascula, Lure of the Temptress, Touché, AGS and Wintermute games).
+    /// games (Beneath a Steel Sky, Broken Sword, Flight of the Amazon Queen, Simon the Sorcerer, Discworld,
+    /// Gobliiins, Drascula, Lure of the Temptress, Touché). Only engines in the core's build (ScummVM's LITE list).
     static let scummvmSignatures: Set<String> = [
         "000.lfl", "00.lfl", "resource.map", "logdir", "sky.dsk", "swordres.rif", "queen.1", "queen.1c", "gamepc", "simon.gme",
-        "dw.scn", "dw2.scn", "data000.lab", "startup.mix", "intro.stk", "packet.001", "disk1.vga", "touche.dat", "ac2game.dat",
-        "data.dcp",
+        "dw.scn", "dw2.scn", "intro.stk", "packet.001", "disk1.vga", "touche.dat",
     ]
-    static let scummvmSignatureExtensions: Set<String> = ["scummvm", "he0", "la0", "clu", "ags", "zfs"]
+    static let scummvmSignatureExtensions: Set<String> = ["scummvm", "he0", "la0", "clu"]
 
     /// The engine a folder is a game for and the file in it to open; nil for any other folder.
     static func game(inFolder folder: URL) -> (system: GameSystem, launch: URL)? {

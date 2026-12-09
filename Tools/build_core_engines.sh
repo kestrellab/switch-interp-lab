@@ -57,7 +57,9 @@ done
 
 extra_make_args=()
 # ScummVM draws in software (Kestrel Lab gives libretro cores no OpenGL context); stable engines only.
-if [[ $core == scummvm ]]; then extra_make_args=(FORCE_OPENGLNONE=1 NO_WIP=1 USE_CLOUD=0); fi
+# LITE=1 is ScummVM's own list of the classic adventure engines (SCUMM, SCI, AGI, Kyra, Sky, Queen, Lure,
+# Broken Sword, Simon, Discworld, Gobliins and more). Every engine at once is a 120 MB core, over GitHub's file limit.
+if [[ $core == scummvm ]]; then extra_make_args=(FORCE_OPENGLNONE=1 NO_WIP=1 USE_CLOUD=0 LITE=1); fi
 
 # EasyRPG's libraries, built with EasyRPG's own scripts into $prefix for one SDK.
 build_easyrpg_deps() {
@@ -95,7 +97,10 @@ build_easyrpg_deps() {
     export PLATFORM_PREFIX=$prefix TARGET_HOST=aarch64-apple-darwin
     export PKG_CONFIG_PATH=$prefix/lib/pkgconfig PKG_CONFIG_LIBDIR=$prefix/lib/pkgconfig
     export CMAKE_SYSTEM_NAME=iOS
-    export CMAKE_EXTRA_ARGS="-DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_SYSROOT=$sdkpath -DCMAKE_OSX_DEPLOYMENT_TARGET=18.0"
+    # CMake's iOS platform only searches inside the SDK; let it also find the libraries built into $prefix.
+    export CMAKE_EXTRA_ARGS="-DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_SYSROOT=$sdkpath -DCMAKE_OSX_DEPLOYMENT_TARGET=18.0
+      -DCMAKE_FIND_ROOT_PATH=$prefix -DCMAKE_FIND_ROOT_PATH_MODE_LIBRARY=BOTH -DCMAKE_FIND_ROOT_PATH_MODE_INCLUDE=BOTH
+      -DCMAKE_FIND_ROOT_PATH_MODE_PACKAGE=BOTH"
     export MAKEFLAGS="-j$jobs"
     mkdir -p "$prefix"
     make_meson_cross "$TARGET_HOST" > "$prefix/meson-cross.txt"
@@ -126,6 +131,7 @@ build_easyrpg() {
     -DCMAKE_OSX_DEPLOYMENT_TARGET=18.0 -DCMAKE_C_COMPILER="$(xcrun -f clang)" -DCMAKE_CXX_COMPILER="$(xcrun -f clang++)" \
     -DCMAKE_C_FLAGS="-target $triple" -DCMAKE_CXX_FLAGS="-target $triple" \
     -DCMAKE_PREFIX_PATH="$prefix" -DCMAKE_FIND_ROOT_PATH="$prefix" -DPLAYER_FIND_ROOT_PATH_APPEND=ON \
+    -DCMAKE_FIND_ROOT_PATH_MODE_LIBRARY=BOTH -DCMAKE_FIND_ROOT_PATH_MODE_INCLUDE=BOTH -DCMAKE_FIND_ROOT_PATH_MODE_PACKAGE=BOTH \
     -DCMAKE_POLICY_VERSION_MINIMUM=3.5 \
     -DPLAYER_TARGET_PLATFORM=libretro -DBUILD_SHARED_LIBS=ON -DPLAYER_ENABLE_TESTS=OFF \
     -DPLAYER_WITH_FREETYPE=OFF -DPLAYER_WITH_HARFBUZZ=OFF -DPLAYER_WITH_NLOHMANN_JSON=OFF \
@@ -153,9 +159,11 @@ build_slice() {
     bash "$slice/source/$dir/scripts/configure_submodules.sh" https://github.com/libretro/libretro-deps \
       bab7d258c451c0e7cba4b6a79f1b062c13efff38 "$deps" 1 libretro-deps
     rm -f "$deps/libretro-deps/libmad/version" "$deps/libretro-deps/libmad/VERSION"
-    # Its old libpng takes any Apple target (TARGET_OS_MAC) for classic Mac OS and includes <fp.h>.
-    sed -i '' 's/defined(TARGET_OS_MAC)/0/g' \
-      "$deps/libretro-deps/libpng/pngpriv.h"
+    # Its old libpng, zlib and freetype take any Apple target (TARGET_OS_MAC) for classic Mac OS
+    # (<fp.h>, no `Byte` type). iOS is not classic Mac OS.
+    grep -rlE 'defined[ (]*TARGET_OS_MAC' "$deps/libretro-deps" --include='*.[ch]' | while read -r f; do
+      sed -i '' -E 's/defined[ ]*\(?[ ]*TARGET_OS_MAC[ ]*\)?/0/g' "$f"
+    done
     extra_make_args+=(DEBUG_ALLOW_DIRTY_SUBMODULES=1)
   fi
   if [[ $core == easyrpg ]]; then
@@ -231,6 +239,12 @@ case $core in
     mkdir -p "$work/scummvm-data" "$root/Cores/scummvm_assets"
     unzip -q "$work/iphoneos/source/$dir/scummvm.zip" -d "$work/scummvm-data"
     rsync -a "$work/scummvm-data/scummvm/" "$root/Cores/scummvm_assets/"
+    # Data for engines the LITE core leaves out.
+    ( cd "$root/Cores/scummvm_assets/extra"
+      rm -rf shaders access.dat bagel.dat cryo.dat cryomni3d.dat darkseed.dat eem.dat freescape.dat got.aud got.gfx \
+        grim-patch.lab hadesch_translations.dat hugo.dat macs2_translation.dat macventure.dat mm.dat monkey4-patch.m4b \
+        myst3.dat nancy.dat neverhood.dat prince_translation.dat supernova.dat titanic.dat tony.dat toon.dat \
+        ultima.dat ultima8.dat wintermute.zip )
     cp "$src/COPYING" "$root/Cores/scummvm_assets/LICENSE-ScummVM.txt"
     du -sh "$root/Cores/scummvm_assets" ;;
 esac

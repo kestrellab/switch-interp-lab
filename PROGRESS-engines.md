@@ -1,6 +1,6 @@
 # Game engines (feature/engines) - progress
 
-Paused 2026-12-09 at the coordinator's request (usage limit).
+Resumed 2026-12-09. All six cores built; app build next.
 
 ## Done
 - App code for six engine systems: ScummVM, Doom (PrBoom), Quake (TyrQuake), Wolfenstein 3D (ECWolf),
@@ -31,3 +31,9 @@ Paused 2026-12-09 at the coordinator's request (usage limit).
    LibretroCore.forSystem, GameSystem etc. and say why.
 3. Recopy Tools/build_core_engines.sh from cores/engines if it changed again.
 4. One app.yml run (wait until no other app.yml run is queued/in progress), then report the build number.
+
+## Update after resume
+- ScummVM core built (cores run 48376841968) with LITE=1: ScummVM's own list of classic adventure engines.
+  The full build was 120 MB a slice, over GitHub's 100 MB file limit. Now 34 MB a slice; theme and engine data 57 MB
+  (data for engines left out removed). Importer no longer claims AGS, Wintermute, Grim, Blade Runner or Z-Vision games.
+- EasyRPG core built (cores run 48369640544), 17 MB.
