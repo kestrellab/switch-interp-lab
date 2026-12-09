@@ -8,16 +8,21 @@ on:
       script:
         description: Build script in Tools/ (e.g. build_core_saturn.sh)
         required: true
-        default: build_core_saturn.sh
+        default: build_core_engines.sh
       target:
         description: Core to build, or all
         required: true
-        default: all
+        default: small
 
 jobs:
   build:
     runs-on: macos-26
-    timeout-minutes: 120
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      matrix:
+        # On a push to cores/engines: the four small engines in one job, ScummVM and EasyRPG in jobs of their own.
+        part: ${{ fromJSON(inputs.target && format('["{0}"]', inputs.target) || '["small","scummvm","easyrpg"]') }}
     steps:
       - uses: actions/checkout@v4
       - name: Use the newest Xcode
@@ -25,28 +30,36 @@ jobs:
           xcode=$(ls -d /Applications/Xcode*.app | sort -V | tail -1)
           sudo xcode-select -s "$xcode"
           xcodebuild -version
+      - name: Build tools
+        if: matrix.part == 'easyrpg'
+        run: brew install meson ninja autoconf automake libtool pkg-config || true
       - name: Build
         env:
-          SCRIPT: ${{ inputs.script || 'build_core_saturn.sh' }}
-          TARGET: ${{ inputs.target || 'all' }}
+          SCRIPT: ${{ inputs.script || 'build_core_engines.sh' }}
+          TARGET: ${{ matrix.part }}
         run: |
           set -euo pipefail
           case "$SCRIPT" in *[!A-Za-z0-9_.-]*) echo "bad script name"; exit 1 ;; esac
           before=$(ls Cores)
-          JOBS=$(sysctl -n hw.ncpu) "Tools/$SCRIPT" "$TARGET"
+          status=0
+          JOBS=$(sysctl -n hw.ncpu) "Tools/$SCRIPT" "$TARGET" || status=$?
+          # Keep the cores that did build, even when another one failed.
           mkdir -p out
-          for item in Cores/*.xcframework; do
+          for item in Cores/*.xcframework Cores/*_assets; do
+            [ -e "$item" ] || continue
             if ! grep -qx "$(basename "$item")" <<<"$before" || ! git diff --quiet -- "$item"; then cp -R "$item" out/; fi
           done
           ls -la out
+          exit $status
       - uses: actions/upload-artifact@v4
+        if: always()
         with:
-          name: cores
+          name: cores-${{ matrix.part }}
           path: out
           retention-days: 14
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
-          name: core-logs
+          name: core-logs-${{ matrix.part }}
           path: Vendor/build-*/*.log
           retention-days: 7

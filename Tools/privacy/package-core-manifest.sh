@@ -14,6 +14,9 @@ case "$core" in
     clownmdemu_libretro)
         # Neither packaged slice imports a required-reason API.
         exit 0 ;;
+    # The game-engine cores (Tools/build_core_engines.sh on cores/engines): they read and write game and save files.
+    scummvm_libretro|prboom_libretro|tyrquake_libretro|ecwolf_libretro|nxengine_libretro|easyrpg_libretro)
+        manifest=ContainerFiles ;;
     *)
         echo "Review privacy API usage for $core before packaging it." >&2
         exit 1 ;;
