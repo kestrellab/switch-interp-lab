@@ -80,5 +80,7 @@ Ideas to add over time, in the order agreed. Checked items are done; the rest ar
 ## Next
 - [ ] Switch speed, next steps: longer fused blocks, return-address misses, native timer reads, GPU thread, pipeline cache budget
 - [ ] Online play (after Switch speed)
+  - In person: host shows a QR code; a friend scans it and their phone joins as Player 2. Because the app is internal TestFlight only (no App Store, so no App Clip for strangers), the friend's phone opens a web controller page in Safari (no install), connected over the local network/WebRTC; friends who have Kestrel Lab join in the app instead.
+  - Remote: invite link / room code for playing over the internet (netplay for libretro cores with rollback where supported).
 - [ ] American Laser Games: test the new laserdisc wiring with a player's own disc image
 - [ ] Settings icons sometimes turn system blue instead of teal (fix on branch fix/tint, goes in the next combined build)
