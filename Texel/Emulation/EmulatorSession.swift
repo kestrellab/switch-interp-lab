@@ -225,6 +225,15 @@ final class EmulatorSession {
         }
     }
 
+    /// The Lynx picture's turn, one of `LynxRotation.values`, kept per game.
+    private(set) var lynxRotation = LynxRotation.automatic
+
+    func setLynxRotation(_ value: String, for game: Game) {
+        lynxRotation = value
+        LynxRotation.save(value, for: game)
+        if input.system == .lynx { LibretroHost.options.setLynxRotation(value) }
+    }
+
     func setThreeDSLayout(_ value: String) {
         threeDSLayout = value
         if input.system == .n3ds { LibretroHost.options.setThreeDSLayout(value) }
@@ -614,6 +623,10 @@ final class EmulatorSession {
             }
             if game.system == .wii { LibretroHost.options.setSwing(input.sticksSwing) }
             if kind == .azahar { LibretroHost.options.setThreeDSLayout(threeDSLayout) }
+            if game.system == .lynx {
+                lynxRotation = LynxRotation.saved(for: game)
+                LibretroHost.options.setLynxRotation(lynxRotation)
+            }
             usesHardwareRender = false
             openGLHooks = nil
             threadFinished = DispatchSemaphore(value: 0)
@@ -1618,5 +1631,36 @@ final class EmulatorSession {
         coreLock.lock()
         persistBatterySave()
         coreLock.unlock()
+    }
+}
+
+/// The Lynx picture's turn: Handy's handy_rot values, in the order the in-game menu steps through them. Automatic
+/// follows the cartridge header; the others are for games whose header doesn't say (homebrew, raw .o and .lyx files).
+enum LynxRotation {
+    static let automatic = "Auto"
+    static let values = [automatic, "None", "270", "180", "90"]
+
+    static func title(_ value: String) -> String {
+        switch value {
+        case "None": "Off".localized
+        case "270": "Clockwise".localized
+        case "180": "Upside down".localized
+        case "90": "Anticlockwise".localized
+        default: "Automatic".localized
+        }
+    }
+
+    static func next(after value: String) -> String {
+        values[((values.firstIndex(of: value) ?? 0) + 1) % values.count]
+    }
+
+    private static func key(for game: Game) -> String { "lynx.rotation.\(game.id.uuidString)" }
+
+    static func saved(for game: Game) -> String {
+        UserDefaults.standard.string(forKey: key(for: game)).flatMap { values.contains($0) ? $0 : nil } ?? automatic
+    }
+
+    static func save(_ value: String, for game: Game) {
+        if value == automatic { UserDefaults.standard.removeObject(forKey: key(for: game)) } else { UserDefaults.standard.set(value, forKey: key(for: game)) }
     }
 }

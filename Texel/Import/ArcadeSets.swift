@@ -98,10 +98,24 @@ enum ArcadeSets {
     }
     private static let contentsCache = ContentsCache()
 
-    /// The set a ZIP holds by its files' checksums, whatever the ZIP is called: two or more files, at least half of them
+    /// The files in a .zip or .7z set, with their CRC32s, read from the archive's directory (nothing is unpacked). A 7z
+    /// file with no checksum (an empty one) gets 0. Nil when the archive can't be read.
+    static func archiveFiles(_ url: URL) -> [(path: String, crc: UInt32)]? {
+        switch url.pathExtension.lowercased() {
+        case "zip":
+            guard let archive = try? Archive(url: url, accessMode: .read) else { return nil }
+            return archive.filter { $0.type == .file }.map { (path: $0.path, crc: $0.checksum) }
+        case "7z":
+            return SevenZipHeader.files(in: url)?.filter { !$0.isDirectory }.map { (path: $0.path, crc: $0.crc ?? 0) }
+        default:
+            return nil
+        }
+    }
+
+    /// The set a ZIP or 7z holds by its files' checksums, whatever it is called: two or more files, at least half of them
     /// ROMs of that set, and nothing only a console uses. The set with the most matching ROMs wins.
     static func setByContents(_ url: URL) -> String? {
-        guard url.pathExtension.lowercased() == "zip" else { return nil }
+        guard extensions.contains(url.pathExtension.lowercased()) else { return nil }
         let key = url.standardizedFileURL.path
         let cache = contentsCache
         cache.lock.lock()
@@ -109,12 +123,11 @@ enum ArcadeSets {
         if cache.misses.contains(key) { cache.lock.unlock(); return nil }
         cache.lock.unlock()
         var found: String?
-        if let archive = try? Archive(url: url, accessMode: .read) {
-            let files = archive.filter { $0.type == .file }
+        if let files = archiveFiles(url) {
             let consoleFile = files.contains { consoleOnlyExtensions.contains(($0.path as NSString).pathExtension.lowercased()) }
             if files.count >= 2, !consoleFile {
                 var counts: [String: Int] = [:]
-                for entry in files { for name in setsByCRC[entry.checksum] ?? [] { counts[name, default: 0] += 1 } }
+                for entry in files { for name in setsByCRC[entry.crc] ?? [] { counts[name, default: 0] += 1 } }
                 // Most matching ROMs; on a tie a game before a BIOS set, then the shorter (parent) name.
                 let best = counts.max { a, b in
                     if a.value != b.value { return a.value < b.value }
@@ -137,16 +150,16 @@ enum ArcadeSets {
     /// For the game page: how many of the ROMs the set needs (for MAME 0.289) are in neither its file nor its parent's
     /// or BIOS set's files in the library. Nil when nothing is missing or it can't be told.
     static func missingROMs(in url: URL) -> (missing: Int, total: Int)? {
-        guard url.pathExtension.lowercased() == "zip", let name = name(of: url), let set = table.sets[name], !set.crcs.isEmpty else { return nil }
+        guard extensions.contains(url.pathExtension.lowercased()), let name = name(of: url), let set = table.sets[name],
+              !set.crcs.isEmpty else { return nil }
         var present = Set<UInt32>()
         func add(_ file: URL) {
-            guard let archive = try? Archive(url: file, accessMode: .read) else { return }
-            for entry in archive where entry.type == .file { present.insert(entry.checksum) }
+            for entry in archiveFiles(file) ?? [] { present.insert(entry.crc) }
         }
         add(url)
         for other in [set.parent, set.bios].compactMap({ $0 }) {
             for folder in [url.deletingLastPathComponent(), romsFolder, biosFolder] {
-                add(folder.appendingPathComponent(other + ".zip"))
+                for ext in extensions { add(folder.appendingPathComponent(other + "." + ext)) }
             }
         }
         let missing = set.crcs.filter { !present.contains($0) }.count
@@ -177,18 +190,17 @@ enum ArcadeSets {
     /// a zipped console game that happens to share a set's name ("pacman.zip") is still unpacked as before.
     static func isArcadeFile(_ url: URL) -> Bool {
         guard let name = Self.name(of: url), let set = table.sets[name] else { return false }
-        guard url.pathExtension.lowercased() == "zip" else { return true }
-        guard let archive = try? Archive(url: url, accessMode: .read) else { return false }
+        // A 7z whose directory can't be read (an encrypted header): its name decides, as before.
+        guard let files = archiveFiles(url) else { return url.pathExtension.lowercased() != "zip" }
         // The set's own ROMs, or its clones' for a merged parent set.
         var known = Set(set.crcs)
         if known.isEmpty || set.isGame {
             for (_, other) in table.sets where other.parent == name { known.formUnion(other.crcs) }
         }
-        if archive.contains(where: { $0.type == .file && known.contains($0.checksum) }) { return true }
+        if files.contains(where: { known.contains($0.crc) }) { return true }
         // Named after the set, but its ROMs come from another MAME version or dump: the name decides, as long as it holds
         // several files (a board's chips; a zipped console game is one file) and none only a console uses. ROMs that
         // differ from MAME 0.289's are reported on the game page (`missingROMs`).
-        let files = archive.filter { $0.type == .file }
         return files.count >= 2 && !files.contains { entry in
             let ext = (entry.path as NSString).pathExtension.lowercased()
             return consoleOnlyExtensions.contains(ext) || ["exe", "com", "bat"].contains(ext)
@@ -233,10 +245,8 @@ enum ArcadeSets {
         guard extensions.contains(url.pathExtension.lowercased()) else { return nil }
         let name = url.deletingPathExtension().lastPathComponent.lowercased()
         guard table.sets[name] == nil, let set = allSets[name] else { return nil }
-        if url.pathExtension.lowercased() == "zip", let archive = try? Archive(url: url, accessMode: .read) {
-            for entry in archive where entry.type == .file {
-                if consoleOnlyExtensions.contains((entry.path as NSString).pathExtension.lowercased()) { return nil }
-            }
+        for entry in archiveFiles(url) ?? [] {
+            if consoleOnlyExtensions.contains((entry.path as NSString).pathExtension.lowercased()) { return nil }
         }
         return set
     }
@@ -374,11 +384,11 @@ enum ArcadeSets {
                 if set != name { absent.append(set) }
                 continue
             }
-            guard url.pathExtension.lowercased() == "zip", let archive = try? Archive(url: url, accessMode: .read) else {
+            guard let files = archiveFiles(url) else {
                 unreadable = true
                 continue
             }
-            for entry in archive where entry.type == .file { available.insert(entry.checksum) }
+            for entry in files { available.insert(entry.crc) }
         }
         // A BIOS set's own ROMs count too (alg_bios is one Kickstart ROM): a game zip never holds them.
         let biosROMs = chain.compactMap { table.sets[$0] }.filter { $0.x == "bios" }.flatMap(\.crcs)

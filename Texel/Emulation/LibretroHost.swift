@@ -293,6 +293,15 @@ final class CoreOptions {
     private var threeDSLayout: String?
     private var layoutChanged = false
     private var swingEnabled: Bool?
+    private var lynxRotation: String?
+
+    /// The Lynx picture's turn (Handy's handy_rot), changed from the in-game menu. The core reads it again when told
+    /// options changed, and turns the picture from the next frame.
+    func setLynxRotation(_ value: String) {
+        layoutLock.withLock {
+            if lynxRotation != value { lynxRotation = value; layoutChanged = true }
+        }
+    }
 
     func setSwing(_ value: Bool) {
         layoutLock.withLock { swingEnabled = value; layoutChanged = true }
@@ -332,6 +341,7 @@ final class CoreOptions {
     /// The player's choice (also settable as a launch argument, `-coreOption.<key> <value>`), then
     /// Texel's preset, then the core's default.
     func value(for key: String) -> String? {
+        if key == "handy_rot", let value = layoutLock.withLock({ lynxRotation }) { return value }
         if key == "dolphin_swing_modifier", let enabled = layoutLock.withLock({ swingEnabled }) { return enabled ? "None" : "Disabled" }
         if key == "citra_layout_option", let value = layoutLock.withLock({ threeDSLayout }) {
             // The top-right arrangement is the core's Large Screen layout with its small screen moved up.

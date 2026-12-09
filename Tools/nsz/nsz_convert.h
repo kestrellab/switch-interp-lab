@@ -45,6 +45,10 @@ int nsz_convert(const char *input, const char *output, nsz_progress_fn progress,
 /// Converts one bare .ncz to its .nca.
 int nsz_convert_ncz(const char *input, const char *output, char *error, size_t error_size);
 
+/// Decodes the start of one zstd frame into `destination`, stopping once it is full: CHD disc images compressed with
+/// zstd (CHDFirstSector) need only a sector or two of a hunk. Returns the bytes written, 0 on bad data.
+size_t nsz_zstd_decode_prefix(const void *source, size_t source_size, void *destination, size_t destination_size);
+
 #ifdef __cplusplus
 }
 #endif
