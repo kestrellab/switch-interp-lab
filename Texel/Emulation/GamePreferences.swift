@@ -133,13 +133,23 @@ struct GamePreferences: Codable, Equatable {
     static func resolutions(for system: GameSystem) -> (key: String, values: [String])? {
         switch system {
         case .dreamcast: ("reicast_internal_resolution", ["640x480", "1280x960", "1920x1440"])
-        case .gamecube, .wii: ("dolphin_efb_scale", ["1", "2", "3"])
+        case .gamecube, .wii: ("dolphin_efb_scale", ["1", "2", "3", "4"])
         case .n3ds: ("citra_resolution_factor", ["1", "2", "3"])
-        case .n64: ("mupen64plus-43screensize", ["320x240", "640x480", "960x720"])
+        case .n64: ("mupen64plus-43screensize", ["320x240", "640x480", "960x720", "1280x960"])
         case .psp: ("ppsspp_internal_resolution", ["480x272", "960x544", "1440x816"])
         case .ps2: ("armsx2_upscale", ["1x", "2x", "3x", "4x"])
         default: nil
         }
+    }
+
+    /// A note on the heavier resolutions (three times native and up), stronger on iPhones with less than 8 GB of
+    /// memory (before the iPhone 15 Pro), where they are least likely to keep full speed.
+    static func resolutionWarning(_ value: String, system: GameSystem,
+                                  memory: UInt64 = ProcessInfo.processInfo.physicalMemory) -> String? {
+        guard let values = resolutions(for: system)?.values, let index = values.firstIndex(of: value), index >= 2 else { return nil }
+        return memory < 7_500_000_000
+            ? "Likely too heavy for this iPhone: the game may slow down and the phone run warm."
+            : "Heavy: needs a recent iPhone. If the game slows down, pick a lower one."
     }
 
     func coreOptions(for system: GameSystem) -> [String: String] {
@@ -161,6 +171,11 @@ struct GamePreferences: Codable, Equatable {
         }
         if system == .psp, hdTextures == true { result["ppsspp_texture_replacement"] = "enabled" }
         if system == .n3ds, hdTextures == true { result["citra_custom_textures"] = "enabled" }
+        // GLideN64 packs; full alpha is what packs made for GLideN64 expect.
+        if system == .n64, hdTextures == true {
+            result["mupen64plus-txHiresEnable"] = "True"
+            result["mupen64plus-txHiresFullAlphaChannel"] = "True"
+        }
         if system == .c64, c64JoystickPortOne == true { result["vice_joyport"] = "1" }
         return result
     }
@@ -503,6 +518,7 @@ struct GamePreferencesView: View {
         case .gamecube, .wii: "Texture packs come as a folder or .zip named with the game's ID, such as GALE01. Changes apply the next time you start this game."
         case .ps2: "Texture packs come as a folder or .zip named with the game's serial, such as SLUS-20946. Widescreen and sharper-picture patches exist for many games, not all. Changes apply the next time you start this game."
         case .psp: "Texture packs come as a folder or .zip named with the game's ID, such as ULUS10041. Changes apply the next time you start this game."
+        case .n64: "Texture packs come as a folder of PNGs named with the name inside the game file, such as SUPER MARIO 64, or as a ready-made .htc or .hts file. They also show in Files › Kestrel Lab › Texture Packs. Changes apply the next time you start this game."
         default: "Texture packs come as a folder or .zip named with the game's title ID. Changes apply the next time you start this game."
         }
     }
@@ -561,7 +577,8 @@ struct GamePreferencesView: View {
         case .resolution:
             let values = GamePreferences.resolutions(for: game.system)?.values ?? []
             return [Choice(id: "", title: PerformanceProfile.supports(game.system) ? "Set by profile" : "Core default")] + values.map {
-                Choice(id: $0, title: proLabel($0.count == 1 ? $0 + "×" : $0, free: HighResolution.isFree($0, system: game.system)))
+                Choice(id: $0, title: proLabel($0.count == 1 ? $0 + "×" : $0, free: HighResolution.isFree($0, system: game.system)),
+                       detail: GamePreferences.resolutionWarning($0, system: game.system))
             }
         case .ps2EEFloat:
             return [Choice(id: "", title: "Core default (Native)")] + GamePreferences.ps2EEFloatChoices.map { Choice(id: $0, title: $0) }

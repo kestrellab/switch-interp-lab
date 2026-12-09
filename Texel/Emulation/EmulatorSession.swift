@@ -601,8 +601,11 @@ final class EmulatorSession {
             setScreenEffect(gamePreferences.screenEffect(for: game.system), for: game.system,
                             keepWhenSlow: gamePreferences.keepsScreenEffectWhenSlow == true)
             dsTopScreenOnTV = game.system == .nds && gamePreferences.dsTopScreenOnTV == true
+            // Texture folders are links into Files › Texture Packs; make sure they are in place before the core looks.
+            if gamePreferences.hdTextures == true, TexturePacks.supports(game.system) { TexturePacks.linkFolders() }
             LibretroHost.prepare(for: kind, overrides: kind.optionDefaults(for: game.system, file: fileURL)
-                .merging(gamePreferences.launchOptions(for: game.system, kind: kind)) { _, chosen in chosen })
+                .merging(gamePreferences.launchOptions(for: game.system, kind: kind)) { _, chosen in chosen }
+                .merging(TexturePacks.coreOptions(for: game, file: fileURL, enabled: gamePreferences.hdTextures == true)) { _, pack in pack })
             // Engines that take the game language from the environment (the Vita's) read it when the game loads.
             if let language = GameLanguage.environment(for: game.system, language: gamePreferences.language(for: game.system)) {
                 setenv(language.name, language.value, 1)
