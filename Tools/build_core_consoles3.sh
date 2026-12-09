@@ -88,7 +88,8 @@ cmake_target=${core}_libretro
 case $core in
   wasm4) cmake_args=(-DLIBRETRO=ON -DWASM_BACKEND=wasm3) ;;
   arduous) cmake_args=(-DWERROR=OFF) ;;
-  vircon32) cmake_args=(-DENABLE_OPENGLES3=ON) ;;
+  # glsym picks the iPhone's OpenGL ES headers only when IOS is defined.
+  vircon32) cmake_args=(-DENABLE_OPENGLES3=ON -DCMAKE_C_FLAGS=-DIOS -DCMAKE_CXX_FLAGS=-DIOS) ;;
   tic80)
     cmake_args=(-DBUILD_PLAYER=OFF -DBUILD_SOKOL=OFF -DBUILD_SDL=OFF -DBUILD_DEMO_CARTS=OFF -DBUILD_LIBRETRO=ON
                 -DBUILD_WITH_MRUBY=OFF -DBUILD_TOOLS=OFF -DBUILD_STATIC=ON)
@@ -106,7 +107,8 @@ build_slice() {
     local cxx="$(xcrun -f clang++) -target $triple -isysroot $sdkpath"
     make -C "$slice/source/$dir" -j"$jobs" platform=ios-arm64 "CC=$cc" "CXX=$cxx" "IOSSDK=$sdkpath" \
       MINVERSION= IPHONEMINVER= IOS_MIN_VERSION=18.0 ${extra_make_args[@]+"${extra_make_args[@]}"}
-    file=$(ls "$slice/source/$dir"/*_libretro_ios.dylib "$slice/source/$dir"/*_libretro.dylib 2>/dev/null | head -1)
+    # find, not ls: with pipefail an ls of a pattern with no match would end the build here.
+    file=$(find "$slice/source/$dir" -maxdepth 1 \( -name '*_libretro_ios.dylib' -o -name '*_libretro.dylib' \) | sort -r | head -1)
   else
     cmake -S "$slice/source/$dir" -B "$slice/cmake" -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_SYSTEM_PROCESSOR=arm64 \
       -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_SYSROOT="$sdk" -DCMAKE_OSX_DEPLOYMENT_TARGET=18.0 \
