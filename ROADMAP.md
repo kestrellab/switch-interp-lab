@@ -12,7 +12,7 @@ Ideas to add over time, in the order agreed. Checked items are done; the rest ar
 ## More consoles
 - [ ] Sega 32X: no usable emulator (PicoDrive and Genesis Plus GX are non-commercial; MAME's 32X is marked not working; ares isn't libretro)
 - [x] Atari Jaguar cartridges (Virtual Jaguar, build 65)
-- [ ] Atari Jaguar CD: waiting for an open-source emulator that runs it (BigPEmu is closed; MAME's is not working)
+- [x] Atari Jaguar CD: Virtual Jaguar runs at least Blue Lightning (confirmed 2026-12-08); .cue discs filed under Jaguar
 - [x] Atari 7800 and 5200
 - [x] ColecoVision and Intellivision
 - [ ] 3DO: no usable emulator (Opera carries FreeDO's non-commercial licence)
