@@ -449,12 +449,12 @@ enum LibretroHost {
             }, get_sensor_input: { port, id in WiiPhoneMotion.shared.value(port: port, id: id) })
             data.storeBytes(of: sensors, as: retro_sensor_interface.self)
             return true
-        case 57 where kind == .dolphin || kind.isComputer: // GET_DISK_CONTROL_INTERFACE_VERSION
+        case 57 where kind == .dolphin || kind?.isComputer == true: // GET_DISK_CONTROL_INTERFACE_VERSION
             data?.storeBytes(of: UInt32(1), as: UInt32.self)
             return data != nil
         // The extended interface starts with the basic one's fields, which are all this reads. The computers' disks
         // (a .m3u of floppies) change through it too.
-        case 58 where kind == .dolphin || kind.isComputer, 13 where kind == .pcsx || kind.isComputer: // RETRO_ENVIRONMENT_SET_DISK_CONTROL_INTERFACE
+        case 58 where kind == .dolphin || kind?.isComputer == true, 13 where kind == .pcsx || kind?.isComputer == true: // RETRO_ENVIRONMENT_SET_DISK_CONTROL_INTERFACE
             guard let data else { return false }
             discs = data.load(as: retro_disk_control_callback.self)
             return true
