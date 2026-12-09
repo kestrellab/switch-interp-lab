@@ -7,7 +7,10 @@ struct RetroAchievementsView: View {
     @State private var password = ""
     @State private var problem: String?
     @State private var confirmSignOut = false
+    @AppStorage(RetroAchievementsView.showChallengeBadgesKey) private var showChallengeBadges = true
     @FocusState private var focus: Field?
+
+    static let showChallengeBadgesKey = "retroAchievementsShowChallengeBadges"
 
     private enum Field { case user, password }
 
@@ -56,6 +59,11 @@ struct RetroAchievementsView: View {
                 Text("Hardcore unlocks need RetroAchievements to approve Kestrel Lab, which hasn't happened yet. Until then, achievements unlock in softcore and saves, rewind and cheats keep working.")
             }
             Section {
+                Toggle("Show challenge badges", isOn: $showChallengeBadges)
+            } footer: {
+                Text("Badges for achievements the game is tracking right now, shown at the top of the screen until you earn or fail them.")
+            }
+            Section {
                 Text(ListFormatter.localizedString(byJoining: RetroAchievements.supportedSystems.map(\.name)) + ".")
             } header: {
                 Text("Consoles")
@@ -83,6 +91,8 @@ struct RetroAchievementsView: View {
 /// The unlock pop-up at the top of the game screen.
 struct AchievementBanner: View {
     @State private var achievements = RetroAchievements.shared
+    /// Settings › RetroAchievements › Show challenge badges. Off hides the badges only; challenges still unlock.
+    @AppStorage(RetroAchievementsView.showChallengeBadgesKey) private var showChallengeBadges = true
 
     var body: some View {
         VStack(spacing: 8) {
@@ -90,7 +100,7 @@ struct AchievementBanner: View {
             HStack(alignment: .top) {
                 // Challenges in progress: their badges stay up until the achievement unlocks or the attempt fails.
                 HStack(spacing: 6) {
-                    ForEach(achievements.challenges) { challenge in
+                    ForEach(showChallengeBadges ? achievements.challenges : []) { challenge in
                         AsyncImage(url: challenge.badgeURL) { image in image.resizable() } placeholder: { Color.white.opacity(0.1) }
                             .frame(width: 32, height: 32)
                             .clipShape(RoundedRectangle(cornerRadius: 6))
