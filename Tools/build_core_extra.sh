@@ -9,12 +9,19 @@
 #   vb:         Beetle VB, Virtual Boy (GPL-2).
 #   geolith:    Geolith, Neo Geo AES/MVS (.neo cartridges) and Neo Geo CD (BSD-3). Needs the player's own BIOS zips.
 #   virtualjaguar: Virtual Jaguar, Atari Jaguar cartridges (GPL-3). Boots without a BIOS (its HLE BIOS); release v3.9.1.
+# Home computers (each boots without the player's own ROMs):
+#   bluemsx:    blueMSX, MSX/MSX2/MSX2+ (blueMSX licence: zlib-style for its own files, GPL for the openMSX/fMSX-SDL
+#               sound chips, a free-use notice on the V9938 command engine). Boots cartridges on C-BIOS (BSD-2), which
+#               the app ships beside it (Texel/Resources/bluemsx_assets.zip), never the proprietary ROMs in its tree.
+#   vice:       VICE x64sc, Commodore 64 (GPL-2). Its KERNAL, BASIC, character and 1541 ROMs are compiled in.
+#   puae:       PUAE, Amiga (GPL-2). AROS is built in for players without a Kickstart; no IPF (capsimg) support.
+#   dosbox_pure: DOSBox Pure, DOS (GPL-2). Built without its recompiler (DISABLE_DYNAREC).
 # All are interpreters; none uses a recompiler, which iOS doesn't allow.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 root=$PWD
 jobs=${JOBS:-6}
-all="gearsystem pce_fast ngp wswan handy stella vb geolith virtualjaguar"
+all="gearsystem pce_fast ngp wswan handy stella vb geolith virtualjaguar bluemsx vice puae dosbox_pure"
 # repo, commit, folder with the libretro Makefile, licence file (paths inside the repo)
 case "${1:-}" in
   gearsystem) repo=drhelius/Gearsystem;                rev=82c7ed2319afab047633a9df4a72b18ac03fe1df; dir=platforms/libretro; license=LICENSE ;;
@@ -26,12 +33,18 @@ case "${1:-}" in
   vb)         repo=libretro/beetle-vb-libretro;        rev=3d8052cfee21bf3987545edc684c37f150155d4f; dir=.;                 license=COPYING ;;
   geolith)    repo=libretro/geolith-libretro;          rev=b165a0dfbfcb3b048f6da3f61cbeab2cc57f9a43; dir=libretro;          license=LICENSE ;;
   virtualjaguar) repo=libretro/virtualjaguar-libretro; rev=aaf09407217ce9e3b0f68108ea6af33665a31a08; dir=.;                 license=LICENSE ;;
-  all)
+  bluemsx)    repo=libretro/blueMSX-libretro;          rev=75de53a3c851e1e951f09add6b59314cdf06b46b; dir=.;                 license=license.txt ;;
+  vice)       repo=libretro/vice-libretro;             rev=9dba3735d988a857a596cabcc0281ad20bcc90e4; dir=.;                 license=COPYING ;;
+  puae)       repo=libretro/libretro-uae;              rev=f239f06419b39829881cd3b4d4511ea4a54df4a3; dir=.;                 license=COPYING ;;
+  dosbox_pure) repo=libretro/dosbox-pure;              rev=e39497e7c2a32c67c26e6598dd14f6d58c384bfd; dir=.;                 license=LICENSE ;;
+  all|computers)
     failed=()
-    for core in $all; do "$0" "$core" || failed+=("$core"); done
+    list=$all
+    [[ $1 == computers ]] && list="bluemsx vice puae dosbox_pure"
+    for core in $list; do "$0" "$core" || failed+=("$core"); done
     if (( ${#failed[@]} )); then echo "Failed: ${failed[*]}" >&2; exit 1; fi
     exit ;;
-  *) echo "Usage: $0 {${all// /|}|all}" >&2; exit 2 ;;
+  *) echo "Usage: $0 {${all// /|}|all|computers}" >&2; exit 2 ;;
 esac
 core=$1
 src="$root/Vendor/${repo##*/}"
@@ -57,6 +70,8 @@ done
 # simulator triple; the triple already carries the OS version.
 extra_make_args=()
 if [[ $core == geolith ]]; then extra_make_args=(SHARED=-dynamiclib); fi
+# VICE builds one machine per binary: the cycle-exact C64 (x64sc).
+if [[ $core == vice ]]; then extra_make_args=(EMUTYPE=x64sc); fi
 
 build_slice() {
   local sdk=$1 triple=$2 slice="$work/$1" sdkpath file
@@ -84,6 +99,11 @@ build_slice() {
   strip -x "$fw/$name"
   xcrun vtool -show-build "$fw/$name" | awk -v expected="$platform" '$1=="platform" && $2==expected {ok=1} END {exit !ok}'
   cp "$src/$license" "$fw/LICENSE"
+  # For the privacy manifest review: the required-reason APIs the core imports (stat family, disk space, boot time).
+  echo "Imported required-reason APIs ($sdk):"
+  nm -u "$fw/$name" | grep -E '^_(stat|fstat|lstat|fstatat|getattrlist|getattrlistbulk|fgetattrlist|statfs|fstatfs|statvfs|fstatvfs|getattrlistat|mach_absolute_time|clock_gettime|clock_gettime_nsec_np)' | tr '
+' ' ' || true
+  echo
   echo "https://github.com/$repo/tree/$rev" > "$fw/SOURCE"
   cat > "$fw/Info.plist" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
@@ -106,6 +126,7 @@ for sdk in iphoneos iphonesimulator; do
   (set -e; build_slice "$sdk" "$triple") > "$work/$sdk.log" 2>&1 &
   pid=$!
   wait "$pid" || { tail -40 "$work/$sdk.log" >&2; exit 1; }
+  grep -A1 "Imported required-reason" "$work/$sdk.log" || true
 done
 name=$(cat "$work/iphoneos/name")
 out="$name.xcframework"
