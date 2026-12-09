@@ -72,3 +72,5 @@ Ideas to add over time, in the order agreed. Checked items are done; the rest ar
 - [x] SG-1000, Master System, Game Gear, Sega CD, PC Engine / TurboGrafx-16, Neo Geo Pocket, WonderSwan, Lynx, Atari 2600, Virtual Boy
 - [x] Arcade with MAME 0.289 (about 2,400 games)
 - [x] Kestrel loading animation; Texel artwork and name replaced
+- [x] Files app BIOS folder (Kestrel Lab > BIOS): every installed BIOS and key per console; files copied in are installed (build 67)
+- [x] C64 runs on the player's own ROMs (Commodore's aren't shipped)
