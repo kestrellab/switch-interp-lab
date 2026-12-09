@@ -424,14 +424,14 @@ struct GamePreferencesView: View {
             case .tv:
                 DisclosureGroup(isExpanded: $tvExpanded) {
                     Toggle(isOn: Binding(get: { ExternalGameDisplay.shared.enabled }, set: { ExternalGameDisplay.shared.enabled = $0 })) {
-                        Text("TV mode")
-                        Text("Off: the TV mirrors this device's screen instead.")
+                        Text("Game on the TV")
+                        Text("Off: the TV mirrors this device's screen. Applies to every game.")
                     }
                     if ExternalGameDisplay.shared.connected {
                         Label("External display connected", systemImage: "tv")
                     }
                     Text("Connect an external display by cable, or open Screen Mirroring in Control Center and choose an AirPlay receiver on the same Wi-Fi network.")
-                    Text("During play, the game appears on the TV. Use the touch controls on this device or pair a controller in Bluetooth settings.")
+                    Text("During play, the game fills the TV at the TV's own resolution and this device becomes the controller: use the touch controls here or pair a controller in Bluetooth settings. DS and 3DS put the top screen on the TV and the touch screen here; the Wii U puts the GamePad screen here. In the library the TV mirrors this device.")
                 } label: {
                     Label(item.title.localized, systemImage: "airplayvideo")
                 }
