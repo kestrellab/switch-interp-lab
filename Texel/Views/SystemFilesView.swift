@@ -99,16 +99,16 @@ enum SystemFile: String, CaseIterable, Identifiable {
 
     // MARK: Where each file lives
 
-    private static var support: URL { URL.applicationSupportDirectory }
-    private static var system: URL { support.appending(path: "System", directoryHint: .isDirectory) }
-    private static var switchFirmwareFolder: URL {
+    static var support: URL { URL.applicationSupportDirectory }
+    static var system: URL { support.appending(path: "System", directoryHint: .isDirectory) }
+    static var switchFirmwareFolder: URL {
         SwitchCore.dataDirectory.appending(path: "bis/system/Contents/registered", directoryHint: .isDirectory)
     }
-    private static var ps2BIOSFolder: URL { system.appending(path: "pcsx2/bios", directoryHint: .isDirectory) }
+    static var ps2BIOSFolder: URL { system.appending(path: "pcsx2/bios", directoryHint: .isDirectory) }
     /// The Wii U core adopts keys from this folder before each launch (MuffinEMU's IOSTitleLaunch_AdoptDroppedKeys);
     /// its own copy sits in its user data folder, `WiiU/mlc`.
-    private static var wiiuKeysFile: URL { support.appending(path: "WiiU/keys/keys.txt") }
-    private static var wiiuEngineKeys: URL { support.appending(path: "WiiU/mlc/keys.txt") }
+    static var wiiuKeysFile: URL { support.appending(path: "WiiU/keys/keys.txt") }
+    static var wiiuEngineKeys: URL { support.appending(path: "WiiU/mlc/keys.txt") }
     /// The player's 3DS keys: Azahar reads them, and Texel decrypts encrypted games with them (`N3DSDecryption`).
     static var n3dsKeysFile: URL { system.appending(path: "Azahar/sysdata/aes_keys.txt") }
     /// Seeds for games with seed crypto, read while decrypting them (`N3DSDecryption`).
@@ -285,10 +285,12 @@ enum SystemFile: String, CaseIterable, Identifiable {
                 }
             }
         }
+        BIOSFolder.changed()
         return note
     }
 
     func remove() {
+        defer { BIOSFolder.changed() }
         let fm = FileManager.default
         switch self {
         case .switchKeys: try? fm.removeItem(at: SwitchCore.keysURL)

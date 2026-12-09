@@ -51,6 +51,7 @@ struct TexelApp: App {
                     music.spotify.setForeground(phase == .active)
                     if phase == .active && !ScreenshotMode.isOn {
                         ImportFolder.prepare()
+                        BIOSFolder.changed()
                         if !cloudSync.isPlaying && !app.showAddGames { app.importGames(ImportFolder.takeWaiting()) }
                     }
                 }
