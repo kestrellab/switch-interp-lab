@@ -64,6 +64,9 @@ python3 Tools/boot-tests/run.py --runner build/boot_runner --udid "$udid" --only
 | `pce-240psuite.pce.gz` | PC Engine | 240p Test Suite 1.10 (HuCard) by Artemio Urbina | https://sourceforge.net/projects/testsuite240p/files/OldFiles/PCE-TG16-SCD/240pSuite_1.10_HuCard.zip | GPL-2.0-or-later |
 | `dc-240psuite.cdi.gz` | Dreamcast | 240p Test Suite 1.25 (PVR) by Artemio Urbina | https://sourceforge.net/projects/testsuite240p/files/OldFiles/Dreamcast/240p-DC-PVR-1.25.zip | GPL-2.0-or-later |
 | `nds-dinods.nds.gz` | Nintendo DS | DinoDS v1.0.0 by BotRandomness | https://github.com/BotRandomness/DinoDS/releases/tag/v1.0.0 (`DinoDS.nds`) | MIT (`content/LICENSE-DinoDS-MIT.txt`) |
+| `nds-dldi-benchmark.nds.gz` | Nintendo DS | DLDI driver benchmark v0.4.3 (devkitARM build) by asie | https://github.com/asiekierka/dldi-driver-benchmark/releases/tag/v0.4.3 (`dldi_benchmark_dkA.nds`) | MIT |
+| `n64-libdragon-helloworld.z64.gz`, `n64-libdragon-rdpqdemo.z64.gz` | N64 | libdragon examples `helloworld` and `rdpqdemo` (with libdragon's own open IPL3 boot code, no Nintendo code) | `roms` artifact of libdragon's CI for commit 881a157c61aed6418dd28e0b03880dcdb9a7eb55 (https://github.com/DragonMinded/libdragon) | Unlicense (public domain) |
+| `n3ds-yahtzee3ds.3dsx.gz` | 3DS | Yahtzee3DS v1.0.1 by LiquidFenrir | https://github.com/LiquidFenrir/Yahtzee3DS/releases/tag/v1.0.1 (`Yahtzee3DS.3dsx`) | GPL-3.0 |
 | `ws-144p-test.wsc.gz` | WonderSwan Color | 144p Test Suite for WS v0.2.4 by asie | https://github.com/asiekierka/240p-test-ws/releases/tag/v0.2.4 (`144p-test-ws.wsc`) | GPL-3.0 |
 | `ps1-animated-triangle.exe.gz` | PS1 | `gpu/animated-triangle` from ps1-tests build-158 by Jakub Czekański | https://github.com/JaCzekanski/ps1-tests/releases/tag/build-158 (`tests.zip`) | MIT |
 | `stripes.a26`, `stripes.sms` | Atari 2600, Master System | colour stripes and a tone, written for these tests | `content/make_homebrew.py` (the source) | CC0-1.0 |
