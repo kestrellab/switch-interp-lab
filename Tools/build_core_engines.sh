@@ -218,7 +218,4 @@ case $core in
     rsync -a "$work/scummvm-data/scummvm/" "$root/Cores/scummvm_assets/"
     cp "$src/COPYING" "$root/Cores/scummvm_assets/LICENSE-ScummVM.txt"
     du -sh "$root/Cores/scummvm_assets" ;;
-  prboom)
-    mkdir -p "$root/Cores/engines_assets"
-    cp "$src/prboom.wad" "$root/Cores/engines_assets/prboom.wad" ;;
 esac
