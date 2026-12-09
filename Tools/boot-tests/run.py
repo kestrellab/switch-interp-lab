@@ -32,9 +32,11 @@ CHECKS = {
 
 def prepare_core(name, work):
     """Copies the simulator slice next to the results and signs it ad hoc (Apple Silicon runs only signed code)."""
-    source = os.path.join(ROOT, "Cores", name + ".xcframework", "ios-arm64-simulator", name + ".framework")
+    base = os.path.join(ROOT, "Cores", name + ".xcframework")
+    slices = [d for d in sorted(os.listdir(base)) if d.startswith("ios-") and d.endswith("-simulator")] if os.path.isdir(base) else []
+    source = os.path.join(base, slices[0], name + ".framework") if slices else ""
     if not os.path.isdir(source):
-        return None, "no ios-arm64-simulator slice in Cores/%s.xcframework" % name
+        return None, "no simulator slice in Cores/%s.xcframework" % name
     target = os.path.join(work, "_cores", name + ".framework")
     if not os.path.isdir(target):
         shutil.copytree(source, target, symlinks=True)
@@ -70,12 +72,21 @@ def run_test(test, args, work):
     content = prepare_content(test["content"], os.path.join(folder, "content"))
     for sub in ("system", "save"):
         os.makedirs(os.path.join(folder, sub), exist_ok=True)
+    if "assets" in test:
+        # LibretroKind.bundledAssets: support files the core expects in the system folder.
+        shutil.copytree(os.path.join(ROOT, "Cores", test["assets"]["from"]),
+                        os.path.join(folder, "system", test["assets"]["to"]), symlinks=True)
     command = list(args.spawn) + [
         os.path.abspath(args.runner), "--core", binary, "--content", content,
         "--frames", str(test["frames"]), "--state-frames", str(test["state_frames"]),
         "--timeout", str(test["timeout"]), "--png", os.path.join(folder, "last-frame.png"),
         "--system-dir", os.path.join(folder, "system"), "--save-dir", os.path.join(folder, "save"),
     ]
+    if test.get("vulkan"):
+        moltenvk, problem = prepare_core("MoltenVK", work)
+        if problem:
+            return {"stage": "setup", "error": problem}, 0.0
+        command += ["--vulkan", moltenvk]
     if test.get("fullpath"):
         command.append("--fullpath")
     if test.get("init_first"):
@@ -89,6 +100,8 @@ def run_test(test, args, work):
         # simctl passes SIMCTL_CHILD_* to the spawned process without the prefix.
         env["SIMCTL_CHILD_BOOTTEST_PREFER_GLES3"] = "1"
         env["BOOTTEST_PREFER_GLES3"] = "1"
+    for key, value in test.get("env", {}).items():
+        env["SIMCTL_CHILD_" + key] = value
     started = time.time()
     try:
         proc = subprocess.run(command, capture_output=True, text=True, errors="replace", env=env,

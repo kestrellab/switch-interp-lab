@@ -17,6 +17,13 @@ on:
       only:
         description: Test ids to run, comma-separated (empty = all)
         default: ""
+      cores_run:
+        description: Test cores from a "cores" workflow run (its run id) instead of the committed ones
+        default: ""
+
+permissions:
+  contents: read
+  actions: read
 
 concurrency:
   group: boot-tests-${{ github.ref }}
@@ -33,6 +40,20 @@ jobs:
           xcode=$(ls -d /Applications/Xcode*.app | sort -V | tail -1)
           sudo xcode-select -s "$xcode"
           xcodebuild -version
+      - name: Use cores from a cores workflow run
+        if: ${{ inputs.cores_run != '' && inputs.cores_run != null }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ inputs.cores_run }}
+        run: |
+          set -euo pipefail
+          case "$RUN" in *[!0-9]*) echo "bad run id"; exit 1 ;; esac
+          gh run download "$RUN" -R "$GITHUB_REPOSITORY" -n cores -D new-cores
+          for item in new-cores/*.xcframework; do
+            echo "replacing Cores/$(basename "$item")"
+            rm -rf "Cores/$(basename "$item")"
+            cp -R "$item" Cores/
+          done
       - name: Build the runner
         run: Tools/boot-tests/build_runner.sh build/boot_runner
       - name: Boot a simulator

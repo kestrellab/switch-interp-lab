@@ -6,7 +6,7 @@
 //
 // The environment answers follow the app's frontend (Texel/Emulation/EmulatorSession.swift, LibretroHost.swift,
 // OpenGLRender.swift): core options v2, the option presets the app sets (passed here with -o), OpenGL ES 3 for cores
-// that ask for it, and nothing else. Vulkan is not offered.
+// that ask for it and, with --vulkan, Vulkan through the app's TexelHardwareRender.c on MoltenVK.
 
 #import <Foundation/Foundation.h>
 #import <OpenGLES/EAGL.h>
@@ -23,6 +23,12 @@
 #include <unistd.h>
 #include <zlib.h>
 #include "libretro.h"
+#ifdef BOOTTEST_VULKAN
+// The app's own Vulkan frontend half (Texel/Emulation/HardwareRender), on the MoltenVK simulator slice.
+#import <Metal/Metal.h>
+#import <QuartzCore/QuartzCore.h>
+#include "TexelHardwareRender.h"
+#endif
 
 // MARK: - Options
 
@@ -130,6 +136,8 @@ static char systemDir[1024], saveDir[1024];
 static enum retro_pixel_format pixelFormat = RETRO_PIXEL_FORMAT_0RGB1555;
 static struct retro_hw_render_callback glRequest;
 static bool glRequested;
+static bool vulkanLoaded, vulkanActive;
+static uint64_t vulkanSerial;
 static EAGLContext *glContext;
 static GLuint glFramebuffer, glColor, glDepth;
 enum { GL_MAX_W = 1920, GL_MAX_H = 1440 };
@@ -167,6 +175,13 @@ static void RETRO_CALLCONV coreLog(enum retro_log_level level, const char *fmt, 
     vfprintf(stderr, fmt, args);
     va_end(args);
 }
+
+#ifdef BOOTTEST_VULKAN
+static void hwLog(int level, const char *message) {
+    if (logLines++ > 4000 || !message) return;
+    fprintf(stderr, "[hw %d] %s\n", level, message);
+}
+#endif
 
 static uintptr_t RETRO_CALLCONV glCurrentFramebuffer(void) { return glFramebuffer; }
 static retro_proc_address_t RETRO_CALLCONV glProcAddress(const char *name) {
@@ -225,13 +240,13 @@ static bool RETRO_CALLCONV environment(unsigned cmd, void *data) {
     case RETRO_ENVIRONMENT_GET_PREFERRED_HW_RENDER:
         // The app answers GLES3 to Flycast only; others hear "none" when Vulkan isn't loaded.
         if (getenv("BOOTTEST_PREFER_GLES3")) { *(unsigned *)data = RETRO_HW_CONTEXT_OPENGLES3; return true; }
-        return false;
+        break;
     case RETRO_ENVIRONMENT_SET_HW_RENDER: {
         struct retro_hw_render_callback *cb = data;
         if (!cb) return false;
         // OpenGLRenderContext.adopt: context types 2, 4 and 5 (OpenGL ES 2, 3 and versioned ES).
         if (cb->context_type != RETRO_HW_CONTEXT_OPENGLES2 && cb->context_type != RETRO_HW_CONTEXT_OPENGLES3 &&
-            cb->context_type != RETRO_HW_CONTEXT_OPENGLES_VERSION) return false;
+            cb->context_type != RETRO_HW_CONTEXT_OPENGLES_VERSION) break;
         cb->get_current_framebuffer = glCurrentFramebuffer;
         cb->get_proc_address = glProcAddress;
         glRequest = *cb;
@@ -239,8 +254,16 @@ static bool RETRO_CALLCONV environment(unsigned cmd, void *data) {
         return true;
     }
     default:
-        return false;
+        break;
     }
+#ifdef BOOTTEST_VULKAN
+    // Everything else goes to the app's Vulkan half, as LibretroHost.environment does.
+    if (vulkanLoaded && data) {
+        int answer = texel_hw_environment(cmd, data);
+        if (answer >= 0) return answer != 0;
+    }
+#endif
+    return false;
 }
 
 static uint64_t fnv(const uint8_t *p, size_t n, uint64_t h) {
@@ -270,6 +293,30 @@ static void RETRO_CALLCONV videoRefresh(const void *data, unsigned w, unsigned h
     if (!data) { dupedFrames++; return; }
     if (w == 0 || h == 0 || w > 8192 || h > 8192) return;
     framesWithData++;
+#ifdef BOOTTEST_VULKAN
+    if (vulkanActive) {
+        // EmulatorSession.receiveHardwareFrame: present the new image; the capture is the presented picture (BGRX).
+        hwFrames++;
+        texel_hw_request_capture();
+        texel_hw_present();
+        uint32_t cw = 0, ch = 0;
+        uint64_t serial = texel_hw_copy_capture(NULL, 0, &cw, &ch);
+        if (serial && serial != vulkanSerial && cw && ch) {
+            ensurePicture((size_t)cw * ch * 4);
+            if (texel_hw_copy_capture(lastRGBA, lastRGBACapacity, &cw, &ch)) {
+                vulkanSerial = serial;
+                for (size_t i = 0; i < (size_t)cw * ch; i++) {
+                    uint8_t b = lastRGBA[i * 4];
+                    lastRGBA[i * 4] = lastRGBA[i * 4 + 2];
+                    lastRGBA[i * 4 + 2] = b;
+                    lastRGBA[i * 4 + 3] = 255;
+                }
+                keepPicture(cw, ch);
+            }
+        }
+        return;
+    }
+#endif
     if (data == RETRO_HW_FRAME_BUFFER_VALID) {
         hwFrames++;
         if (!glContext) return;
@@ -439,6 +486,7 @@ static void usage(void) {
 
 int main(int argc, char **argv) {
     @autoreleasepool {
+        const char *vulkanPath = NULL;
         const char *corePath = NULL, *content = NULL, *png = NULL, *sys = NULL, *save = NULL;
         int frames = 300, stateFrames = 60, timeout = 0;
         bool fullPath = false, initFirst = false;
@@ -455,6 +503,7 @@ int main(int argc, char **argv) {
             else if (!strcmp(a, "--timeout") && next) { timeout = atoi(next); i++; }
             else if (!strcmp(a, "--start-at") && next) { pressStartAt = atoi(next); i++; }
             else if (!strcmp(a, "-o") && next) { addPreset(next); i++; }
+            else if (!strcmp(a, "--vulkan") && next) { vulkanPath = next; i++; }
             else if (!strcmp(a, "--fullpath")) fullPath = true;
             else if (!strcmp(a, "--init-first")) initFirst = true;
             else usage();
@@ -506,6 +555,18 @@ int main(int argc, char **argv) {
         } else {
             if (p_retro_get_system_info) p_retro_get_system_info(&info);
             stage = "init";
+#ifdef BOOTTEST_VULKAN
+            if (vulkanPath) {
+                // LibretroHost.prepare: cores that load Vulkan themselves find it through LIBVULKAN_PATH.
+                texel_log_set_sink(hwLog);
+                texel_hw_reset();
+                setenv("LIBVULKAN_PATH", vulkanPath, 1);
+                vulkanLoaded = texel_hw_load_vulkan(vulkanPath);
+                if (!vulkanLoaded) fprintf(stderr, "vulkan unavailable: %s\n", texel_hw_last_error());
+            }
+#else
+            (void)vulkanPath;
+#endif
             p_retro_set_environment(environment);
             // Mirrors EmulatorSession: Mesen and Mesen-S need retro_init before their callbacks are set.
             if (initFirst) p_retro_init();
@@ -527,6 +588,25 @@ int main(int argc, char **argv) {
                 snprintf(error, sizeof error, "retro_load_game returned false");
             } else {
                 p_retro_get_system_av_info(&av);
+#ifdef BOOTTEST_VULKAN
+                if (vulkanLoaded && texel_hw_requested()) {
+                    // LibretroHost.makeLayer and EmulatorSession: a 1280x896 BGRA8 Metal layer, never on screen here.
+                    stage = "vulkan";
+                    CAMetalLayer *layer = [CAMetalLayer layer];
+                    layer.device = MTLCreateSystemDefaultDevice();
+                    layer.opaque = YES;
+                    layer.framebufferOnly = YES;
+                    layer.pixelFormat = MTLPixelFormatBGRA8Unorm;
+                    layer.drawableSize = CGSizeMake(1280, 896);
+                    texel_hw_set_upscaler(0);
+                    if (texel_hw_context_create((__bridge_retained void *)layer, 1280, 896)) {
+                        vulkanActive = true;
+                    } else {
+                        snprintf(error, sizeof error, "Vulkan context: %s", texel_hw_last_error());
+                        loaded = false;
+                    }
+                }
+#endif
                 if (glRequested) {
                     stage = "gl";
                     if (makeGLContext(error, sizeof error)) {
@@ -580,7 +660,7 @@ int main(int argc, char **argv) {
         fprintf(o, ",\"library\":"); jsonString(o, info.library_name);
         fprintf(o, ",\"version\":"); jsonString(o, info.library_version);
         fprintf(o, ",\"loaded\":%s", loaded ? "true" : "false");
-        fprintf(o, ",\"gl\":%s", glRequested ? "true" : "false");
+        fprintf(o, ",\"gl\":%s,\"vulkan\":%s", glRequested ? "true" : "false", vulkanActive ? "true" : "false");
         fprintf(o, ",\"fps\":%.3f,\"sample_rate\":%.1f", av.timing.fps, av.timing.sample_rate);
         fprintf(o, ",\"video_calls\":%llu,\"frames_with_data\":%llu,\"duped\":%llu,\"hw_frames\":%llu",
                 videoCalls, framesWithData, dupedFrames, hwFrames);

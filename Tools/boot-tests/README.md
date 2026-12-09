@@ -14,7 +14,9 @@ It is a separate workflow from `app.yml`, so it never holds up a TestFlight buil
   boots a simulator and starts the runner once per test with `xcrun simctl spawn`, so a crash fails one test only.
 - The runner answers the core the way the app does (`EmulatorSession.swift`, `LibretroHost.swift`,
   `OpenGLRender.swift`): core options v2 with the app's presets (from `tests.json`), OpenGL ES 3 in an offscreen
-  framebuffer for cores that ask for it, no Vulkan.
+  framebuffer for cores that ask for it, and for tests marked `vulkan` the app's own Vulkan half
+  (`Texel/Emulation/HardwareRender/TexelHardwareRender.c`, compiled in unchanged) on the MoltenVK simulator slice,
+  presenting into an off-screen Metal layer whose captured pictures are checked.
 - Per test it loads the program, runs 300 frames (more for CD systems), then saves a state, runs 60 frames, loads the
   state and runs the same 60 frames again.
 
@@ -68,6 +70,7 @@ python3 Tools/boot-tests/run.py --runner build/boot_runner --udid "$udid" --only
 | `n64-libdragon-helloworld.z64.gz`, `n64-libdragon-rdpqdemo.z64.gz` | N64 | libdragon examples `helloworld` and `rdpqdemo` (with libdragon's own open IPL3 boot code, no Nintendo code) | `roms` artifact of libdragon's CI for commit 881a157c61aed6418dd28e0b03880dcdb9a7eb55 (https://github.com/DragonMinded/libdragon) | Unlicense (public domain) |
 | `n3ds-yahtzee3ds.3dsx.gz` | 3DS | Yahtzee3DS v1.0.1 by LiquidFenrir | https://github.com/LiquidFenrir/Yahtzee3DS/releases/tag/v1.0.1 (`Yahtzee3DS.3dsx`) | GPL-3.0 |
 | `ws-144p-test.wsc.gz` | WonderSwan Color | 144p Test Suite for WS v0.2.4 by asie | https://github.com/asiekierka/240p-test-ws/releases/tag/v0.2.4 (`144p-test-ws.wsc`) | GPL-3.0 |
+| `gc-240psuite.dol.gz` | GameCube | 240p Test Suite 1.10b (GameCube) by Artemio Urbina | https://sourceforge.net/projects/testsuite240p/files/OldFiles/Gamecube/GameCube-240pSuite-1.10b.zip | GPL-2.0-or-later |
 | `ps1-animated-triangle.exe.gz` | PS1 | `gpu/animated-triangle` from ps1-tests build-158 by Jakub Czekański | https://github.com/JaCzekanski/ps1-tests/releases/tag/build-158 (`tests.zip`) | MIT |
 | `stripes.a26`, `stripes.sms` | Atari 2600, Master System | colour stripes and a tone, written for these tests | `content/make_homebrew.py` (the source) | CC0-1.0 |
 
