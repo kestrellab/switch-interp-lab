@@ -7,12 +7,13 @@
 #   handy:      Handy, Atari Lynx (zlib licence). Needs the player's own lynxboot.img.
 #   stella:     Stella, Atari 2600 (GPL-2).
 #   vb:         Beetle VB, Virtual Boy (GPL-2).
+#   geolith:    Geolith, Neo Geo AES/MVS (.neo cartridges) and Neo Geo CD (BSD-3). Needs the player's own BIOS zips.
 # All are interpreters; none uses a recompiler, which iOS doesn't allow.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 root=$PWD
 jobs=${JOBS:-6}
-all="gearsystem pce_fast ngp wswan handy stella vb"
+all="gearsystem pce_fast ngp wswan handy stella vb geolith"
 # repo, commit, folder with the libretro Makefile, licence file (paths inside the repo)
 case "${1:-}" in
   gearsystem) repo=drhelius/Gearsystem;                rev=82c7ed2319afab047633a9df4a72b18ac03fe1df; dir=platforms/libretro; license=LICENSE ;;
@@ -22,6 +23,7 @@ case "${1:-}" in
   handy)      repo=libretro/libretro-handy;            rev=bc55d462f0b2d6b073ea93dc552ebd73cec60fd1; dir=.;                 license=lynx/license.txt ;;
   stella)     repo=stella-emu/stella;                  rev=fb8838d8d6bcc44a2b66e1eb83a5030d3e3763c0; dir=src/os/libretro;   license=License.txt ;;
   vb)         repo=libretro/beetle-vb-libretro;        rev=3d8052cfee21bf3987545edc684c37f150155d4f; dir=.;                 license=COPYING ;;
+  geolith)    repo=libretro/geolith-libretro;          rev=b165a0dfbfcb3b048f6da3f61cbeab2cc57f9a43; dir=libretro;          license=LICENSE ;;
   all)
     failed=()
     for core in $all; do "$0" "$core" || failed+=("$core"); done
@@ -49,6 +51,11 @@ for patch in "$root"/Tools/patches/"$core"-*.patch; do
   fi
 done
 
+# Per-core make arguments. Geolith's iOS rule appends -miphoneos-version-min=8.0 to SHARED, which clashes with the
+# simulator triple; the triple already carries the OS version.
+extra_make_args=()
+if [[ $core == geolith ]]; then extra_make_args=(SHARED=-dynamiclib); fi
+
 build_slice() {
   local sdk=$1 triple=$2 slice="$work/$1" sdkpath file
   sdkpath=$(xcrun --sdk "$sdk" --show-sdk-path)
@@ -61,7 +68,7 @@ build_slice() {
   local cxx="$(xcrun -f clang++) -target $triple -isysroot $sdkpath"
   # Command-line values win over the makefiles' own: the target triple carries the OS and minimum version.
   make -C "$slice/source/$dir" -j"$jobs" platform=ios-arm64 "CC=$cc" "CXX=$cxx" "IOSSDK=$sdkpath" \
-    MINVERSION= IPHONEMINVER= IOS_MIN_VERSION=18.0
+    MINVERSION= IPHONEMINVER= IOS_MIN_VERSION=18.0 ${extra_make_args[@]+"${extra_make_args[@]}"}
   file=$(ls "$slice/source/$dir"/*_libretro_ios.dylib | head -1)
   [[ -f $file ]]
   local name; name=$(basename "$file" _ios.dylib)
