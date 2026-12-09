@@ -1,0 +1,245 @@
+diff --git a/src/Ryujinx.Audio.Backends.Apple/AppleHardwareDeviceSession.cs b/src/Ryujinx.Audio.Backends.Apple/AppleHardwareDeviceSession.cs
+index 5ff4def..80fa708 100644
+--- a/src/Ryujinx.Audio.Backends.Apple/AppleHardwareDeviceSession.cs
++++ b/src/Ryujinx.Audio.Backends.Apple/AppleHardwareDeviceSession.cs
+@@ -57,6 +57,27 @@ namespace Ryujinx.Audio.Backends.Apple
+         private const float MinimumRate = 0.6f;
+         private float _rate = 1f;
+         private float _appliedRate = 1f;
++        // The time-pitch unit is a phase vocoder. It used to stay in the signal path at full speed too, carrying its
++        // per-band phases from one slowdown to the next; after a stretch of slow emulation the sound could stay muffled
++        // ("underwater") at full speed until a pause emptied the queue and the unit restarted from silence. Now it is
++        // bypassed at full speed and starts from a cleared state each time the queue runs low (below 20 ms); it leaves
++        // the path again once 40 ms are queued and the rate is back to 1.
++        private bool _stretching;
++        private readonly ulong _stretchStartFrames;
++        private long _stretchStart;
++        private long _stretchCleared;
++        private bool _slowReported;
++        /// <summary>
++        /// A slowdown that lasts this long gets its time-pitch state cleared again (a short gap), so drift can't build up
++        /// within one long slowdown either.
++        /// </summary>
++        private const long StretchClearMs = 10000;
++        // Output health check, on the thread that queues audio, every HealthCheckBuffers buffers (about every 0.5 s at
++        // 5 ms per buffer): AVAudioEngine stops itself when the output changes (route or sample rate change, an
++        // interruption such as a call or Siri) and nothing restarted it.
++        private const int HealthCheckBuffers = 100;
++        private int _buffersSinceCheck;
++        private int _restarts;
+         private bool _started;
+         private bool _disposed;
+         private float _volume;
+@@ -80,6 +101,7 @@ namespace Ryujinx.Audio.Backends.Apple
+             _volume = 1f;
+             _cushionFrames = requestedSampleRate * (ulong)s_cushionMs / 1000;
+             _starvingFrames = requestedSampleRate * 10 / 1000;
++            _stretchStartFrames = requestedSampleRate * 20 / 1000;
+ 
+             try
+             {
+@@ -118,6 +140,8 @@ namespace Ryujinx.Audio.Backends.Apple
+ 
+                 if (_timePitch != nint.Zero)
+                 {
++                    // Out of the path until the queue runs low (UpdateRate).
++                    AVFoundation.SetBypass(_timePitch, true);
+                     AVFoundation.AttachNode(_engine, _timePitch);
+                     AVFoundation.Connect(_engine, _playerNode, _timePitch, _format);
+                     AVFoundation.Connect(_engine, _timePitch, AVFoundation.MainMixerNode(_engine), _format);
+@@ -185,22 +209,116 @@ namespace Ryujinx.Audio.Backends.Apple
+         /// <summary>Slows playback as the queue drains and returns to full speed as it refills; smoothed so it doesn't wobble.</summary>
+         private void UpdateRate()
+         {
++            // No lock: shutdown holds it while stopping the player, which can deliver these callbacks.
++            nint timePitch = _timePitch;
++            if (Volatile.Read(ref _disposed) || timePitch == nint.Zero)
++            {
++                return;
++            }
++
+             ulong queued = Interlocked.Read(ref _scheduledSampleCount) - Interlocked.Read(ref _playedSampleCount);
++
++            if (!_stretching)
++            {
++                if (queued >= _stretchStartFrames)
++                {
++                    return;
++                }
++
++                // A slowdown starts: put the unit back in the path with a cleared state (it is bypassed, so clearing
++                // it doesn't touch the audio being played).
++                AVFoundation.Reset(timePitch);
++                AVFoundation.SetRate(timePitch, 1f);
++                AVFoundation.SetBypass(timePitch, false);
++                _rate = 1f;
++                _appliedRate = 1f;
++                _stretching = true;
++                _stretchStart = Environment.TickCount64;
++                _stretchCleared = _stretchStart;
++                _slowReported = false;
++            }
++
+             float fill = Math.Min(1f, queued / (RequestedSampleRate * 0.040f));
+             float target = MinimumRate + (1f - MinimumRate) * fill;
+ 
+             _rate += (target - _rate) * 0.15f;
+ 
+-            if (Math.Abs(_rate - _appliedRate) >= 0.01f || (target == 1f && _appliedRate != 1f && _rate > 0.995f))
++            if (target == 1f && _rate > 0.995f)
++            {
++                // Caught up: back to full speed with the unit out of the path, and nothing of this slowdown kept in it.
++                AVFoundation.SetBypass(timePitch, true);
++                AVFoundation.SetRate(timePitch, 1f);
++                AVFoundation.Reset(timePitch);
++                _rate = 1f;
++                _appliedRate = 1f;
++                _stretching = false;
++                return;
++            }
++
++            if (Math.Abs(_rate - _appliedRate) >= 0.01f)
++            {
++                _appliedRate = _rate;
++                AVFoundation.SetRate(timePitch, _appliedRate);
++            }
++
++            long now = Environment.TickCount64;
++
++            if (now - _stretchCleared >= StretchClearMs)
++            {
++                _stretchCleared = now;
++                AVFoundation.Reset(timePitch);
++            }
++
++            if (!_slowReported && now - _stretchStart > 5000)
++            {
++                // Once per slowdown, and the log file keeps each message once with a count.
++                _slowReported = true;
++                Logger.Notice.Print(LogClass.Audio, "Texel audio: the game's audio has come in slower than real time for over 5 s; it is being played slower to stay continuous");
++            }
++        }
++
++        /// <summary>
++        /// Restarts the output if AVAudioEngine stopped itself (output route or sample rate change, an interruption). Pending
++        /// audio is dropped so the game's sound doesn't run behind its picture afterwards. Called every HealthCheckBuffers
++        /// buffers from the thread that queues them.
++        /// </summary>
++        private void CheckOutput()
++        {
++            lock (_lock)
+             {
+-                _appliedRate = _rate > 0.995f ? 1f : _rate;
++                if (_disposed || _engine == nint.Zero || _playerNode == nint.Zero)
++                {
++                    return;
++                }
++
++                bool engineRunning = AVFoundation.IsRunning(_engine);
++
++                if (engineRunning && (!_started || AVFoundation.IsPlaying(_playerNode)))
++                {
++                    return;
++                }
+ 
+-                // No lock: shutdown holds it while stopping the player, which can deliver these callbacks.
+-                nint timePitch = _timePitch;
+-                if (!Volatile.Read(ref _disposed) && timePitch != nint.Zero)
++                if (!engineRunning)
+                 {
+-                    AVFoundation.SetRate(timePitch, _appliedRate);
++                    // Stopping the player releases the buffers it still holds (their completion callbacks run).
++                    AVFoundation.Stop(_playerNode);
++                    AVFoundation.Prepare(_engine);
++
++                    if (!AVFoundation.Start(_engine, out nint error))
++                    {
++                        // Still interrupted (a call, for example); try again at the next check.
++                        Logger.Warning?.Print(LogClass.Audio, $"Texel audio: the output stopped and could not restart yet: {AVFoundation.ErrorDescription(error)}");
++                        return;
++                    }
+                 }
++
++                if (_started)
++                {
++                    AVFoundation.Play(_playerNode);
++                }
++
++                _restarts++;
++                Logger.Notice.Print(LogClass.Audio, "Texel audio: the output had stopped (output change or interruption) and was restarted");
+             }
+         }
+ 
+@@ -225,7 +343,7 @@ namespace Ryujinx.Audio.Backends.Apple
+             {
+                 ulong queued = Interlocked.Read(ref _scheduledSampleCount) - Interlocked.Read(ref _playedSampleCount);
+                 Logger.Info?.Print(LogClass.Audio,
+-                    $"Texel audio: {_underruns} underruns in {seconds:F1} s, {queued * 1000 / RequestedSampleRate} ms queued, cushion {s_cushionMs} ms, rate {_appliedRate:F2}");
++                    $"Texel audio: {_underruns} underruns in {seconds:F1} s, {queued * 1000 / RequestedSampleRate} ms queued, cushion {s_cushionMs} ms, rate {_appliedRate:F2}, stretching {_stretching}, restarts {_restarts}");
+                 _underruns = 0;
+                 _statsStart = now;
+             }
+@@ -324,6 +442,12 @@ namespace Ryujinx.Audio.Backends.Apple
+             AVFoundation.ScheduleBuffer(_playerNode, pcmBuffer, _completionBlock);
+             // Within the cushion this buffer already counts as played; let the audio system release it now.
+             _updateRequiredEvent.Set();
++
++            if (++_buffersSinceCheck >= HealthCheckBuffers)
++            {
++                _buffersSinceCheck = 0;
++                CheckOutput();
++            }
+         }
+ 
+         public override void Start()
+diff --git a/src/Ryujinx.Audio.Backends.Apple/Native/AVFoundation.cs b/src/Ryujinx.Audio.Backends.Apple/Native/AVFoundation.cs
+index b3085d6..1304810 100644
+--- a/src/Ryujinx.Audio.Backends.Apple/Native/AVFoundation.cs
++++ b/src/Ryujinx.Audio.Backends.Apple/Native/AVFoundation.cs
+@@ -84,6 +84,13 @@ namespace Ryujinx.Audio.Backends.Apple.Native
+         [LibraryImport(ObjCRuntime, EntryPoint = "objc_msgSend")]
+         private static partial void void_objc_msgSend_uint(nint receiver, nint selector, uint value);
+ 
++        [LibraryImport(ObjCRuntime, EntryPoint = "objc_msgSend")]
++        private static partial void void_objc_msgSend_byte(nint receiver, nint selector, byte value);
++
++        [LibraryImport(ObjCRuntime, EntryPoint = "objc_msgSend")]
++        [return: MarshalAs(UnmanagedType.I1)]
++        private static partial bool bool_objc_msgSend(nint receiver, nint selector);
++
+         [LibraryImport(ObjCRuntime, EntryPoint = "objc_msgSend")]
+         private static partial void void_objc_msgSend_nint_nint(nint receiver, nint selector, nint value0, nint value1);
+ 
+@@ -235,6 +242,32 @@ namespace Ryujinx.Audio.Backends.Apple.Native
+             void_objc_msgSend_float(timePitch, GetSelector("setRate:"), rate);
+         }
+ 
++        /// <summary>
++        /// Takes an effect such as the AVAudioUnitTimePitch out of the signal path (audio passes through untouched) or puts
++        /// it back.
++        /// </summary>
++        internal static void SetBypass(nint effect, bool bypass)
++        {
++            void_objc_msgSend_byte(effect, GetSelector("setBypass:"), bypass ? (byte)1 : (byte)0);
++        }
++
++        /// <summary>Clears a node's processing state (for the time-pitch unit: its buffered audio and per-band phases).</summary>
++        internal static void Reset(nint node)
++        {
++            void_objc_msgSend(node, GetSelector("reset"));
++        }
++
++        /// <summary>False once the engine has stopped, for example after it stopped itself on an output change.</summary>
++        internal static bool IsRunning(nint engine)
++        {
++            return bool_objc_msgSend(engine, GetSelector("isRunning"));
++        }
++
++        internal static bool IsPlaying(nint playerNode)
++        {
++            return bool_objc_msgSend(playerNode, GetSelector("isPlaying"));
++        }
++
+         internal static void SetFrameLength(nint pcmBuffer, uint frameLength)
+         {
+             void_objc_msgSend_uint(pcmBuffer, GetSelector("setFrameLength:"), frameLength);
