@@ -22,7 +22,7 @@ enum KestrelLabs {
 
 extension GameSystem {
     /// Consoles whose save states are too large for rewind by default; Kestrel Labs can turn it on for them.
-    var labsRewind: Bool { [.n64, .psp, .dreamcast, .saturn, .segaCD, .neoGeo].contains(self) }
+    var labsRewind: Bool { [.n64, .psp, .dreamcast, .saturn, .segaCD].contains(self) }
     /// Rewind for this console, counting the Kestrel Labs switch.
     var rewindAvailable: Bool { supportsRewind || (labsRewind && KestrelLabs.heavyRewind) }
 }
@@ -54,7 +54,7 @@ struct KestrelLabsView: View {
                 row("Status bar while playing", symbol: "battery.75percent",
                     detail: "Shows the time, battery and signal at the top of the screen while you play.",
                     isOn: $statusBar)
-                row("Rewind on N64, PSP, Dreamcast, Saturn, Sega CD and Neo Geo", symbol: "gobackward",
+                row("Rewind on N64, PSP, Dreamcast, Saturn and Sega CD", symbol: "gobackward",
                     detail: "Keeps rewind history on these consoles too. Their save states are large, so rewind saves less often, and it turns itself off in a game if saving slows the game down. Starts with the next game you open.",
                     isOn: $heavyRewind)
             } header: {
