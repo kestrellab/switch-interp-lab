@@ -839,6 +839,15 @@ struct GameDetailView: View {
         // VICE is built without Commodore's ROMs: every game needs the player's KERNAL, BASIC and character ROMs, disk
         // games the 1541 drive ROM too.
         case .c64: return Computers.missingC64ROMs(for: library.fileURL(for: game)).isEmpty ? nil : .c64ROMs
+        // The third batch: O2EM, FreeChaF and EmuSCV start through the console's own BIOS, the CD32 through its own
+        // Kickstart and extended ROM, and Flycast's NAOMI and Atomiswave games through the board's BIOS set.
+        case .odyssey2: return SystemFile.odyssey2BIOS.installed.contains("o2rom.bin") ? nil : .odyssey2BIOS
+        case .channelF: return SystemFile.channelFBIOS.installed.contains("sl31254.bin")
+            && !Set(SystemFile.channelFBIOS.installed).isDisjoint(with: ["sl31253.bin", "sl90025.bin"]) ? nil : .channelFBIOS
+        case .superCassetteVision: return SystemFile.scvBIOS.installed.isEmpty ? .scvBIOS : nil
+        case .cd32: return SystemFile.cd32ROMs.installed.count < 2 ? .cd32ROMs : nil
+        case .naomi: return NaomiSets.installedBIOS.contains { $0.hasPrefix("naomi") || !$0.hasPrefix("awbios") } ? nil : .naomiBIOS
+        case .atomiswave: return NaomiSets.installedBIOS.contains { $0.hasPrefix("awbios") } ? nil : .naomiBIOS
         default: return nil
         }
     }

@@ -273,12 +273,17 @@ actor CoverArt {
         case .c64: "Commodore_-_64"
         case .amiga: "Commodore_-_Amiga"
         case .dos: "DOS"
+        // The third batch: the systems the libretro database has art for. Pinned to a name the listing won't find for the
+        // rest (the Mega Duck, PICO-8 carts, Uzebox and CHIP-8 have no collection).
+        case .channelF, .odyssey2, .gameAndWatch, .vectrex, .superCassetteVision, .superGrafx, .supervision, .megaDuck, .cd32, .naomi, .atomiswave, .pico8, .tic80, .wasm4, .lowResNX, .arduboy, .uzebox, .vircon32, .lutro, .chip8: system.thirdBatchCoverRepository ?? "None"
         }
     }
 
     func find(originalName: String, title: String, system: GameSystem) async -> Match? {
         // The libretro database has no Switch collection (404, Nov 2026); its art comes from SteamGridDB only.
         guard system != .nintendoSwitch else { return nil }
+        // Nor for the systems of the third batch it has no collection for.
+        if !system.thirdBatchName.isEmpty, system.thirdBatchCoverRepository == nil { return nil }
         // The database replaces these characters in file names.
         let direct = String(originalName.map { "&*/:`<>?\\|\"".contains($0) ? "_" : $0 })
         if let data = await download(direct, system: system) {

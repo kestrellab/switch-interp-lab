@@ -105,6 +105,7 @@ extension ScreenshotMode {
         case .c64: (384, 272, 4.0 / 3, 16, 0.17)
         case .amiga: (720, 568, 4.0 / 3, 0, 0.9)
         case .dos: (320, 200, 4.0 / 3, 0, 20)
+        case .channelF, .odyssey2, .gameAndWatch, .vectrex, .superCassetteVision, .superGrafx, .supervision, .megaDuck, .cd32, .naomi, .atomiswave, .pico8, .tic80, .wasm4, .lowResNX, .arduboy, .uzebox, .vircon32, .lutro, .chip8: system.thirdBatchPicture
         }
     }
 

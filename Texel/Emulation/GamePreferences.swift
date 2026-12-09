@@ -96,6 +96,9 @@ struct GamePreferences: Codable, Equatable {
     // Home computers.
     /// Commodore 64: the controller is the joystick in port 1 instead of port 2. Most games read port 2, some port 1.
     var c64JoystickPortOne: Bool?
+    /// Game Boy and Game Boy Color: run on SameBoy (Super Game Boy borders and colours) instead of mGBA. Its save states
+    /// aren't mGBA's, so states made on one engine don't load on the other.
+    var gameBoySameBoy: Bool?
 
     func profile(global: PerformanceProfile = .global()) -> PerformanceProfile { performanceProfile ?? global }
 
@@ -173,6 +176,7 @@ struct GamePreferencesView: View {
         case widescreen, noInterlacing, hdTextures, texturePack, metalFX
         // Home computers.
         case c64JoystickPort
+        case gameBoyEngine
         var id: Self { self }
         var title: String {
             switch self {
@@ -203,6 +207,7 @@ struct GamePreferencesView: View {
             case .screenEffect: "Screen effect"
             case .runAhead: "Run-ahead"
             case .c64JoystickPort: "Joystick in port 1"
+            case .gameBoyEngine: "Use SameBoy"
             }
         }
     }
@@ -256,6 +261,7 @@ struct GamePreferencesView: View {
         if system == .nds { rows.append(.dsSwap) }
         // Holding the DS like a book (Brain Age) is for the iPhone Duo, open with the fold down the middle.
         if system == .nds && FoldingPhone.isCurrent { rows.append(.dsBook) }
+        if system == .gb || system == .gbc { rows.append(.gameBoyEngine) }
         return rows
     }
 
@@ -443,6 +449,11 @@ struct GamePreferencesView: View {
                 }
             case .controls:
                 Button(item.title.localized) { showTouchControls = true }
+            case .gameBoyEngine:
+                Toggle(isOn: Binding(get: { preferences.gameBoySameBoy == true }, set: { preferences.gameBoySameBoy = $0 ? true : nil })) {
+                    Text(item.title.localized)
+                    Text("Runs this game on SameBoy instead of mGBA: Super Game Boy games show their border and colours. Save states made on one engine don't load on the other; battery saves carry over.")
+                }
             case .c64JoystickPort:
                 Toggle(isOn: Binding(get: { preferences.c64JoystickPortOne == true }, set: { preferences.c64JoystickPortOne = $0 ? true : nil })) {
                     Text(item.title.localized)
@@ -763,6 +774,7 @@ struct GamePreferencesView: View {
             case .metalFX: preferences.metalFX = !usesMetalFX
             case .texturePack: importingPack = true
             case .c64JoystickPort: preferences.c64JoystickPortOne = preferences.c64JoystickPortOne == true ? nil : true
+            case .gameBoyEngine: preferences.gameBoySameBoy = preferences.gameBoySameBoy == true ? nil : true
             }
         case .left, .right:
             let forward = command == .right
@@ -783,6 +795,7 @@ struct GamePreferencesView: View {
             case .hdTextures: preferences.hdTextures = forward ? true : nil
             case .metalFX: preferences.metalFX = forward
             case .c64JoystickPort: preferences.c64JoystickPortOne = forward ? true : nil
+            case .gameBoyEngine: preferences.gameBoySameBoy = forward ? true : nil
             }
         default: break
         }

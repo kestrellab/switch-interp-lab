@@ -189,6 +189,11 @@ struct MappingSceneView: UIViewRepresentable {
             // Home computers: a joystick, drawn as the simplest pad.
             case .msx, .c64, .amiga: .nintendo
             case .dos: .superNintendo
+            // The third batch: handhelds as handhelds, the arcade boards as a stick and buttons, joysticks as the simplest pad.
+            case .gameAndWatch, .supervision, .megaDuck, .arduboy, .pico8, .tic80, .wasm4, .lowResNX, .chip8: .handheld
+            case .naomi, .atomiswave, .cd32: .genesis
+            case .uzebox, .vircon32, .lutro, .superGrafx: .superNintendo
+            case .channelF, .odyssey2, .vectrex, .superCassetteVision: .nintendo
             }
         }
 

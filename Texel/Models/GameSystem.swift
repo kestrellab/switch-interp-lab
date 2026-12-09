@@ -19,6 +19,15 @@ enum GameSystem: String, Codable, CaseIterable, Identifiable {
     /// MSX2+ software (blueMSX); then the Commodore 64 (VICE), the Amiga (PUAE) and DOS (DOSBox Pure).
     case msx, c64, amiga, dos
 
+    // MARK: The third batch (ThirdBatch.swift)
+    /// Consoles and handhelds added together, kept in a block of their own so additions elsewhere merge cleanly: the
+    /// Channel F, Odyssey², Game & Watch, Vectrex, Super Cassette Vision, SuperGrafx, Supervision, Mega Duck, Amiga CD32,
+    /// and Sega's NAOMI and Atomiswave arcade boards. The library shows them in release order (`tabOrder`).
+    case channelF, odyssey2, gameAndWatch, vectrex, superCassetteVision, superGrafx, supervision, megaDuck, cd32, naomi, atomiswave
+    /// Fantasy consoles and homebrew systems: machines made for new games (PICO-8 carts, TIC-80, WASM-4, LowRes NX,
+    /// Arduboy, Uzebox, Vircon32, Lutro and CHIP-8). After the computers, with colours of their own.
+    case pico8, tic80, wasm4, lowResNX, arduboy, uzebox, vircon32, lutro, chip8
+
     /// Home computers: a keyboard (on screen or attached), disks to change, and for some a mouse.
     var isComputer: Bool { [.msx, .c64, .amiga, .dos].contains(self) }
     /// Computers whose games are played with a mouse as often as a joystick: a drag on the picture moves it.
@@ -36,6 +45,8 @@ enum GameSystem: String, Codable, CaseIterable, Identifiable {
         case .intellivision, .colecoVision, .atari5200, .atari7800, .pcfx: 2
         // Two joystick ports; DOS games read one pad through DOSBox Pure's mapper.
         case .msx, .c64, .amiga: 2
+        case .channelF, .odyssey2, .vectrex, .superCassetteVision, .superGrafx, .cd32, .naomi, .atomiswave, .uzebox, .pico8, .lutro: 2
+        case .tic80, .wasm4, .vircon32: 4
         default: 1
         }
     }
@@ -87,6 +98,7 @@ enum GameSystem: String, Codable, CaseIterable, Identifiable {
         case .c64: "Commodore 64"
         case .amiga: "Amiga"
         case .dos: "DOS"
+        case .channelF, .odyssey2, .gameAndWatch, .vectrex, .superCassetteVision, .superGrafx, .supervision, .megaDuck, .cd32, .naomi, .atomiswave, .pico8, .tic80, .wasm4, .lowResNX, .arduboy, .uzebox, .vircon32, .lutro, .chip8: thirdBatchName
         }
     }
 
@@ -136,13 +148,14 @@ enum GameSystem: String, Codable, CaseIterable, Identifiable {
         case .c64: "C64"
         case .amiga: "AMIGA"
         case .dos: "DOS"
+        case .channelF, .odyssey2, .gameAndWatch, .vectrex, .superCassetteVision, .superGrafx, .supervision, .megaDuck, .cd32, .naomi, .atomiswave, .pico8, .tic80, .wasm4, .lowResNX, .arduboy, .uzebox, .vircon32, .lutro, .chip8: thirdBatchTag
         }
     }
 
     /// Two-stop gradient. Systems are spread across the brand's own arc of the hue wheel (teal through blue and
     /// violet to rose), so covers sit together and no system borrows its maker's colours.
     var colors: [Color] {
-        let hue = GameSystem.computerHues[self] ?? 0.47 + 0.48 * (GameSystem.hueIndex[self] ?? 0) / Double(GameSystem.firstConsoles.count - 1)
+        let hue = GameSystem.computerHues[self] ?? GameSystem.fantasyHues[self] ?? 0.47 + 0.48 * (GameSystem.hueIndex[self] ?? 0) / Double(GameSystem.firstConsoles.count - 1)
         return [
             Color(hue: hue, saturation: 0.62, brightness: 1.0),
             Color(hue: min(hue + 0.07, 1), saturation: 0.86, brightness: 0.50),
@@ -170,9 +183,9 @@ enum GameSystem: String, Codable, CaseIterable, Identifiable {
         }
         for system in GameSystem.allCases {
             // Placed by hand below, so adding it moved no other console's colour.
-            if system == .jaguar || GameSystem.secondBatch.contains(system) { continue }
-            // The computers have their own warm hues (below), off the consoles' arc.
-            if system.isComputer { continue }
+            if system == .jaguar || GameSystem.secondBatch.contains(system) || GameSystem.thirdBatch.contains(system) { continue }
+            // The computers have their own warm hues (below), off the consoles' arc, and so do the fantasy consoles.
+            if system.isComputer || system.isFantasy { continue }
             guard let index = GameSystem.firstConsoles.firstIndex(of: system) else { waiting.append(system); continue }
             spread(upTo: Double(index))
             result[system] = Double(index)
@@ -187,6 +200,7 @@ enum GameSystem: String, Codable, CaseIterable, Identifiable {
         for (system, after, before, place) in GameSystem.secondBatchPlaces {
             if let low = result[after], let high = result[before] { result[system] = low + (high - low) * place }
         }
+        GameSystem.placeThirdBatchHues(&result)
         return result
     }()
 
@@ -214,10 +228,11 @@ enum GameSystem: String, Codable, CaseIterable, Identifiable {
         case .pokemonMini: 0.78
         // Computer games came in upright boxes (or big-box PC boxes, about as tall).
         case .msx, .c64, .amiga, .dos: 0.71
+        case .channelF, .odyssey2, .gameAndWatch, .vectrex, .superCassetteVision, .superGrafx, .supervision, .megaDuck, .cd32, .naomi, .atomiswave, .pico8, .tic80, .wasm4, .lowResNX, .arduboy, .uzebox, .vircon32, .lutro, .chip8: thirdBatchBoxAspect
         }
     }
 
-    var supportsSaveStates: Bool { self != .wiiu && self != .vita && self != .nintendoSwitch }
+    var supportsSaveStates: Bool { self != .wiiu && self != .vita && self != .nintendoSwitch && !GameSystem.withoutStates.contains(self) }
 
     /// Continuous capture is enabled only on lightweight cores. New cores start with it off.
     var supportsRewind: Bool {
@@ -241,6 +256,9 @@ enum GameSystem: String, Codable, CaseIterable, Identifiable {
         // blueMSX's states are a few hundred KB (up to 512 KB of mapped RAM on an MSX2+, video memory and the chips);
         // VICE x64sc's are about 100 KB for a C64 with its 1541.
         case .msx, .c64: true
+        // The third batch's 8-bit consoles and handhelds: states of a few to a few tens of kilobytes. Beetle SuperGrafx's
+        // are about the PC Engine's (32 KB of RAM instead of 8).
+        case .channelF, .odyssey2, .vectrex, .supervision, .megaDuck, .superGrafx, .chip8: true
         // Not the Sega CD: it runs on the Genesis core, whose states then also carry the Mega CD's 768 KB of RAM and its
         // second 68000, so continuous capture would cost far more there than on the cartridge consoles.
         default: false
@@ -274,11 +292,12 @@ extension GameSystem {
 
     /// Every system in tab order: `allCases` with each later addition moved to its place in release order.
     static let tabOrder: [GameSystem] = {
-        var order = allCases.filter { !secondBatch.contains($0) }
+        var order = allCases.filter { !secondBatch.contains($0) && !thirdBatch.contains($0) }
         for (system, follows) in secondBatchFollows {
             let index = order.firstIndex(of: follows).map { $0 + 1 } ?? order.count
             order.insert(system, at: index)
         }
+        placeThirdBatch(in: &order)
         return order
     }()
 }

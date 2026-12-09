@@ -65,11 +65,37 @@ struct AddingGamesGuide: View {
                 needs: "Nothing: games start on AROS, a free Kickstart. Some games need a real one: Kickstart 1.3 (kick34005.A500) or 3.1 (kick40068.A1200) from your own Amiga. Drag on the picture to move the mouse, tap to click."),
         Console(system: .dos, files: "ZIP of the game's folder (or the same renamed DOSZ); IMA, IMG floppy and VHD hard disk images; ISO, CUE, CHD discs; JRC PCjr cartridges",
                 needs: "Nothing. Drag on the picture to move the mouse, tap to click. A ZIP taken for another console can be moved here with Change system."),
+        // MARK: The third batch
+        Console(system: .channelF, files: "CHF, BIN", needs: "Both BIOS ROMs from your own Channel F (sl31253.bin and sl31254.bin). Start switches the controller to the console's own four buttons."),
+        Console(system: .odyssey2, files: "BIN (recognised by its checksum; otherwise pick Odyssey² with Change system)",
+                needs: "The BIOS from your own console (o2rom.bin, 1 KB). Select shows the console's keyboard on the picture."),
+        Console(system: .gameAndWatch, files: "MGW (the packages made from MAME's artwork and simulations)", needs: "Nothing. Game A, Game B and Time are between the grips."),
+        Console(system: .vectrex, files: "VEC, BIN", needs: "Nothing: the engine includes the Vectrex's own system ROM, which its owners allow to be shared freely."),
+        Console(system: .superCassetteVision, files: "CART, BIN, ROM", needs: "The BIOS from your own console (upd7801g.s01, 4 KB)."),
+        Console(system: .superGrafx, files: "SGX, and the SuperGrafx games kept as PCE (recognised by checksum)", needs: "Nothing. PC Engine games stay on the PC Engine."),
+        Console(system: .supervision, files: "SV, BIN", needs: "Nothing."),
+        Console(system: .megaDuck, files: "DUCK, BIN", needs: "Nothing."),
+        Console(system: .cd32, files: "BIN/CUE, ISO, CHD, CCD, NRG, MDS (a CHD may be taken for the Neo Geo CD: move it here with Change system)",
+                needs: "The CD32's Kickstart and extended ROM from your own CD32 (kick40060.CD32 and kick40060.CD32.ext)."),
+        Console(system: .naomi, files: "MAME ROM sets (ZIP or 7z, named as MAME names them); GD-ROM games also need their CHD disc image (gdl-0001.chd)",
+                needs: "naomi.zip from your own board (naomi2.zip for NAOMI 2 games), MAME's BIOS set. A clone needs its parent set. Light-gun games aim with a finger on the picture."),
+        Console(system: .atomiswave, files: "MAME ROM sets (ZIP or 7z, named as MAME names them)", needs: "awbios.zip from your own board, MAME's BIOS set."),
+        // Fantasy consoles
+        Console(system: .pico8, files: "P8, P8.PNG carts", needs: "Nothing. Runs on fake-08, a free PICO-8 compatible engine, so a few carts may not work."),
+        Console(system: .tic80, files: "TIC", needs: "Nothing."),
+        Console(system: .wasm4, files: "WASM", needs: "Nothing."),
+        Console(system: .lowResNX, files: "NX", needs: "Nothing."),
+        Console(system: .arduboy, files: "HEX, ARDUBOY", needs: "Nothing."),
+        Console(system: .uzebox, files: "UZE", needs: "Nothing."),
+        Console(system: .vircon32, files: "V32", needs: "Nothing: the engine includes Vircon32's free BIOS."),
+        Console(system: .lutro, files: "LUTRO, LOVE", needs: "Nothing."),
+        Console(system: .chip8, files: "CH8, SC8 (SUPER-CHIP), XO8 (XO-CHIP)", needs: "Nothing. The hex keypad is spread over the pad: the d-pad is 5, 7, 8 and 9."),
     ]
 
     /// Consoles Kestrel Lab can't run yet, and why, so players know they aren't missing a setting.
     private static let notYet: [(String, String)] = [
         ("3DO", "The only 3DO emulator includes code whose licence doesn't allow commercial use, so it can't ship in Kestrel Lab."),
+        ("Philips CD-i", "Its only free emulator is built on MAME, and still needs work to run without JIT on iPhone. It's planned."),
         ("Sega 32X", "Both 32X emulators that run well are for non-commercial use only. MAME's 32X support is marked not working and would be too slow without JIT."),
     ]
 

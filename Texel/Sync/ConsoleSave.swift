@@ -78,6 +78,8 @@ struct ConsoleSave {
                  path: [.extensionOf(["d64", "d71", "d81", "g64", "x64"])], singleFile: true),
             Self(id: "amiga-save", title: "Amiga disk save", root: "MemoryCards/Amiga/" + id, path: [.extensionOf(["adf"])], singleFile: true),
             Self(id: "dos-save", title: "DOS save", root: "MemoryCards/DOS/" + id, path: [.extensionOf(["zip"])], singleFile: true),
+            // The third batch's engines' own files: Vircon32's memory card, fake-08's cart data, Uzebox EEPROM and the like.
+            Self(id: "more-save", title: "Game save", root: "MemoryCards/More/" + id, path: [.name], singleFile: true),
         ]
     }
 

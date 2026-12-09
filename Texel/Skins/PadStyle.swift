@@ -239,6 +239,61 @@ struct PadStyle: Identifiable, Equatable {
             // A PC gamepad in grey: dark grey d-pad and buttons with pale numbers.
             return make(shell: [0x5A5C63, 0x33353A], corner: 40, dpad: 0x2B2C31, face: 0x2B2C31, faceText: 0xE6E7EB, key: 0x2B2C31,
                         keyText: 0xE6E7EB, label: 0xE6E7EB)
+        // MARK: The third batch and the fantasy consoles
+        case .channelF:
+            // The Channel F: wood grain and black, the hand controller's orange-capped knob.
+            return make(shell: [0x5B3A22, 0x2E1D10], corner: 18, dpad: 0x1C1C1F, face: 0xE07A2E, key: 0x2A2A2E, label: 0xE9D2B0)
+        case .odyssey2:
+            // The Odyssey²: black with a red action button and silver print.
+            return make(shell: [0x2A2A2E, 0x111113], corner: 20, dpad: 0x1C1C1F, face: 0xC8312B, key: 0x55565C, label: 0xC9CACF)
+        case .gameAndWatch:
+            // A Game & Watch: brushed silver face, orange buttons, black print.
+            return make(shell: [0xD9D9DC, 0xB4B5BA], corner: 24, dpad: 0x2A2A2E, face: 0xE2622A, key: 0xD4553A, keyText: 0xFFFFFF, label: 0x2A2A2E)
+        case .vectrex:
+            // The Vectrex controller: black, four grey buttons, white print.
+            return make(shell: [0x26262A, 0x0D0D0F], corner: 20, dpad: 0x1C1C1F, face: 0x6A6C73, faceText: 0xEDEDF0, key: 0x3A3A3F, label: 0xE9E9EC)
+        case .superCassetteVision:
+            // Epoch's console: red and black, white print.
+            return make(shell: [0xB8262A, 0x7A1518], corner: 22, dpad: 0x1C1C1F, face: 0x1C1C1F, faceText: 0xEDEDF0, key: 0x2A2A2E, label: 0xFFFFFF)
+        case .superGrafx:
+            // The SuperGrafx's black, with the PC Engine pad's black buttons and grey SELECT and RUN.
+            return make(shell: [0x2C2C30, 0x121214], corner: 22, dpad: 0x1C1C1F, face: 0x1E1E21, faceText: 0xEDEDF0, key: 0x6A6C73, label: 0xC9CACF)
+        case .supervision:
+            // The Watara Supervision: grey, dark buttons.
+            return make(shell: [0x8E9096, 0x64666C], corner: 34, dpad: 0x2A2B2F, face: 0x2A2B2F, faceText: 0xE6E7EB, key: 0x3A3B40, label: 0x1E1F22)
+        case .megaDuck:
+            // The Mega Duck: pale grey, dark grey buttons.
+            return make(shell: [0xC8C9CC, 0xA9AAAE], corner: 30, dpad: 0x2B2C31, face: 0x4A4B52, faceText: 0xEDEDF0, key: 0x4A4B52, label: 0x2B2C31)
+        case .cd32:
+            // The CD32 pad: black, the four coloured buttons, grey PLAY.
+            return make(shell: [0x26262A, 0x0E0E10], corner: 44, dpad: 0x1C1C20, face: 0xD8343A, key: 0x8E8F95, keyText: 0x1E1E22, label: 0xC9CACF)
+        case .naomi, .atomiswave:
+            // A black control panel; the buttons keep their own arcade colours.
+            return make(shell: [0x26262B, 0x0E0E10], corner: 40, dpad: 0x1C1C20, face: 0xD8343A, key: 0xE9E9EC, keyText: 0x1E1E22, label: 0xC9CACF)
+        case .pico8:
+            // PICO-8's own dark blue and pink.
+            return make(shell: [0x1D2B53, 0x10172E], corner: 30, dpad: 0x7E2553, face: 0xFF77A8, faceText: 0x1D2B53, key: 0x7E2553, label: 0xFFF1E8)
+        case .tic80:
+            // TIC-80's dark navy with its green.
+            return make(shell: [0x1A1C2C, 0x0C0D16], corner: 30, dpad: 0x333C57, face: 0x38B764, faceText: 0x1A1C2C, key: 0x333C57, label: 0xF4F4F4)
+        case .wasm4:
+            // WASM-4's four-colour palette: cream, sand, teal and dark.
+            return make(shell: [0xE0F8CF, 0x86C06C], corner: 30, dpad: 0x306850, face: 0x306850, faceText: 0xE0F8CF, key: 0x306850, label: 0x071821)
+        case .lowResNX:
+            return make(shell: [0x2E2A4F, 0x17142E], corner: 30, dpad: 0x4B4580, face: 0xF2B544, faceText: 0x17142E, key: 0x4B4580, label: 0xF2EFE6)
+        case .arduboy:
+            // The Arduboy: a credit-card-sized board in white, black A and B.
+            return make(shell: [0xEDEDEF, 0xCFD0D5], corner: 20, dpad: 0x2A2B2F, face: 0x2A2B2F, faceText: 0xEDEDF0, key: 0x2A2B2F, label: 0x2A2B2F)
+        case .uzebox:
+            // A SNES-style pad in grey.
+            return make(shell: [0xD3CFD8, 0xB7B2BF], corner: 60, dpad: 0x55565D, face: 0x4B3FA8, key: 0x5A5A63, label: 0x6E6A7A)
+        case .vircon32:
+            return make(shell: [0x232733, 0x10121A], corner: 50, dpad: 0x3A3F52, face: 0x3A3F52, faceText: 0x7FD3FF, key: 0x3A3F52, label: 0x7FD3FF)
+        case .lutro:
+            return make(shell: [0x2B3A55, 0x162033], corner: 50, dpad: 0x41567D, face: 0xE8A33D, faceText: 0x162033, key: 0x41567D, label: 0xEDEDF0)
+        case .chip8:
+            // The COSMAC VIP's hex keypad: black keys with white print on a pale board.
+            return make(shell: [0xD9D3C2, 0xB9B2A0], corner: 16, dpad: 0x2A2A2E, face: 0x2A2A2E, faceText: 0xFFFFFF, key: 0x2A2A2E, label: 0x2A2A2E)
         }
     }
 
@@ -275,6 +330,7 @@ struct PadStyle: Identifiable, Equatable {
         case .c64: "Competition Pro"
         case .amiga: "Amiga Beige"
         case .dos: "PC Gamepad"
+        case .channelF, .odyssey2, .gameAndWatch, .vectrex, .superCassetteVision, .superGrafx, .supervision, .megaDuck, .cd32, .naomi, .atomiswave, .pico8, .tic80, .wasm4, .lowResNX, .arduboy, .uzebox, .vircon32, .lutro, .chip8: system.thirdBatchOriginalName
         }
     }
 
@@ -816,6 +872,96 @@ struct PadSpec {
             return PadSpec(
                 faces: diamond(top: ("4", .x), right: ("2", .a), bottom: ("1", .b), left: ("3", .y), size: 48, spread: 42),
                 keys: [])
+        // MARK: The third batch and the fantasy consoles (ThirdBatch.swift)
+        case .channelF, .odyssey2, .gameAndWatch, .vectrex, .superCassetteVision, .superGrafx, .supervision, .megaDuck, .cd32, .naomi, .atomiswave, .pico8, .tic80, .wasm4, .lowResNX, .arduboy, .uzebox, .vircon32, .lutro, .chip8:
+            return thirdBatchSpec(for: system)
+        }
+    }
+
+    /// The third batch's controllers, each pressing the core button its engine reads (ThirdBatch.thirdBatchPadButtons).
+    private static func thirdBatchSpec(for system: GameSystem) -> PadSpec {
+        let ab = [Face(label: "B", pad: .b, x: -40, y: 26, size: 64), Face(label: "A", pad: .a, x: 40, y: -26, size: 64)]
+        switch system {
+        case .channelF:
+            // The knob: push and pull, twist either way; the console's own buttons behind Start (Console).
+            return PadSpec(
+                faces: diamond(top: ("Pull", .x), right: ("Twist ↻", .a), bottom: ("Push", .b), left: ("Twist ↺", .y), size: 50, spread: 48),
+                keys: [Key(label: "Swap", pad: .select), Key(label: "Console", pad: .start)])
+        case .odyssey2:
+            // One action button; the console's keyboard is drawn on the picture (Keys), its number keys on the shoulders.
+            return PadSpec(
+                faces: [Face(label: "Action", pad: .b, x: 0, y: 0, size: 72)],
+                leftShoulders: [Key(label: "1", pad: .l), Key(label: "3", pad: .l2)], rightShoulders: [Key(label: "4", pad: .r2), Key(label: "2", pad: .r)],
+                keys: [Key(label: "Keys", pad: .select), Key(label: "0", pad: .x)])
+        case .gameAndWatch:
+            // Most games need only the d-pad or two buttons; Game A, Game B and Time between the grips, as on the units.
+            return PadSpec(faces: ab, keys: [Key(label: "Game A", pad: .l), Key(label: "Game B", pad: .r), Key(label: "Time", pad: .l2)])
+        case .vectrex:
+            // The four buttons in a row along the controller.
+            return PadSpec(
+                faces: [
+                    Face(label: "1", pad: .a, x: -81, y: 10, size: 46), Face(label: "2", pad: .b, x: -27, y: 10, size: 46),
+                    Face(label: "3", pad: .x, x: 27, y: 10, size: 46), Face(label: "4", pad: .y, x: 81, y: 10, size: 46),
+                ],
+                keys: [])
+        case .superCassetteVision:
+            return PadSpec(
+                faces: [Face(label: "2", pad: .b, x: -38, y: 0, size: 60), Face(label: "1", pad: .a, x: 38, y: 0, size: 60)],
+                keys: [Key(label: "Console", pad: .select), Key(label: "Pause", pad: .start)])
+        case .superGrafx:
+            // II on the left, I on the right, as on the PC Engine pad.
+            return PadSpec(
+                faces: [Face(label: "II", pad: .b, x: -38, y: 0, size: 60), Face(label: "I", pad: .a, x: 38, y: 0, size: 60)],
+                keys: [Key(label: "Select", pad: .select), Key(label: "Run", pad: .start)])
+        case .supervision, .megaDuck, .arduboy, .lowResNX:
+            let keys: [Key] = system == .arduboy ? [] : system == .lowResNX ? [Key(label: "Pause", pad: .start)] : selectStart
+            return PadSpec(faces: ab, keys: keys)
+        case .cd32:
+            // The CD32 pad: red, blue, green and yellow in a diamond, Play between the grips, the shoulders for reverse and forward.
+            return PadSpec(
+                faces: diamond(top: ("Yellow", .x), right: ("Blue", .a), bottom: ("Red", .b), left: ("Green", .y),
+                               colors: [Color(hex: 0xF2C230), Color(hex: 0x2F6FDE), Color(hex: 0xD8343A), Color(hex: 0x2FA35A)],
+                               text: [Color(hex: 0x1E1E22), .white, .white, .white]),
+                leftShoulders: [Key(label: "Reverse", pad: .l)], rightShoulders: [Key(label: "Forward", pad: .r)],
+                keys: [Key(label: "Play", pad: .start)])
+        case .naomi, .atomiswave:
+            // Arcade buttons, two rows of three as on a Sega panel; Flycast reads 5 on R and 6 on L (the Atomiswave has 5).
+            let pads: [RetroPad] = system == .naomi ? [.b, .a, .y, .x, .r, .l] : [.b, .a, .y, .x, .r]
+            let colors: [UInt32] = [0xD8343A, 0xF2C230, 0x2F6FDE, 0x2FA35A, 0xE9E9EC, 0x8A4FD0]
+            let spots: [(CGFloat, CGFloat)] = [(-56, -26), (0, -38), (56, -48), (-56, 30), (0, 18), (56, 8)]
+            let faces = pads.enumerated().map { index, pad in
+                let ink = colors[index] == 0xF2C230 || colors[index] == 0xE9E9EC ? Color(hex: 0x1E1E22) : Color.white
+                return Face(label: String(index + 1), pad: pad, x: spots[index].0, y: spots[index].1, size: 46, color: Color(hex: colors[index]), text: ink)
+            }
+            return PadSpec(faces: faces, keys: [Key(label: "Coin", pad: .select), Key(label: "Start", pad: .start)])
+        case .pico8:
+            return PadSpec(
+                faces: [Face(label: "O", pad: .b, x: -40, y: 26, size: 64), Face(label: "X", pad: .a, x: 40, y: -26, size: 64)],
+                keys: [Key(label: "Pause", pad: .start)])
+        case .tic80:
+            return PadSpec(
+                faces: diamond(top: ("Y", .x), right: ("B", .a), bottom: ("A", .b), left: ("X", .y), size: 48, spread: 44),
+                keys: [])
+        case .wasm4:
+            return PadSpec(
+                faces: [Face(label: "Z", pad: .b, x: -40, y: 26, size: 64), Face(label: "X", pad: .a, x: 40, y: -26, size: 64)],
+                keys: [])
+        case .uzebox, .lutro:
+            return PadSpec(
+                faces: diamond(top: ("X", .x), right: ("A", .a), bottom: ("B", .b), left: ("Y", .y), size: 48, spread: 44),
+                leftShoulders: lr.0, rightShoulders: lr.1, keys: selectStart)
+        case .vircon32:
+            return PadSpec(
+                faces: diamond(top: ("Y", .y), right: ("B", .b), bottom: ("A", .a), left: ("X", .x), size: 48, spread: 44),
+                leftShoulders: lr.0, rightShoulders: lr.1, keys: [Key(label: "Start", pad: .start)])
+        case .chip8:
+            // The hex keypad: the d-pad is 5, 7, 8 and 9; the rest of the keys on the buttons, shoulders and between the grips.
+            return PadSpec(
+                faces: diamond(top: ("C", .x), right: ("6", .a), bottom: ("0", .b), left: ("2", .y), size: 46, spread: 44),
+                leftShoulders: [Key(label: "4", pad: .l), Key(label: "B", pad: .l2)], rightShoulders: [Key(label: "D", pad: .r2), Key(label: "A", pad: .r)],
+                keys: [Key(label: "3", pad: .select), Key(label: "1", pad: .start), Key(label: "E", pad: .l3), Key(label: "F", pad: .r3)])
+        default:
+            return PadSpec(faces: ab, keys: selectStart)
         }
     }
 }
