@@ -130,6 +130,21 @@ final class LibraryStore {
         NotificationCenter.default.post(name: .texelLibraryContentsChanged, object: self)
     }
 
+    /// Games that earlier builds filed under a console by guesswork although their file is one ROM chip of an arcade
+    /// board (an arcade ZIP that was unpacked file by file): no console header, and a chip-style name or the checksum of
+    /// a known arcade ROM. Reads at most 4 MB per suspect file. Call off the main thread.
+    static func suspectedArcadeChips(in games: [Game], fileURL: (Game) -> URL) -> [Game] {
+        games.filter { game in
+            guard !game.isDemo, game.system != .arcade, !game.system.isComputer else { return false }
+            let file = fileURL(game)
+            guard ["bin", "rom", ""].contains(file.pathExtension.lowercased()) || RomIdentifier.looksLikeROMChip(file),
+                  RomIdentifier.identify(file)?.isGuess != false else { return false }
+            if RomIdentifier.looksLikeROMChip(file) { return true }
+            guard game.sizeBytes <= 4 << 20, let data = try? Data(contentsOf: file, options: .mappedIfSafe) else { return false }
+            return ArcadeSets.isArcadeROM(data.withUnsafeBytes { CRC32.checksum($0) })
+        }
+    }
+
     func toggleFavorite(_ game: Game) {
         update(game) { $0.isFavorite.toggle() }
     }

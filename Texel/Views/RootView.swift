@@ -12,6 +12,9 @@ struct RootView: View {
     @Environment(SkinStore.self) private var skins
     @State private var showWhatsNew = false
     @State private var showOnboarding = false
+    /// Games an earlier build unpacked from an arcade ZIP and filed under a console (`LibraryStore.suspectedArcadeChips`).
+    @State private var arcadeChipSuspects: [Game] = []
+    @State private var showArcadeChipAlert = false
     /// Each layout is built the first time it's shown and then kept.
     @State private var builtHome = false
     @State private var builtGrid = false
@@ -143,6 +146,30 @@ struct RootView: View {
             guard let id, let game = library.games.first(where: { $0.id == id }) else { return }
             DeepLink.shared.pendingGameID = nil
             app.selectedGame = game
+        }
+        .task {
+            // Once: earlier builds could unpack an arcade ZIP and file its ROM chips as console games. Offer to remove them.
+            let key = "kestrel.arcadeChipCheck.v1"
+            guard !UserDefaults.standard.bool(forKey: key), !library.games.isEmpty else { return }
+            let pairs = library.games.map { ($0, library.fileURL(for: $0)) }
+            let suspects = await Task.detached(priority: .utility) {
+                LibraryStore.suspectedArcadeChips(in: pairs.map { $0.0 }) { game in pairs.first { $0.0.id == game.id }?.1 ?? URL(fileURLWithPath: "/") }
+            }.value
+            UserDefaults.standard.set(true, forKey: key)
+            if !suspects.isEmpty {
+                arcadeChipSuspects = suspects
+                showArcadeChipAlert = true
+            }
+        }
+        .alert("Arcade ROM chips in your library", isPresented: $showArcadeChipAlert) {
+            Button("Delete them", role: .destructive) {
+                arcadeChipSuspects.forEach { library.delete($0) }
+                arcadeChipSuspects = []
+            }
+            Button("Keep", role: .cancel) { arcadeChipSuspects = [] }
+        } message: {
+            Text(String(format: "These look like ROM chips from an arcade ZIP that an earlier version unpacked and filed as console games. They won't run: %@. Delete them, then add the arcade ZIP again as it is.".localized,
+                        arcadeChipSuspects.prefix(12).map { "\($0.title) (\($0.system.name))" }.joined(separator: ", ")))
         }
         .task {
             CrashReporter.shared.launch()

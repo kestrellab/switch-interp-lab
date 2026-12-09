@@ -660,6 +660,10 @@ final class ImportSession {
                     // MAME opens a set by its name in lower case (sf2ce.zip), whatever the copy was called.
                     // A MAME Neo Geo set filed under the Neo Geo is converted from that name too (NeoGeo).
                     if item.system == .arcade || (item.system == .neoGeo && fileName.lowercased().hasSuffix(".zip")) { fileName = fileName.lowercased() }
+                    // A set recognised by its ROMs under another name ("Robotron 2084.zip") takes its MAME name, which the core opens.
+                    if item.system == .arcade, item.root == nil, let set = ArcadeSets.name(of: item.primary) {
+                        fileName = set + "." + item.primary.pathExtension.lowercased()
+                    }
                     if let root = item.root {
                         // The game folder becomes the library folder; the file to open may sit deeper inside it.
                         try fm.createDirectory(at: gamesDirectory, withIntermediateDirectories: true)

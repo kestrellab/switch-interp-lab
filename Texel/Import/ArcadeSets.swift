@@ -72,10 +72,80 @@ enum ArcadeSets {
     static let extensions: Set<String> = ["zip", "7z"]
 
     /// The set a file is, by its name ("sf2ce.zip" is sf2ce), when the core knows it.
+    /// A ZIP renamed after its game ("Robotron 2084.zip") is found by its ROMs' checksums instead (`setByContents`).
     static func name(of url: URL) -> String? {
         guard extensions.contains(url.pathExtension.lowercased()) else { return nil }
         let name = url.deletingPathExtension().lastPathComponent.lowercased()
-        return table.sets[name] == nil ? nil : name
+        return table.sets[name] == nil ? setByContents(url) : name
+    }
+
+    /// Which ROM each CRC32 belongs to, over every set the core runs.
+    private static let setsByCRC: [UInt32: [String]] = {
+        var index: [UInt32: [String]] = [:]
+        for (name, set) in table.sets { for crc in set.crcs { index[crc, default: []].append(name) } }
+        return index
+    }()
+
+    private final class ContentsCache: @unchecked Sendable {
+        let lock = NSLock()
+        var results: [String: String] = [:]
+        var misses: Set<String> = []
+    }
+    private static let contentsCache = ContentsCache()
+
+    /// The set a ZIP holds by its files' checksums, whatever the ZIP is called: two or more files, at least half of them
+    /// ROMs of that set, and nothing only a console uses. The set with the most matching ROMs wins.
+    static func setByContents(_ url: URL) -> String? {
+        guard url.pathExtension.lowercased() == "zip" else { return nil }
+        let key = url.standardizedFileURL.path
+        let cache = contentsCache
+        cache.lock.lock()
+        if let hit = cache.results[key] { cache.lock.unlock(); return hit }
+        if cache.misses.contains(key) { cache.lock.unlock(); return nil }
+        cache.lock.unlock()
+        var found: String?
+        if let archive = try? Archive(url: url, accessMode: .read) {
+            let files = archive.filter { $0.type == .file }
+            let consoleFile = files.contains { consoleOnlyExtensions.contains(($0.path as NSString).pathExtension.lowercased()) }
+            if files.count >= 2, !consoleFile {
+                var counts: [String: Int] = [:]
+                for entry in files { for name in setsByCRC[entry.checksum] ?? [] { counts[name, default: 0] += 1 } }
+                // Most matching ROMs; on a tie a game before a BIOS set, then the shorter (parent) name.
+                let best = counts.max { a, b in
+                    if a.value != b.value { return a.value < b.value }
+                    let aGame = table.sets[a.key]?.isGame == true, bGame = table.sets[b.key]?.isGame == true
+                    if aGame != bGame { return !aGame }
+                    return a.key.count > b.key.count
+                }
+                if let best, best.value >= 2, best.value * 2 >= files.count { found = best.key }
+            }
+        }
+        cache.lock.lock()
+        if let found { cache.results[key] = found } else { cache.misses.insert(key) }
+        cache.lock.unlock()
+        return found
+    }
+
+    /// A ROM of a set the core runs, by its CRC32.
+    static func isArcadeROM(_ crc: UInt32) -> Bool { setsByCRC[crc] != nil }
+
+    /// For the game page: how many of the ROMs the set needs (for MAME 0.289) are in neither its file nor its parent's
+    /// or BIOS set's files in the library. Nil when nothing is missing or it can't be told.
+    static func missingROMs(in url: URL) -> (missing: Int, total: Int)? {
+        guard url.pathExtension.lowercased() == "zip", let name = name(of: url), let set = table.sets[name], !set.crcs.isEmpty else { return nil }
+        var present = Set<UInt32>()
+        func add(_ file: URL) {
+            guard let archive = try? Archive(url: file, accessMode: .read) else { return }
+            for entry in archive where entry.type == .file { present.insert(entry.checksum) }
+        }
+        add(url)
+        for other in [set.parent, set.bios].compactMap({ $0 }) {
+            for folder in [url.deletingLastPathComponent(), romsFolder, biosFolder] {
+                add(folder.appendingPathComponent(other + ".zip"))
+            }
+        }
+        let missing = set.crcs.filter { !present.contains($0) }.count
+        return missing == 0 ? nil : (missing, set.crcs.count)
     }
 
     static func set(named name: String) -> ArcadeSet? { table.sets[name.lowercased()] }
@@ -104,7 +174,15 @@ enum ArcadeSets {
         if known.isEmpty || set.isGame {
             for (_, other) in table.sets where other.parent == name { known.formUnion(other.crcs) }
         }
-        return archive.contains { $0.type == .file && known.contains($0.checksum) }
+        if archive.contains(where: { $0.type == .file && known.contains($0.checksum) }) { return true }
+        // Named after the set, but its ROMs come from another MAME version or dump: the name decides, as long as it holds
+        // several files (a board's chips; a zipped console game is one file) and none only a console uses. ROMs that
+        // differ from MAME 0.289's are reported on the game page (`missingROMs`).
+        let files = archive.filter { $0.type == .file }
+        return files.count >= 2 && !files.contains { entry in
+            let ext = (entry.path as NSString).pathExtension.lowercased()
+            return consoleOnlyExtensions.contains(ext) || ["exe", "com", "bat"].contains(ext)
+        }
     }
 
     // MARK: Sets the core can't run

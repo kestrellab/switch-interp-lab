@@ -401,6 +401,15 @@ struct GameDetailView: View {
                     Label("Vita settings", systemImage: "slider.horizontal.3")
                 }
             }
+        } else if game.system == .arcade, !game.isDemo, let gap = ArcadeSets.missingROMs(in: library.fileURL(for: game)) {
+            // A set taken by its name whose ROMs don't all match MAME 0.289's: say so rather than refusing it.
+            Label(String(format: "%lld of the %lld ROMs this set needs for MAME %@ aren't in its file (or in its parent or BIOS set). It may not start; a set made for MAME %@ fixes it.".localized,
+                         gap.missing, gap.total, ArcadeSets.mameVersion, ArcadeSets.mameVersion),
+                  systemImage: "exclamationmark.triangle")
+                .font(.footnote)
+                .padding(14)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .glassCard(cornerRadius: 18)
         } else if game.system == .ps2, LibretroCore.Kind.playStation2 == .play {
             // Version 1.0 plays PS2 games on the BIOS-based core only: without a BIOS the other core is too slow to
             // enjoy (about 10–16 fps in Shadow of the Colossus). Ask for the player's own BIOS right here.
