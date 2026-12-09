@@ -860,6 +860,44 @@ A64_C16_IMM(A64_DECLARE_C16)
 A64_C16_MEM(A64_DECLARE_C16)
 // The 4 KiB guest page of the block whose records contain op (current epoch; the caller runs guest code).
 uint64_t a64_cache_page_of(A64BlockCache *cache, uint32_t epoch, const A64Op *op);
+
+// ---- Pairs of 16-byte records (a64_fuse_p16 in a64_decode.c, handlers at the end of a64_exec.c) ----
+// Every instruction of the first list followed by any of the second runs in one handler, a64_op_p16_<a>__<b>: the
+// whole cross product, not a list of pairs seen in one game, because game code has a flat profile (Mario Kart 8
+// Deluxe's most frequent pair is under 2% of its instructions) while these few dozen kinds make up most of it. Both
+// records keep their 16-byte form (the second, if a branch of the third list, its 32-byte one) and the second keeps
+// its own handler, which a slow path in the first continues with. One dispatch for two instructions.
+#define A64_P16_FIRST(X) \
+    X(ldr64_uimm) X(ldr32_uimm) X(ldrb_uimm) X(ldrsw_uimm) X(str64_uimm) X(str32_uimm) X(strb_uimm) \
+    X(ldp64) X(stp64) X(movi64) X(add64_imm) X(sub64_imm) X(add32_imm) X(sub32_imm) X(and32_imm) \
+    X(mov_reg64) X(mov_reg32) X(add64_rr) X(sub32_rr) X(and32_rr) X(madd64) X(sbfm64) X(ubfm32) \
+    X(ldrh_uimm) X(and64_imm) X(orr32_imm) X(subs32_imm) X(csel64_plain) X(ubfm64) X(sub64_rr) X(add32_rr)
+#define A64_P16_SECOND(X, a) \
+    X(a, ldr64_uimm) X(a, ldr32_uimm) X(a, ldrb_uimm) X(a, ldrsw_uimm) X(a, str64_uimm) X(a, str32_uimm) \
+    X(a, strb_uimm) X(a, ldp64) X(a, stp64) X(a, movi64) X(a, add64_imm) X(a, sub64_imm) X(a, add32_imm) \
+    X(a, sub32_imm) X(a, and32_imm) X(a, mov_reg64) X(a, mov_reg32) X(a, add64_rr) X(a, sub32_rr) \
+    X(a, and32_rr) X(a, madd64) X(a, sbfm64) X(a, ubfm32) X(a, ret) X(a, br) \
+    X(a, ldrh_uimm) X(a, and64_imm) X(a, orr32_imm) X(a, subs32_imm) X(a, csel64_plain) X(a, ubfm64) \
+    X(a, sub64_rr) X(a, add32_rr) X(a, b_cond) \
+    X(a, cbz32) X(a, cbnz32) X(a, cbz64) X(a, cbnz64) X(a, tbz) X(a, tbnz) X(a, cmp32_imm_bcond) \
+    X(a, cmp32_rr_bcond) X(a, cmp64_rr_bcond) X(a, bl) X(a, blr)
+#define A64_DECLARE_P16_2(a, b) A64_CC void a64_op_p16_##a##__##b(A64State *s, const A64Op *op);
+#define A64_DECLARE_P16_1(a) A64_P16_SECOND(A64_DECLARE_P16_2, a)
+A64_P16_FIRST(A64_DECLARE_P16_1)
+// A conditional branch (its 32-byte record) followed by one of the 16-byte instructions above, run when the branch
+// isn't taken: a64_op_w16_<branch>__<b>.
+#define A64_W16_FIRST(X) \
+    X(cbz32) X(cbnz32) X(cbz64) X(cbnz64) X(tbz) X(tbnz) X(cmp32_imm_bcond) X(cmp32_rr_bcond) X(cmp64_rr_bcond)
+#define A64_W16_SECOND(X, a) \
+    X(a, ldr64_uimm) X(a, ldr32_uimm) X(a, ldrb_uimm) X(a, ldrsw_uimm) X(a, str64_uimm) X(a, str32_uimm) \
+    X(a, strb_uimm) X(a, ldp64) X(a, stp64) X(a, movi64) X(a, add64_imm) X(a, sub64_imm) X(a, add32_imm) \
+    X(a, sub32_imm) X(a, and32_imm) X(a, mov_reg64) X(a, mov_reg32) X(a, add64_rr) X(a, sub32_rr) \
+    X(a, and32_rr) X(a, madd64) X(a, sbfm64) X(a, ubfm32) X(a, ret) X(a, br) \
+    X(a, ldrh_uimm) X(a, and64_imm) X(a, orr32_imm) X(a, subs32_imm) X(a, csel64_plain) X(a, ubfm64) \
+    X(a, sub64_rr) X(a, add32_rr)
+#define A64_DECLARE_W16_2(a, b) A64_CC void a64_op_w16_##a##__##b(A64State *s, const A64Op *op);
+#define A64_DECLARE_W16_1(a) A64_W16_SECOND(A64_DECLARE_W16_2, a)
+A64_W16_FIRST(A64_DECLARE_W16_1)
 #endif
 
 // NEON / Advanced SIMD + fixed-point FP

@@ -3069,4 +3069,173 @@ A64_CC void a64_op_c16_stp64(A64State *s, const A64Op *op) {
     if (mode == 1u || mode == 3u) s->x[op->rn] = base + A64_C16_OFF;
     A64_NEXT16();
 }
+
+// ---- Pairs of 16-byte records (see A64_P16_FIRST in a64_internal.h) ----
+// A64_P16_<name>: the body of a64_op_c16_<name> on the record at op, without the dispatch; a slow path tail-calls
+// a64_slow_c16_<name> with that record, which continues with the record after it. A64_P16T_<name>: the same as the
+// second of a pair, with the step to the record after it (16 bytes, or 32 for the branches, which keep their wide
+// records); block ends and taken branches return from inside.
+#define A64_P16_LOAD(NAME, TYPE, EXPR) { \
+    const uint8_t *_p; \
+    if (A64_UNLIKELY(!a64_c16_read_hit(s, op, s->x[op->rn] + A64_C16_OFF, sizeof(TYPE), &_p))) \
+        A64_GO_SLOW(a64_slow_c16_##NAME); \
+    TYPE v; \
+    memcpy(&v, _p, sizeof(TYPE)); \
+    s->x[op->rd] = (EXPR); \
+}
+#define A64_P16_STORE(NAME, TYPE) { \
+    uint8_t *_p; \
+    if (A64_UNLIKELY(!a64_tlb_write_hit(s, s->x[op->rn] + A64_C16_OFF, sizeof(TYPE), &_p))) \
+        A64_GO_SLOW(a64_slow_c16_##NAME); \
+    TYPE v = (TYPE)s->x[op->rd]; \
+    memcpy(_p, &v, sizeof(TYPE)); \
+}
+#define A64_P16_ldr64_uimm A64_P16_LOAD(ldr64_uimm, uint64_t, v)
+#define A64_P16_ldr32_uimm A64_P16_LOAD(ldr32_uimm, uint32_t, (uint64_t)v)
+#define A64_P16_ldrb_uimm A64_P16_LOAD(ldrb_uimm, uint8_t, (uint64_t)v)
+#define A64_P16_ldrsw_uimm A64_P16_LOAD(ldrsw_uimm, uint32_t, (uint64_t)(int64_t)(int32_t)v)
+#define A64_P16_str64_uimm A64_P16_STORE(str64_uimm, uint64_t)
+#define A64_P16_str32_uimm A64_P16_STORE(str32_uimm, uint32_t)
+#define A64_P16_strb_uimm A64_P16_STORE(strb_uimm, uint8_t)
+#define A64_P16_ldp64 { \
+    uint32_t _mode = op->ra & 3u; \
+    uint64_t _base = s->x[op->rn]; \
+    uint64_t _va = (_mode == 1u) ? _base : (_base + A64_C16_OFF); \
+    const uint8_t *_p; \
+    if (A64_UNLIKELY(!a64_c16_read_hit(s, op, _va, 16, &_p))) A64_GO_SLOW(a64_slow_c16_ldp64); \
+    A64Vec _pair; \
+    memcpy(&_pair, _p, 16); \
+    if (_mode == 1u || _mode == 3u) s->x[op->rn] = _base + A64_C16_OFF; \
+    s->x[op->rd] = _pair.lo; \
+    s->x[op->rm] = _pair.hi; \
+}
+#define A64_P16_stp64 { \
+    uint32_t _mode = op->ra & 3u; \
+    uint64_t _base = s->x[op->rn]; \
+    uint64_t _va = (_mode == 1u) ? _base : (_base + A64_C16_OFF); \
+    uint8_t *_p; \
+    if (A64_UNLIKELY(!a64_tlb_write_hit(s, _va, 16, &_p))) A64_GO_SLOW(a64_slow_c16_stp64); \
+    A64Vec _pair = { s->x[op->rd], s->x[op->rm] }; \
+    memcpy(_p, &_pair, 16); \
+    if (_mode == 1u || _mode == 3u) s->x[op->rn] = _base + A64_C16_OFF; \
+}
+#define A64_P16_movi64 { s->x[op->rd] = A64_C16_IMMV; }
+#define A64_P16_add64_imm { s->x[op->rd] = s->x[op->rn] + A64_C16_IMMV; }
+#define A64_P16_sub64_imm { s->x[op->rd] = s->x[op->rn] - A64_C16_IMMV; }
+#define A64_P16_add32_imm { s->x[op->rd] = (uint32_t)((uint32_t)s->x[op->rn] + op->aux); }
+#define A64_P16_sub32_imm { s->x[op->rd] = (uint32_t)((uint32_t)s->x[op->rn] - op->aux); }
+#define A64_P16_and32_imm { s->x[op->rd] = (uint32_t)s->x[op->rn] & op->aux; }
+#define A64_P16_mov_reg64 { s->x[op->rd] = s->x[op->rn]; }
+#define A64_P16_mov_reg32 { s->x[op->rd] = (uint32_t)s->x[op->rn]; }
+#define A64_P16_add64_rr { uint64_t _a = s->x[op->rn], _b = s->x[op->rm]; s->x[op->rd] = _a + _b; }
+#define A64_P16_sub32_rr { uint32_t _a = (uint32_t)s->x[op->rn], _b = (uint32_t)s->x[op->rm]; s->x[op->rd] = (uint32_t)(_a - _b); }
+#define A64_P16_and32_rr { uint32_t _a = (uint32_t)s->x[op->rn], _b = (uint32_t)s->x[op->rm]; s->x[op->rd] = (uint32_t)(_a & _b); }
+#define A64_P16_madd64 { \
+    uint64_t _rn = s->x[op->rn], _rm = s->x[op->rm], _ra = s->x[op->aux]; \
+    s->x[op->rd] = _ra + _rn * _rm; \
+}
+#define A64_P16_sbfm64 { s->x[op->rd] = (uint64_t)((int64_t)(s->x[op->rn] << op->rm) >> op->ra); }
+#define A64_P16_ubfm32 { uint32_t _v = (uint32_t)s->x[op->rn]; s->x[op->rd] = (uint32_t)(_v << op->rm) >> op->ra; }
+
+#define A64_P16_ldrh_uimm A64_P16_LOAD(ldrh_uimm, uint16_t, (uint64_t)v)
+#define A64_P16_and64_imm { s->x[op->rd] = s->x[op->rn] & A64_C16_IMMV; }
+#define A64_P16_orr32_imm { s->x[op->rd] = (uint32_t)s->x[op->rn] | op->aux; }
+#define A64_P16_subs32_imm { s->x[op->rd] = a64_subs32((uint32_t)s->x[op->rn], op->aux, &s->nzcv); }
+#define A64_P16_csel64_plain { uint64_t _a = s->x[op->rn], _b = s->x[op->rm]; s->x[op->rd] = a64_cond_ok(s->nzcv, op->aux) ? _a : _b; }
+#define A64_P16_ubfm64 { s->x[op->rd] = (s->x[op->rn] << op->rm) >> op->ra; }
+#define A64_P16_sub64_rr { uint64_t _a = s->x[op->rn], _b = s->x[op->rm]; s->x[op->rd] = _a - _b; }
+#define A64_P16_add32_rr { uint32_t _a = (uint32_t)s->x[op->rn], _b = (uint32_t)s->x[op->rm]; s->x[op->rd] = (uint32_t)(_a + _b); }
+
+#define A64_P16_FIRST_AS_SECOND(name) A64_P16_##name A64_NEXT16();
+#define A64_P16T_ldr64_uimm A64_P16_FIRST_AS_SECOND(ldr64_uimm)
+#define A64_P16T_ldr32_uimm A64_P16_FIRST_AS_SECOND(ldr32_uimm)
+#define A64_P16T_ldrb_uimm A64_P16_FIRST_AS_SECOND(ldrb_uimm)
+#define A64_P16T_ldrsw_uimm A64_P16_FIRST_AS_SECOND(ldrsw_uimm)
+#define A64_P16T_str64_uimm A64_P16_FIRST_AS_SECOND(str64_uimm)
+#define A64_P16T_str32_uimm A64_P16_FIRST_AS_SECOND(str32_uimm)
+#define A64_P16T_strb_uimm A64_P16_FIRST_AS_SECOND(strb_uimm)
+#define A64_P16T_ldp64 A64_P16_FIRST_AS_SECOND(ldp64)
+#define A64_P16T_stp64 A64_P16_FIRST_AS_SECOND(stp64)
+#define A64_P16T_movi64 A64_P16_FIRST_AS_SECOND(movi64)
+#define A64_P16T_add64_imm A64_P16_FIRST_AS_SECOND(add64_imm)
+#define A64_P16T_sub64_imm A64_P16_FIRST_AS_SECOND(sub64_imm)
+#define A64_P16T_add32_imm A64_P16_FIRST_AS_SECOND(add32_imm)
+#define A64_P16T_sub32_imm A64_P16_FIRST_AS_SECOND(sub32_imm)
+#define A64_P16T_and32_imm A64_P16_FIRST_AS_SECOND(and32_imm)
+#define A64_P16T_mov_reg64 A64_P16_FIRST_AS_SECOND(mov_reg64)
+#define A64_P16T_mov_reg32 A64_P16_FIRST_AS_SECOND(mov_reg32)
+#define A64_P16T_add64_rr A64_P16_FIRST_AS_SECOND(add64_rr)
+#define A64_P16T_sub32_rr A64_P16_FIRST_AS_SECOND(sub32_rr)
+#define A64_P16T_and32_rr A64_P16_FIRST_AS_SECOND(and32_rr)
+#define A64_P16T_madd64 A64_P16_FIRST_AS_SECOND(madd64)
+#define A64_P16T_sbfm64 A64_P16_FIRST_AS_SECOND(sbfm64)
+#define A64_P16T_ubfm32 A64_P16_FIRST_AS_SECOND(ubfm32)
+#define A64_P16T_ldrh_uimm A64_P16_FIRST_AS_SECOND(ldrh_uimm)
+#define A64_P16T_and64_imm A64_P16_FIRST_AS_SECOND(and64_imm)
+#define A64_P16T_orr32_imm A64_P16_FIRST_AS_SECOND(orr32_imm)
+#define A64_P16T_subs32_imm A64_P16_FIRST_AS_SECOND(subs32_imm)
+#define A64_P16T_csel64_plain A64_P16_FIRST_AS_SECOND(csel64_plain)
+#define A64_P16T_ubfm64 A64_P16_FIRST_AS_SECOND(ubfm64)
+#define A64_P16T_sub64_rr A64_P16_FIRST_AS_SECOND(sub64_rr)
+#define A64_P16T_add32_rr A64_P16_FIRST_AS_SECOND(add32_rr)
+#define A64_P16T_b_cond { A64_BRANCH_OUT_IF(a64_cond_ok(s->nzcv, op->ra)); A64_NEXT(); }
+// Block ends in 16 bytes (A64_C16_SAME).
+#define A64_P16T_ret { A64_JUMP_NEXT(s->x[op->rn]); }
+#define A64_P16T_br { A64_JUMP_NEXT(s->x[op->rn]); }
+// Branches with their 32-byte records: not taken, the record 32 bytes on.
+#define A64_P16T_cbz32 { A64_BRANCH_OUT_IF((uint32_t)s->x[op->rn] == 0u); A64_NEXT(); }
+#define A64_P16T_cbnz32 { A64_BRANCH_OUT_IF((uint32_t)s->x[op->rn] != 0u); A64_NEXT(); }
+#define A64_P16T_cbz64 { A64_BRANCH_OUT_IF(s->x[op->rn] == 0u); A64_NEXT(); }
+#define A64_P16T_cbnz64 { A64_BRANCH_OUT_IF(s->x[op->rn] != 0u); A64_NEXT(); }
+#define A64_P16T_tbz { A64_BRANCH_OUT_IF(((s->x[op->rn] >> (op->aux & 63u)) & 1u) == 0u); A64_NEXT(); }
+#define A64_P16T_tbnz { A64_BRANCH_OUT_IF(((s->x[op->rn] >> (op->aux & 63u)) & 1u) != 0u); A64_NEXT(); }
+#define A64_P16T_cmp32_imm_bcond { \
+    (void)a64_subs32((uint32_t)s->x[op->rn], op->aux & 0xFFFFFFu, &s->nzcv); \
+    A64_BRANCH_OUT_IF(a64_cond_ok(s->nzcv, op->rd)); \
+    A64_NEXT(); \
+}
+#define A64_P16T_cmp32_rr_bcond { \
+    (void)a64_subs32((uint32_t)s->x[op->rn], (uint32_t)s->x[op->rm], &s->nzcv); \
+    A64_BRANCH_OUT_IF(a64_cond_ok(s->nzcv, op->rd)); \
+    A64_NEXT(); \
+}
+#define A64_P16T_cmp64_rr_bcond { \
+    (void)a64_subs64(s->x[op->rn], s->x[op->rm], &s->nzcv); \
+    A64_BRANCH_OUT_IF(a64_cond_ok(s->nzcv, op->rd)); \
+    A64_NEXT(); \
+}
+#define A64_P16T_bl { s->x[30] = op->imm + (uint64_t)(int64_t)(int32_t)op->aux; A64_JUMP_LINKED(0); }
+#define A64_P16T_blr { uint64_t _target = s->x[op->rn]; s->x[30] = op->imm2; A64_JUMP_NEXT(_target); }
+
+#define A64_DEFINE_P16_2(a, b) \
+A64_CC void a64_op_p16_##a##__##b(A64State *s, const A64Op *op) { \
+    A64_P16_##a \
+    op = (const A64Op *)(uintptr_t)((uintptr_t)op + 16u); \
+    A64_P16T_##b \
+}
+#define A64_DEFINE_P16_1(a) A64_P16_SECOND(A64_DEFINE_P16_2, a)
+A64_P16_FIRST(A64_DEFINE_P16_1)
+
+// A conditional branch, then (not taken) the 16-byte record 32 bytes on.
+#define A64_W16_cbz32 { A64_BRANCH_OUT_IF((uint32_t)s->x[op->rn] == 0u); }
+#define A64_W16_cbnz32 { A64_BRANCH_OUT_IF((uint32_t)s->x[op->rn] != 0u); }
+#define A64_W16_cbz64 { A64_BRANCH_OUT_IF(s->x[op->rn] == 0u); }
+#define A64_W16_cbnz64 { A64_BRANCH_OUT_IF(s->x[op->rn] != 0u); }
+#define A64_W16_tbz { A64_BRANCH_OUT_IF(((s->x[op->rn] >> (op->aux & 63u)) & 1u) == 0u); }
+#define A64_W16_tbnz { A64_BRANCH_OUT_IF(((s->x[op->rn] >> (op->aux & 63u)) & 1u) != 0u); }
+#define A64_W16_cmp32_imm_bcond { \
+    (void)a64_subs32((uint32_t)s->x[op->rn], op->aux & 0xFFFFFFu, &s->nzcv); \
+    A64_BRANCH_OUT_IF(a64_cond_ok(s->nzcv, op->rd)); }
+#define A64_W16_cmp32_rr_bcond { \
+    (void)a64_subs32((uint32_t)s->x[op->rn], (uint32_t)s->x[op->rm], &s->nzcv); \
+    A64_BRANCH_OUT_IF(a64_cond_ok(s->nzcv, op->rd)); }
+#define A64_W16_cmp64_rr_bcond { \
+    (void)a64_subs64(s->x[op->rn], s->x[op->rm], &s->nzcv); \
+    A64_BRANCH_OUT_IF(a64_cond_ok(s->nzcv, op->rd)); }
+#define A64_DEFINE_W16_2(a, b) A64_CC void a64_op_w16_##a##__##b(A64State *s, const A64Op *op) { \
+    A64_W16_##a \
+    op++; \
+    A64_P16T_##b }
+#define A64_DEFINE_W16_1(a) A64_W16_SECOND(A64_DEFINE_W16_2, a)
+A64_W16_FIRST(A64_DEFINE_W16_1)
 #endif // A64_COMPACT

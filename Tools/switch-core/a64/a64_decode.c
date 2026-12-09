@@ -1383,8 +1383,16 @@ static void a64_pair_hash_build(void) {
 }
 #endif
 
-// consumed[i] is set for the records a fused head reads as its second or third part.
-static void a64_fuse_pairs(A64Op *ops, uint32_t count, uint8_t *consumed) {
+#ifdef A64_COMPACT
+static A64Handler a64_p16_match(const A64Op *first, const A64Op *second, uint64_t page);
+#endif
+
+// consumed[i] is set for the records a fused head reads as its second or third part: 1 for the pairs and triples
+// above (those records stay 32 bytes), 2 for the second of a 16-byte pair (A64_P16_FIRST), whose head's handler is
+// then p16[i] (the head keeps its own handler until a64_compact_block packs it). At each record, a triple is tried
+// first, then a 16-byte pair, then a pair of the list above.
+static void a64_fuse_pairs(A64Op *ops, uint32_t count, uint8_t *consumed, A64Handler *p16, uint64_t page) {
+    (void)p16; (void)page;
 #if defined(__aarch64__)
     pthread_once(&g_pair_hash_once, a64_pair_hash_build);
     static const struct { A64Handler a, b, c, all; } triples[] = {
@@ -1410,6 +1418,16 @@ static void a64_fuse_pairs(A64Op *ops, uint32_t count, uint8_t *consumed) {
             }
             if (taken) continue;
         }
+#ifdef A64_COMPACT
+        A64Handler both16 = a64_p16_match(&ops[i], &ops[i + 1u], page);
+        if (both16) {
+            p16[i] = both16;
+            consumed[i + 1u] = 2u;
+            fused++;
+            i++;
+            continue;
+        }
+#endif
         for (uint32_t j = a64_pair_slot(a, b);; j = (j + 1u) & (A64_PAIR_HASH_SIZE - 1u)) {
             const A64PairRow *row = &g_pair_hash[j];
             if (!row->first) break;
@@ -1470,45 +1488,103 @@ static void a64_c16_hash_build(void) {
     }
 }
 
-// Packs a block's records into out: 16 bytes for each record that can be (see above), 32 for the others. Returns the
-// bytes written. page: the block's 4 KiB guest page.
-static uint32_t a64_compact_block(const A64Op *ops, uint32_t count, const uint8_t *consumed, uint64_t page, uint8_t *out) {
+// The 16-byte form of rec in *out (its first 16 bytes), if it has one that holds this record. page: the block's 4 KiB
+// guest page.
+static bool a64_c16_pack(const A64Op *rec, uint64_t page, A64Op *out) {
     pthread_once(&g_c16_hash_once, a64_c16_hash_build);
+    const A64C16Row *row = NULL;
+    for (uint32_t j = a64_c16_slot(rec->handler);; j = (j + 1u) & (A64_C16_HASH_SIZE - 1u)) {
+        if (!g_c16_hash[j].wide) break;
+        if (g_c16_hash[j].wide == rec->handler) { row = &g_c16_hash[j]; break; }
+    }
+    if (!row) return false;
+    *out = *rec;
+    out->handler = row->c16;
+    switch (row->kind) {
+    case A64_C16_KIND_IMM:
+        out->aux = (uint32_t)rec->imm;
+        return rec->imm == (uint64_t)(int64_t)(int32_t)rec->imm;
+    case A64_C16_KIND_IMM32:
+        out->aux = (uint32_t)rec->imm;
+        return true;
+    case A64_C16_KIND_MEM:
+        out->aux = (uint32_t)(uint16_t)rec->imm | (uint32_t)((rec->imm2 & 4095u) >> 2) << 16;
+        return rec->imm == (uint64_t)(int64_t)(int16_t)rec->imm && (rec->imm2 & ~UINT64_C(4095)) == page;
+    default:
+        return true;
+    }
+}
+
+// The 16-byte pairs (A64_P16_FIRST), keyed on the two instructions' ordinary handlers.
+#define A64_P16_HASH_BITS 12u
+#define A64_P16_HASH_SIZE (1u << A64_P16_HASH_BITS)
+typedef struct { A64Handler first, second, both; } A64P16Row;
+static A64P16Row g_p16_hash[A64_P16_HASH_SIZE];
+static pthread_once_t g_p16_hash_once = PTHREAD_ONCE_INIT;
+
+static void a64_p16_hash_build(void) {
+    static const A64P16Row pairs[] = {
+#define A64_P16_ROW_2(a, b) { a64_op_##a, a64_op_##b, a64_op_p16_##a##__##b },
+#define A64_P16_ROW_1(a) A64_P16_SECOND(A64_P16_ROW_2, a)
+        A64_P16_FIRST(A64_P16_ROW_1)
+#undef A64_P16_ROW_1
+#undef A64_P16_ROW_2
+#define A64_W16_ROW_2(a, b) { a64_op_##a, a64_op_##b, a64_op_w16_##a##__##b },
+#define A64_W16_ROW_1(a) A64_W16_SECOND(A64_W16_ROW_2, a)
+        A64_W16_FIRST(A64_W16_ROW_1)
+#undef A64_W16_ROW_1
+#undef A64_W16_ROW_2
+    };
+    _Static_assert(sizeof(pairs) / sizeof(pairs[0]) * 2u <= A64_P16_HASH_SIZE, "16-byte pair hash table too small");
+    for (uint32_t k = 0; k < sizeof(pairs) / sizeof(pairs[0]); k++) {
+        uint32_t i = a64_pair_slot(pairs[k].first, pairs[k].second) & (A64_P16_HASH_SIZE - 1u);
+        while (g_p16_hash[i].first) i = (i + 1u) & (A64_P16_HASH_SIZE - 1u);
+        g_p16_hash[i] = pairs[k];
+    }
+}
+
+// Whether rec has a 16-byte form: -1 none, 0 one that can't hold this record, 1 one that does (then in *out).
+static int a64_c16_form(const A64Op *rec, uint64_t page, A64Op *out) {
+    pthread_once(&g_c16_hash_once, a64_c16_hash_build);
+    for (uint32_t j = a64_c16_slot(rec->handler);; j = (j + 1u) & (A64_C16_HASH_SIZE - 1u)) {
+        if (!g_c16_hash[j].wide) return -1;
+        if (g_c16_hash[j].wide == rec->handler) return a64_c16_pack(rec, page, out) ? 1 : 0;
+    }
+}
+
+// The handler for first and second as a pair of the lists A64_P16_FIRST or A64_W16_FIRST, or NULL. A record with a
+// 16-byte form must be able to take it (the pair's handler reads that layout); the branches without one keep their
+// 32-byte records.
+static A64Handler a64_p16_match(const A64Op *first, const A64Op *second, uint64_t page) {
+    pthread_once(&g_p16_hash_once, a64_p16_hash_build);
+    A64Handler both = NULL;
+    for (uint32_t j = a64_pair_slot(first->handler, second->handler) & (A64_P16_HASH_SIZE - 1u);;
+         j = (j + 1u) & (A64_P16_HASH_SIZE - 1u)) {
+        const A64P16Row *row = &g_p16_hash[j];
+        if (!row->first) break;
+        if (row->first == first->handler && row->second == second->handler) { both = row->both; break; }
+    }
+    if (!both) return NULL;
+    A64Op c;
+    if (a64_c16_form(first, page, &c) == 0 || a64_c16_form(second, page, &c) == 0) return NULL;
+    return both;
+}
+
+// Packs a block's records into out: 16 bytes for each record that can be (see above), 32 for the others. Returns the
+// bytes written. page: the block's 4 KiB guest page. p16[i]: the handler of a 16-byte pair that starts at record i.
+static uint32_t a64_compact_block(const A64Op *ops, uint32_t count, const uint8_t *consumed, const A64Handler *p16,
+                                  uint64_t page, uint8_t *out) {
     uint32_t bytes = 0;
     for (uint32_t i = 0; i < count; i++) {
         const A64Op *rec = &ops[i];
-        const A64C16Row *row = NULL;
-        if (!consumed[i]) {
-            for (uint32_t j = a64_c16_slot(rec->handler);; j = (j + 1u) & (A64_C16_HASH_SIZE - 1u)) {
-                if (!g_c16_hash[j].wide) break;
-                if (g_c16_hash[j].wide == rec->handler) { row = &g_c16_hash[j]; break; }
-            }
-        }
-        A64Op c = *rec;
-        bool fits = row != NULL;
-        if (fits) {
-            c.handler = row->c16;
-            switch (row->kind) {
-            case A64_C16_KIND_IMM:
-                fits = rec->imm == (uint64_t)(int64_t)(int32_t)rec->imm;
-                c.aux = (uint32_t)rec->imm;
-                break;
-            case A64_C16_KIND_IMM32:
-                c.aux = (uint32_t)rec->imm;
-                break;
-            case A64_C16_KIND_MEM:
-                fits = rec->imm == (uint64_t)(int64_t)(int16_t)rec->imm && (rec->imm2 & ~UINT64_C(4095)) == page;
-                c.aux = (uint32_t)(uint16_t)rec->imm | (uint32_t)((rec->imm2 & 4095u) >> 2) << 16;
-                break;
-            default:
-                break;
-            }
-        }
-        if (fits) {
+        A64Op c;
+        if (consumed[i] != 1u && a64_c16_pack(rec, page, &c)) {
+            if (p16[i]) c.handler = p16[i];
             memcpy(out + bytes, &c, 16);
             bytes += 16u;
         } else {
             memcpy(out + bytes, rec, sizeof(A64Op));
+            if (p16[i]) memcpy(out + bytes, &p16[i], sizeof(A64Handler)); // a branch heading a pair (A64_W16_FIRST)
             bytes += (uint32_t)sizeof(A64Op);
         }
     }
@@ -1633,7 +1709,9 @@ retry:;
     if (ended) a64_fuse_plt_stub(tmp_ops, total_ops);
     uint8_t consumed[A64_MAX_BLOCK_INSNS + 1u];
     memset(consumed, 0, sizeof(consumed));
-    a64_fuse_pairs(tmp_ops, total_ops, consumed);
+    A64Handler p16[A64_MAX_BLOCK_INSNS + 1u];
+    memset(p16, 0, sizeof(p16));
+    a64_fuse_pairs(tmp_ops, total_ops, consumed, p16, pc & ~UINT64_C(4095));
     if (!ended) {
         memset(&tmp_ops[total_ops], 0, sizeof(A64Op));
         tmp_ops[total_ops].handler = a64_op_block_end;
@@ -1642,7 +1720,7 @@ retry:;
     }
 #ifdef A64_COMPACT
     _Alignas(16) uint8_t packed[(A64_MAX_BLOCK_INSNS + 1u) * sizeof(A64Op)];
-    uint32_t packed_bytes = a64_compact_block(tmp_ops, total_ops, consumed, pc & ~UINT64_C(4095), packed);
+    uint32_t packed_bytes = a64_compact_block(tmp_ops, total_ops, consumed, p16, pc & ~UINT64_C(4095), packed);
 #else
     uint32_t packed_bytes = total_ops * (uint32_t)sizeof(A64Op);
 #endif
