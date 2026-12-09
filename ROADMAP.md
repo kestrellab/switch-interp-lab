@@ -36,6 +36,12 @@ Ideas to add over time, in the order agreed. Checked items are done; the rest ar
 - [ ] CRT and handheld screen filters for every console
 - [ ] Link cable play between two phones: Game Boy, GBA, DS
 
+## Rewind everywhere
+- [ ] Arcade rewind (on by default) and GameCube slow rewind (Labs, every 2 s) — building
+- [ ] Neo Geo rewind (with the Neo Geo work)
+- [ ] Maybe later: Wii and PS2 slow rewind as Labs experiments (states near 100 MB; expect hitches)
+- [ ] Not now: 3DS (states over 100 MB). Switch, Wii U and Vita first need save states at all (a big project each)
+
 ## Smaller follow-ups
 - [ ] RetroAchievements for PC Engine CD games
 - [ ] Atari 2600 games named `.bin` recognised automatically
