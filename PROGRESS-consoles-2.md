@@ -1,6 +1,7 @@
-# feature/consoles-2: progress (paused 2026-12-09)
+# feature/consoles-2: progress
 
-Paused on the owner's usage limit. No app.yml build has been run for this branch yet.
+Build 102 (app.yml run 48379639473, commit 61bc1fc) compiled and went to TestFlight. All 19 cores are in Cores/
+(TIC-80 from cores run 48335547747). Remaining: owner tests on device, boot tests, the candidates under Not done.
 
 ## Done
 - 20 new systems in the app (GameSystem, ThirdBatch.swift, importer, names/colours/tabs, pads and skins, mapping,
