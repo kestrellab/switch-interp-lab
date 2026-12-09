@@ -3,6 +3,20 @@
 Build 102 (app.yml run 48379639473, commit 61bc1fc) compiled and went to TestFlight. All 19 cores are in Cores/
 (TIC-80 from cores run 48335547747). Remaining: owner tests on device, boot tests, the candidates under Not done.
 
+## Fourth batch (this round)
+- 9 more systems, same pattern (ThirdBatch.swift, contiguous GameSystem block `cdi ... playdia` and `microW8, gameTank, uxn`):
+  CD-i (zcdi, GPL-3; player's cdi200.rom / cdi220b.rom, vmpega.rom for DVC titles, in System files), CreatiVision and
+  My Vision (JollyCV, BSD-3; player's bioscv.rom for CreatiVision), VMU (VeMUlator, GPL-3, no BIOS, no states),
+  HyperScan (HyperScanEmu, BSD-3, HLE, no BIOS), Playdia (PlaydiaEmu, BSD-3, HLE), MicroW8 (uw8, Unlicense),
+  GameTank (MIT), Uxn/Varvara (uxn-libretro, MPL-2.0, Zig; no states).
+- zcdi chosen over SAME CDi: SAME CDi's licence is unstated (NOASSERTION, MAME-derived) and it is a 185 MB MAME build;
+  zcdi is GPL-3.0-or-later with its third-party parts listed, CMake, small (2.8 MB).
+- Cores: branch cores/consoles-4, Tools/build_core_consoles4.sh (make, cmake, cargo for the two Rust cores, Zig for uxn
+  built as a static library and linked with clang). Runs 48389034021 (7 built, uxn failed to link) and 48398246887 (uxn).
+- CD-i discs are detected by the "CD-I " disc label (cue and ISO); .myv, .vms/.dci, .uw8, .gtr by extension;
+  CreatiVision .rom/.bin, HyperScan and Playdia discs and Uxn .rom need Change system.
+- origin/app (faa70db, the runner input) merged in; app builds go through /e/kl-build.sh.
+
 ## Done
 - 20 new systems in the app (GameSystem, ThirdBatch.swift, importer, names/colours/tabs, pads and skins, mapping,
   saves, System files, Adding games guide, licences): Channel F (FreeChaF), Odyssey² (O2EM), Game & Watch (gw),

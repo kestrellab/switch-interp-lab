@@ -741,7 +741,8 @@ enum RomIdentifier {
             if systemID.contains("CDTV") || systemID.contains("AMIGA") { return .cd32 }
         }
         // A CD-i disc label: record type 1, then "CD-I ".
-        if let label = image.read(at: 0x8000, count: 6), label.count == 6, label[0] == 1, Array(label[1..<6]) == Array("CD-I ".utf8) { return .cdi }
+        if let label = image.read(at: 0x8000, count: 6).map([UInt8].init), label.count == 6, label[0] == 1,
+           Array(label[1..<6]) == Array("CD-I ".utf8) { return .cdi }
         // The Saturn's and the Sega CD's boot headers open sector zero.
         if let head = image.read(at: 0, count: 32) { return segaDiscSystem([UInt8](head)) }
         return nil

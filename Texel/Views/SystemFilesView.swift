@@ -383,7 +383,7 @@ enum SystemFile: String, CaseIterable, Identifiable {
                 // name says so (cdi220b.rom, "pal"), otherwise the NTSC one.
                 let lower = url.lastPathComponent.lowercased()
                 let name: String
-                switch Self.size(url) {
+                switch Self.size(url) ?? 0 {
                 case 512 << 10: name = lower.contains("220") || lower.contains("pal") ? "cdi220b.rom" : "cdi200.rom"
                 case 256 << 10: name = "vmpega.rom"
                 default:
