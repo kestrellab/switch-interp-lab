@@ -8,12 +8,13 @@
 #   stella:     Stella, Atari 2600 (GPL-2).
 #   vb:         Beetle VB, Virtual Boy (GPL-2).
 #   geolith:    Geolith, Neo Geo AES/MVS (.neo cartridges) and Neo Geo CD (BSD-3). Needs the player's own BIOS zips.
+#   virtualjaguar: Virtual Jaguar, Atari Jaguar cartridges (GPL-3). Boots without a BIOS (its HLE BIOS); release v3.9.1.
 # All are interpreters; none uses a recompiler, which iOS doesn't allow.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 root=$PWD
 jobs=${JOBS:-6}
-all="gearsystem pce_fast ngp wswan handy stella vb geolith"
+all="gearsystem pce_fast ngp wswan handy stella vb geolith virtualjaguar"
 # repo, commit, folder with the libretro Makefile, licence file (paths inside the repo)
 case "${1:-}" in
   gearsystem) repo=drhelius/Gearsystem;                rev=82c7ed2319afab047633a9df4a72b18ac03fe1df; dir=platforms/libretro; license=LICENSE ;;
@@ -24,6 +25,7 @@ case "${1:-}" in
   stella)     repo=stella-emu/stella;                  rev=fb8838d8d6bcc44a2b66e1eb83a5030d3e3763c0; dir=src/os/libretro;   license=License.txt ;;
   vb)         repo=libretro/beetle-vb-libretro;        rev=3d8052cfee21bf3987545edc684c37f150155d4f; dir=.;                 license=COPYING ;;
   geolith)    repo=libretro/geolith-libretro;          rev=b165a0dfbfcb3b048f6da3f61cbeab2cc57f9a43; dir=libretro;          license=LICENSE ;;
+  virtualjaguar) repo=libretro/virtualjaguar-libretro; rev=aaf09407217ce9e3b0f68108ea6af33665a31a08; dir=.;                 license=LICENSE ;;
   all)
     failed=()
     for core in $all; do "$0" "$core" || failed+=("$core"); done

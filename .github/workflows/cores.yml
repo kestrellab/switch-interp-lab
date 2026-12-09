@@ -12,7 +12,7 @@ on:
       target:
         description: Core to build, or all
         required: true
-        default: geolith
+        default: virtualjaguar
 
 jobs:
   build:
@@ -28,7 +28,7 @@ jobs:
       - name: Build
         env:
           SCRIPT: ${{ inputs.script || 'build_core_extra.sh' }}
-          TARGET: ${{ inputs.target || 'geolith' }}
+          TARGET: ${{ inputs.target || 'virtualjaguar' }}
         run: |
           set -euo pipefail
           case "$SCRIPT" in *[!A-Za-z0-9_.-]*) echo "bad script name"; exit 1 ;; esac
