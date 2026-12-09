@@ -1,0 +1,91 @@
+name: Core boot tests
+
+# Boots a freely licensed test program on each libretro core in the iOS Simulator and checks that it loads, draws a
+# picture with more than one colour, makes sound and round-trips a save state (Tools/boot-tests/README.md).
+# It tests the committed ios-arm64-simulator slices in Cores/, which the core build scripts make from the same
+# sources and patches as the device slices. Separate from app.yml, so it never holds up a TestFlight build.
+on:
+  push:
+    branches: [app, "feature/boot-tests"]
+    paths: ["Cores/**", "Tools/boot-tests/**", "Tools/patches/**", "Tools/build_core_*.sh",
+            "Texel/Emulation/LibretroHost.swift", ".github/workflows/boot-tests.yml"]
+  pull_request:
+    paths: ["Cores/**", "Tools/boot-tests/**", "Tools/patches/**", "Tools/build_core_*.sh",
+            "Texel/Emulation/LibretroHost.swift", ".github/workflows/boot-tests.yml"]
+  workflow_dispatch:
+    inputs:
+      only:
+        description: Test ids to run, comma-separated (empty = all)
+        default: ""
+      cores_run:
+        description: Test cores from a "cores" workflow run (its run id) instead of the committed ones
+        default: ""
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: boot-tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  boot:
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Use the newest Xcode
+        run: |
+          xcode=$(ls -d /Applications/Xcode*.app | sort -V | tail -1)
+          sudo xcode-select -s "$xcode"
+          xcodebuild -version
+      - name: Use cores from a cores workflow run
+        if: ${{ inputs.cores_run != '' && inputs.cores_run != null }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ inputs.cores_run }}
+        run: |
+          set -euo pipefail
+          case "$RUN" in *[!0-9]*) echo "bad run id"; exit 1 ;; esac
+          gh run download "$RUN" -R "$GITHUB_REPOSITORY" -n cores -D new-cores
+          for item in new-cores/*.xcframework; do
+            echo "replacing Cores/$(basename "$item")"
+            rm -rf "Cores/$(basename "$item")"
+            cp -R "$item" Cores/
+          done
+      - name: Build the runner
+        run: Tools/boot-tests/build_runner.sh build/boot_runner
+      - name: Boot a simulator
+        id: sim
+        run: |
+          set -euo pipefail
+          read -r runtime device < <(xcrun simctl list runtimes -j | python3 -c '
+          import json, sys
+          r = [x for x in json.load(sys.stdin)["runtimes"] if x.get("platform") == "iOS" and x.get("isAvailable")][-1]
+          d = [t["identifier"] for t in r.get("supportedDeviceTypes", []) if t.get("productFamily") == "iPhone"]
+          print(r["identifier"], d[-1])')
+          echo "runtime $runtime, device $device"
+          udid=$(xcrun simctl create kestrel-boot-tests "$device" "$runtime")
+          start=$(date +%s)
+          xcrun simctl boot "$udid"
+          xcrun simctl bootstatus "$udid" -b > /dev/null
+          echo "booted in $(( $(date +%s) - start )) s"
+          echo "udid=$udid" >> "$GITHUB_OUTPUT"
+      - name: Boot tests
+        env:
+          ONLY: ${{ inputs.only || '' }}
+        run: |
+          args=(--runner build/boot_runner --udid "${{ steps.sim.outputs.udid }}" --out boot-results)
+          [[ -n "$ONLY" ]] && args+=(--only "$ONLY")
+          python3 Tools/boot-tests/run.py "${args[@]}"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: boot-results
+          path: |
+            boot-results/*.json
+            boot-results/*.md
+            boot-results/*/log.txt
+            boot-results/*/last-frame.png
+          retention-days: 14

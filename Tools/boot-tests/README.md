@@ -1,0 +1,100 @@
+# Core boot tests
+
+`.github/workflows/boot-tests.yml` boots a small, freely licensed test program on each libretro core and fails when a
+core stops working. It runs on pushes to `app` and on pull requests that touch `Cores/`, the core build scripts and
+patches, or these files, and by hand (Actions > Core boot tests > Run workflow, optionally with a list of test ids).
+It is a separate workflow from `app.yml`, so it never holds up a TestFlight build.
+
+## How it works
+
+- Every `Cores/*_libretro.xcframework` holds an `ios-arm64-simulator` slice next to the device slice, built by the same
+  script from the same pinned sources and patches. The test runs that slice: nothing is rebuilt, and what is tested
+  is what was committed.
+- `boot_runner.m` is a small headless libretro frontend built for the iOS Simulator (`build_runner.sh`). `run.py`
+  boots a simulator and starts the runner once per test with `xcrun simctl spawn`, so a crash fails one test only.
+- The runner answers the core the way the app does (`EmulatorSession.swift`, `LibretroHost.swift`,
+  `OpenGLRender.swift`): core options v2 with the app's presets (from `tests.json`), OpenGL ES 3 in an offscreen
+  framebuffer for cores that ask for it, and for tests marked `vulkan` the app's own Vulkan half
+  (`Texel/Emulation/HardwareRender/TexelHardwareRender.c`, compiled in unchanged) on the MoltenVK simulator slice,
+  presenting into an off-screen Metal layer whose captured pictures are checked.
+- Per test it loads the program, runs 300 frames (more for CD systems), then saves a state, runs 60 frames, loads the
+  state and runs the same 60 frames again.
+
+Checks (see `tests.json`; `require` lists the ones that fail the job for a test):
+
+| Check | Meaning |
+|---|---|
+| loaded | `retro_load_game` returned true (and the GL context, if asked for, was made) |
+| frames | the core delivered pictures |
+| picture | the last picture has at least two colours (not a blank screen) |
+| audio | the core delivered audio samples |
+| tone | some audio was not silence (only for programs known to play sound at once) |
+| state | `retro_serialize` and `retro_unserialize` both succeeded |
+| state_same | after loading the state, the next 60 pictures repeat exactly |
+
+The job summary shows a table of every check, the emulated speed, and any app option preset the core no longer
+offers (that usually means an option was renamed). The `boot-results` artifact has each test's last picture
+(`last-frame.png`), its log, and `results.json`.
+
+## Running it on a Mac
+
+```sh
+Tools/boot-tests/build_runner.sh build/boot_runner
+udid=$(xcrun simctl create boot-tests "iPhone 16" ) && xcrun simctl boot "$udid"
+python3 Tools/boot-tests/run.py --runner build/boot_runner --udid "$udid" --only nes,gb
+```
+
+## Adding a test
+
+1. Put the program in `content/` (gzip it with `gzip -9n` if it compresses well; `run.py` unpacks `.gz`). Only
+   programs whose licence allows committing them: public domain, CC0, MIT/BSD/zlib, GPL. Never commercial games, BIOS
+   or firmware. Record it in the table below.
+2. Add an entry to `tests.json`: the core's framework name, `fullpath` if the core is in
+   `LibretroCore.Kind.needsFullPath`, the option presets from `optionDefaults`, and the checks to require. A new test
+   can start with `"allow_fail": true` until it has passed once.
+
+## Test programs
+
+| File | System | Program | Source | Licence |
+|---|---|---|---|---|
+| `nes-240pee.nes.gz` | NES | 240p Test Suite (NES port) v0.23 by Damian Yerrick | https://github.com/pinobatch/240p-test-mini/releases/tag/v0.23 (`240pee.nes`) | GPL-2.0-or-later |
+| `gb-240p.gb.gz` | Game Boy | 144p Test Suite v0.23 by Damian Yerrick | same release (`gb240p.gb`) | GPL-2.0-or-later |
+| `gba-240pee_mb.gba.gz` | GBA | 160p Test Suite v0.23 by Damian Yerrick | same release (`240pee_mb.gba`) | GPL-2.0-or-later |
+| `snes-240psuite.sfc.gz` | SNES | 240p Test Suite 1.03 by Artemio Urbina | https://sourceforge.net/projects/testsuite240p/files/OldFiles/SNES_SFC/240pSuite-SNES-1.03.zip (source: https://github.com/ArtemioUrbina/240pTestSuite) | GPL-2.0-or-later |
+| `md-240psuite.bin.gz` | Genesis | 240p Test Suite 1.21 by Artemio Urbina | https://sourceforge.net/projects/testsuite240p/files/OldFiles/Sega_Genesis-MegaDrive-SegaCD_MegaCD/240pSuite-GenesisMD-1.21.zip | GPL-2.0-or-later |
+| `segacd-240psuite.iso.gz`, `segacd-240psuite.cue` | Sega CD | 240p Test Suite 1.21 (Sega CD, USA data track; the cue is ours and leaves out the two audio tracks) | https://sourceforge.net/projects/testsuite240p/files/OldFiles/Sega_Genesis-MegaDrive-SegaCD_MegaCD/240pSuite-SegaCD-1.21.zip | GPL-2.0-or-later |
+| `pce-240psuite.pce.gz` | PC Engine | 240p Test Suite 1.10 (HuCard) by Artemio Urbina | https://sourceforge.net/projects/testsuite240p/files/OldFiles/PCE-TG16-SCD/240pSuite_1.10_HuCard.zip | GPL-2.0-or-later |
+| `dc-240psuite.cdi.gz` | Dreamcast | 240p Test Suite 1.25 (PVR) by Artemio Urbina | https://sourceforge.net/projects/testsuite240p/files/OldFiles/Dreamcast/240p-DC-PVR-1.25.zip | GPL-2.0-or-later |
+| `n64-libdragon-rdpqdemo.z64.gz` | N64 | libdragon example `rdpqdemo` (with libdragon's own open IPL3 boot code, no Nintendo code) | `roms` artifact of libdragon's CI for commit 881a157c61aed6418dd28e0b03880dcdb9a7eb55 (https://github.com/DragonMinded/libdragon) | Unlicense (public domain) |
+| `n3ds-yahtzee3ds.3dsx.gz` | 3DS | Yahtzee3DS v1.0.1 by LiquidFenrir | https://github.com/LiquidFenrir/Yahtzee3DS/releases/tag/v1.0.1 (`Yahtzee3DS.3dsx`) | GPL-3.0 |
+| `ws-144p-test.wsc.gz` | WonderSwan Color | 144p Test Suite for WS v0.2.4 by asie | https://github.com/asiekierka/240p-test-ws/releases/tag/v0.2.4 (`144p-test-ws.wsc`) | GPL-3.0 |
+| `gc-240psuite.dol.gz` | GameCube | 240p Test Suite 1.10b (GameCube) by Artemio Urbina | https://sourceforge.net/projects/testsuite240p/files/OldFiles/Gamecube/GameCube-240pSuite-1.10b.zip | GPL-2.0-or-later |
+| `ps1-animated-triangle.exe.gz` | PS1 | `gpu/animated-triangle` from ps1-tests build-158 by Jakub Czekański | https://github.com/JaCzekanski/ps1-tests/releases/tag/build-158 (`tests.zip`) | MIT |
+| `stripes.a26`, `stripes.sms`, `stripes.nds.gz` | Atari 2600, Master System, Nintendo DS | colour stripes (and a tone on 2600 and Master System), written for these tests | `content/make_homebrew.py` (the source) | CC0-1.0 |
+
+The GPL programs are unchanged binaries from their authors' releases; their complete source is at the linked
+repositories (240p-test-mini at tag v0.23; 240pTestSuite on GitHub), and the GPL text is in
+`content/LICENSE-240p-GPL-2.0.txt`. The ps1-tests licence is in `content/LICENSE-ps1-tests-MIT.txt`.
+
+## Not covered yet, and how to extend
+
+- **N64 (Mupen64Plus-Next)**: the test is `allow_fail`. With the libdragon ROM the core asks for OpenGL ES 3, gets it,
+  and then never returns from its first `retro_run` (also with the LLE RSP, so it is not libdragon's own RSP
+  microcode). Not yet known whether it is the harness, libdragon's boot code (mupen reports an unknown CIC and
+  falls back to 6102 seeds) or GLideN64 on the simulator. If N64 games start on the phone, look at the harness first.
+- **State repeats** is not required for Dolphin: after loading a state the next pictures differ (GPU timing), which
+  is expected; the state still has to save and load.
+
+- **MAME (arcade)**: its xcframework has no simulator slice (device only). Add an `iphonesimulator` slice to
+  `Tools/build_core_arcade.sh` (as `build_core_classic.sh` does), then a test with a freely licensed set (MAME's
+  own "free ROMs" are non-commercial only, so check before committing one).
+- **Beetle Saturn, ARMSX2 (PS2), Vita**: need firmware or a BIOS from the player's console, which may not be
+  committed. Yabause (Saturn without BIOS) and Play! (PS2 without BIOS, OpenGL ES) can be tested once a freely
+  licensed Saturn disc image / PS2 ELF is found (e.g. built from libyaul or ps2sdk samples).
+- **PPSSPP (PSP)**: the Vulkan path is in place; it needs a freely licensed PSP homebrew `EBOOT.PBP`/ELF and the
+  `ppsspp_assets` folder (`"assets": {"from": "ppsspp_assets", "to": "PPSSPP"}`).
+- **Lynx, Neo Geo Pocket, Virtual Boy**: the cores are in place; no freely licensed test program was found yet. A
+  small hand-written program like `make_homebrew.py`'s would do (Handy boots `.lnx`/BS93 files without a BIOS).
+- **Switch (TexelSwitch), Wii U (Cemu)**: not libretro cores. Switch has its own lab tests (`lab.yml`).
+- Frame hashes: `results.json` records `last_hash` for each test. A test can be made stricter by pinning it, but
+  core updates legitimately change pictures, so the default checks are deliberately looser.
