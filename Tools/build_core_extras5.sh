@@ -95,6 +95,10 @@ build_slice() {
   if [[ -f "$root/Tools/patches/extras5/${core}_no_builtin_roms.py" ]]; then
     python3 "$root/Tools/patches/extras5/${core}_no_builtin_roms.py" "$slice/source"
   fi
+  if [[ $core == gme ]]; then
+    # zlib 1.2.8 takes TARGET_OS_MAC for classic Mac OS and defines fdopen away, which breaks the SDK's stdio.h.
+    sed -i '' 's/^#if defined(MACOS) || defined(TARGET_OS_MAC)$/#if (defined(MACOS) || defined(TARGET_OS_MAC)) \&\& !defined(__APPLE__)/'       "$slice/source/deps/zlib-1.2.8/zutil.h"
+  fi
   if [[ $build == make ]]; then
     find "$slice/source" -maxdepth 3 -name 'Makefile*' -exec sed -i '' 's/-miphoneos-version-min=[0-9.]*//g' {} +
     local cc="$(xcrun -f clang) -target $triple -isysroot $sdkpath"
