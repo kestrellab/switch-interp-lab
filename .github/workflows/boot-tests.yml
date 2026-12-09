@@ -6,7 +6,7 @@ name: Core boot tests
 # sources and patches as the device slices. Separate from app.yml, so it never holds up a TestFlight build.
 on:
   push:
-    branches: [app, "feature/boot-tests"]
+    branches: [app, "feature/boot-tests", "feature/jaguar"]
     paths: ["Cores/**", "Tools/boot-tests/**", "Tools/patches/**", "Tools/build_core_*.sh",
             "Texel/Emulation/LibretroHost.swift", ".github/workflows/boot-tests.yml"]
   pull_request:
@@ -74,7 +74,7 @@ jobs:
           echo "udid=$udid" >> "$GITHUB_OUTPUT"
       - name: Boot tests
         env:
-          ONLY: ${{ inputs.only || '' }}
+          ONLY: ${{ inputs.only || (github.ref_name == 'feature/jaguar' && 'jaguar') || '' }}
         run: |
           args=(--runner build/boot_runner --udid "${{ steps.sim.outputs.udid }}" --out boot-results)
           [[ -n "$ONLY" ]] && args+=(--only "$ONLY")
