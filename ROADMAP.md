@@ -47,7 +47,7 @@ Ideas to add over time, in the order agreed. Checked items are done; the rest ar
 - [ ] Not now: 3DS (states over 100 MB). Switch, Wii U and Vita first need save states at all (a big project each)
 
 ## Start-up test gaps
-- [ ] N64 test hangs on its first frame in the simulator (check N64 games still start on the phone)
+- [ ] N64 test hangs on its first frame in the simulator only (games run fine on the phone, confirmed 2026-12-08): fix the test setup
 - [ ] Add tests for Arcade (needs a simulator build of MAME), Neo Geo, Lynx, Neo Geo Pocket, Virtual Boy, PSP, Saturn (Yabause), PS2 (Play!)
 
 ## Smaller follow-ups
