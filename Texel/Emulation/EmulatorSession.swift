@@ -177,6 +177,9 @@ final class EmulatorSession {
     }
 
     private(set) var phase: Phase = .idle
+    /// Counts calls to `stop`, so work that finishes after the player has left (a Neo Geo set being converted) can tell
+    /// not to start the game.
+    private(set) var stopCount = 0
     /// 1 is normal speed; 2 and 4 are fast-forward.
     var speed = 1 {
         didSet { speedFlag = max(1, speed) }
@@ -491,6 +494,12 @@ final class EmulatorSession {
                 // the save directory under the game's name, so each game gets its own folder.
                 let folder = kind == .ngp ? "NeoGeoPocket/" : "Lynx/"
                 gameSaveDirectory = try CoreSaveDirectory(support.appendingPathComponent("MemoryCards/" + folder + game.id.uuidString))
+            } else if kind == .geolith {
+                // Geolith writes the MVS backup RAM (.nv), the cartridge RAM (.srm), the memory card (.mcr) and the Neo Geo
+                // CD's backup RAM (.brm) to the save directory under the game's name when the game closes, so each game
+                // gets its own folder, as on the Saturn.
+                gameSaveDirectory = try CoreSaveDirectory(support.appendingPathComponent("MemoryCards/NeoGeo/" + game.id.uuidString))
+                PadSpec.neoGeoCoin = !NeoGeo.isDisc(fileURL) && NeoGeo.runsAsArcade
             } else { gameSaveDirectory = nil }
             if kind == .mame {
                 // MAME finds a clone's parent set, BIOS and device ROMs by name in its ROM folders, while each library game
@@ -589,6 +598,7 @@ final class EmulatorSession {
                 let detail = kind == .vita ? core.bootError?().map { String(cString: $0) }
                     : kind == .azahar ? ThreeDSLoadProblem.explain(LibretroHost.lastCoreMessage, fileName: fileURL.lastPathComponent)
                     : kind == .mame ? ArcadeSets.loadProblem(for: fileURL)
+                    : kind == .geolith ? NeoGeo.loadProblem(for: fileURL)
                     : nil
                 core.deinitialize()
                 core.setPS2MetalLayer?(nil)
@@ -708,7 +718,14 @@ final class EmulatorSession {
     }
 
     /// Stops the game, writes the battery save and unloads the core.
+    /// A game that couldn't be made ready to start (a Neo Geo set that didn't convert), shown like a core that failed.
+    func failBeforeStart(_ message: String) {
+        guard phase == .idle else { return }
+        phase = .failed(message)
+    }
+
     func stop() {
+        stopCount += 1
         retireTextFrame()
         if phoneMotion { WiiPhoneMotion.shared.configure(enabled: false) }
         guard let core else { return }

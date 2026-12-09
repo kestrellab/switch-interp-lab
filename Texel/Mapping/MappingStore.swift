@@ -149,6 +149,10 @@ extension GameSystem {
             // MAME's libretro input (input_retro.cpp): buttons 1 to 6 on B, A, Y, X, L, R; Select drops a coin.
             [(.b, "Button 1"), (.a, "Button 2"), (.y, "Button 3"), (.x, "Button 4"), (.l, "Button 5"), (.r, "Button 6"),
              (.select, "Coin"), (.start, "Start")]
+        // Geolith (libretro.c): A to D on B, A, Y, X; Select is Select on the home console and drops a coin on the MVS; L
+        // and R press C+D and A+B together.
+        case .neoGeo, .neoGeoCD:
+            [(.b, "A"), (.a, "B"), (.y, "C"), (.x, "D"), (.select, "Select / Coin"), (.start, "Start"), (.l, "C+D"), (.r, "A+B")]
         }
     }
 

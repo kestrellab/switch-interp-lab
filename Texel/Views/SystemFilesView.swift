@@ -9,6 +9,7 @@ enum SystemFile: String, CaseIterable, Identifiable {
     case switchKeys, switchTitleKeys, switchFirmware, wiiuKeys, ps2BIOS, n3dsKeys, n3dsSeeds, dsBIOS, ps1BIOS, saturnBIOS, gbaBIOS, vitaKeys
     case masterSystemBIOS, gameGearBIOS, pceSystemCard, lynxBIOS
     case arcadeBIOS
+    case neoGeoBIOS, neoGeoCDBIOS
 
     var id: String { rawValue }
 
@@ -28,6 +29,8 @@ enum SystemFile: String, CaseIterable, Identifiable {
         case .pceSystemCard: .pcEngine
         case .lynxBIOS: .lynx
         case .arcadeBIOS: .arcade
+        case .neoGeoBIOS: .neoGeo
+        case .neoGeoCDBIOS: .neoGeoCD
         }
     }
 
@@ -50,6 +53,8 @@ enum SystemFile: String, CaseIterable, Identifiable {
         case .pceSystemCard: "CD System Card (syscard3.pce)"
         case .lynxBIOS: "Boot ROM (lynxboot.img)"
         case .arcadeBIOS: "BIOS and device sets"
+        case .neoGeoBIOS: "BIOS (aes.zip or neogeo.zip)"
+        case .neoGeoCDBIOS: "BIOS (neocdz.zip)"
         }
     }
 
@@ -57,7 +62,7 @@ enum SystemFile: String, CaseIterable, Identifiable {
 
     var need: Need {
         switch self {
-        case .switchKeys, .ps2BIOS: .required
+        case .switchKeys, .ps2BIOS, .neoGeoBIOS, .neoGeoCDBIOS: .required
         case .switchFirmware: .recommended
         default: .optional
         }
@@ -83,10 +88,13 @@ enum SystemFile: String, CaseIterable, Identifiable {
         case .pceSystemCard: "Only for CD-ROM² games: HuCards run without it. A System Card dumped from your own console; version 3 (syscard3.pce) runs nearly every CD game."
         case .lynxBIOS: "Not needed: Kestrel Lab's engine starts games without it. The boot ROM from your own Lynx runs the console's own start-up first."
         case .arcadeBIOS: "Only for games that need one: neogeo.zip for Neo Geo games, qsound_hle.zip for CPS2, namco51.zip and others for some classics. MAME 0.289 sets, zipped. Adding them with your games works too."
+        case .neoGeoBIOS: "Needed for Neo Geo games. MAME's BIOS sets, zipped, from your own system: aes.zip runs games as the home console, neogeo.zip as the arcade MVS (insert a coin with Select). The arcade's neogeo.zip is used when you added it for Arcade games. irrmaze.zip is only for The Irritating Maze."
+        case .neoGeoCDBIOS: "Needed for Neo Geo CD games: neocdz.zip from your own Neo Geo CDZ (MAME's BIOS set). neocd.zip, the front and top loaders' BIOS, can be added too."
         }
     }
 
-    var allowsMultiple: Bool { self == .ps2BIOS || self == .dsBIOS || self == .ps1BIOS || self == .saturnBIOS || self == .pceSystemCard || self == .n3dsSeeds || self == .arcadeBIOS }
+    var allowsMultiple: Bool { self == .ps2BIOS || self == .dsBIOS || self == .ps1BIOS || self == .saturnBIOS || self == .pceSystemCard || self == .n3dsSeeds || self == .arcadeBIOS
+        || self == .neoGeoBIOS || self == .neoGeoCDBIOS }
     var contentTypes: [UTType] { self == .switchFirmware ? [.folder, .zip] : [.item] }
 
     // MARK: Where each file lives
@@ -139,6 +147,8 @@ enum SystemFile: String, CaseIterable, Identifiable {
         case .pceSystemCard: return names(Self.system) { name in LibretroCore.Kind.pceSystemCards.contains { $0.file == name } }
         case .lynxBIOS: return file(Self.system.appending(path: "lynxboot.img"))
         case .arcadeBIOS: return ArcadeSets.installedSupportFiles
+        case .neoGeoBIOS: return NeoGeo.installedBIOS(cd: false)
+        case .neoGeoCDBIOS: return NeoGeo.installedBIOS(cd: true)
         }
     }
 
@@ -269,6 +279,10 @@ enum SystemFile: String, CaseIterable, Identifiable {
                                                        url.lastPathComponent, ArcadeSets.mameVersion))
                 }
                 try ArcadeSets.installSupportFile(url)
+            case .neoGeoBIOS, .neoGeoCDBIOS:
+                do { try NeoGeo.installBIOS(url, cd: self == .neoGeoCDBIOS) } catch {
+                    throw ImportError.wrongFile(error.localizedDescription)
+                }
             }
         }
         return note
@@ -298,6 +312,8 @@ enum SystemFile: String, CaseIterable, Identifiable {
         case .gameGearBIOS: try? fm.removeItem(at: Self.system.appending(path: "bios.gg"))
         case .lynxBIOS: try? fm.removeItem(at: Self.system.appending(path: "lynxboot.img"))
         case .arcadeBIOS: ArcadeSets.removeSupportFiles()
+        case .neoGeoBIOS: NeoGeo.removeBIOS(cd: false)
+        case .neoGeoCDBIOS: NeoGeo.removeBIOS(cd: true)
         }
     }
 
@@ -426,7 +442,7 @@ struct SystemFilesView: View {
     @State private var revision = 0
 
     private let leftSystems: [GameSystem] = [.nintendoSwitch, .wiiu, .ps2]
-    private let rightSystems: [GameSystem] = [.n3ds, .nds, .ps1, .saturn, .gba, .masterSystem, .gameGear, .pcEngine, .lynx, .arcade]
+    private let rightSystems: [GameSystem] = [.n3ds, .nds, .ps1, .saturn, .gba, .masterSystem, .gameGear, .pcEngine, .lynx, .arcade, .neoGeo, .neoGeoCD]
 
     var body: some View {
         AdaptiveForm {

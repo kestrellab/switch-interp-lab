@@ -39,7 +39,8 @@ actor GameIdentifier {
         case .masterSystem: ("metadat/no-intro/Sega - Master System - Mark III.dat", .checksum)
         case .gameGear: ("metadat/no-intro/Sega - Game Gear.dat", .checksum)
         // Arcade sets are recognised by name from the core's own list (ArcadeSets) when they are imported.
-        case .wiiu, .n3ds, .vita, .nintendoSwitch, .arcade: nil
+        // Neo Geo games are named from the set (lithogen's list) or the .neo header when they are imported (NeoGeo).
+        case .wiiu, .n3ds, .vita, .nintendoSwitch, .arcade, .neoGeo, .neoGeoCD: nil
         }
     }
 

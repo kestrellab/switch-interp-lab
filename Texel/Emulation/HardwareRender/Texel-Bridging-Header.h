@@ -6,5 +6,6 @@
 #include "n3ds_crypto.h"
 #include "nsz_convert.h"
 #include "kestrel_ra.h"
+#include "lithogen.h"
 
 int texel_extract_archive(const char *source, const char *kind, const char *folder, const char *password, char **error);

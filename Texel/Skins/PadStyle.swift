@@ -152,6 +152,11 @@ struct PadStyle: Identifiable, Equatable {
             // A black control panel; the buttons keep their own arcade colours (PadSpec.arcadeFaces).
             return make(shell: [0x26262B, 0x0E0E10], corner: 40, dpad: 0x1C1C20, face: 0xD8343A, faceText: 0xFFFFFF,
                         key: 0xE9E9EC, keyText: 0x1E1E22, label: 0xC9CACF)
+        case .neoGeo, .neoGeoCD:
+            // The AES arcade stick and the Neo Geo CD pad: a black body, A to D in red, yellow, green and blue
+            // (PadSpec.neoGeoFaces), pale SELECT and START.
+            return make(shell: [0x232327, 0x0B0B0D], corner: 34, dpad: 0x1C1C20, face: 0xD8343A, faceText: 0xFFFFFF,
+                        key: 0xD9DADF, keyText: 0x1E1E22, label: 0xC9CACF)
         case .saturn:
             // The black Saturn pad: dark grey caps with pale letters, a grey START.
             return make(shell: [0x2E2E33, 0x151517], corner: 52, dpad: 0x2B2B2F, face: 0x3A3A40, faceText: 0xD9DADF,
@@ -207,6 +212,7 @@ struct PadStyle: Identifiable, Equatable {
         case .ngp: "Carbon Black"
         case .wonderSwan: "Pearl White"
         case .arcade: "Control Panel"
+        case .neoGeo, .neoGeoCD: "Arcade Stick"
         case .wii: "Porcelain White"
         case .nes: "Classic Two-Tone"
         case .snes: "Lavender"
@@ -486,9 +492,26 @@ struct PadSpec {
         }
     }
 
+    /// On the Neo Geo running the arcade BIOS (no aes.zip), Select drops a coin. Set when a Neo Geo game starts.
+    static var neoGeoCoin = false
+
+    /// A to D in a row rising to the right, in the Neo Geo's red, yellow, green and blue. Geolith reads them on the core's
+    /// B, A, Y and X (libretro.c), as MAME does for its Neo Geo games.
+    private static var neoGeoFaces: [Face] {
+        let buttons: [(String, RetroPad, UInt32)] = [("A", .b, 0xD8343A), ("B", .a, 0xF2C230), ("C", .y, 0x2FA35A), ("D", .x, 0x2F6FDE)]
+        let spots: [(CGFloat, CGFloat)] = [(-81, 22), (-27, 4), (27, -6), (81, -10)]
+        return buttons.enumerated().map { index, button in
+            let ink = button.2 == 0xF2C230 ? Color(hex: 0x1E1E22) : Color.white
+            return Face(label: button.0, pad: button.1, x: spots[index].0, y: spots[index].1, size: 48, color: Color(hex: button.2), text: ink)
+        }
+    }
+
     static func spec(for system: GameSystem, wii: WiiController = .nunchuk) -> PadSpec {
         if system == .wii && wii != .nunchuk { return wiiSpec(wii) }
         switch system {
+        case .neoGeo, .neoGeoCD:
+            return PadSpec(faces: neoGeoFaces, keys: [Key(label: neoGeoCoin && system == .neoGeo ? "Coin" : "Select", pad: .select),
+                                                       Key(label: "Start", pad: .start)])
         case .arcade:
             // COIN is the core's Select (MAME's default coin input), START its Start.
             return PadSpec(faces: arcadeFaces, keys: [Key(label: "Coin", pad: .select), Key(label: "Start", pad: .start)])

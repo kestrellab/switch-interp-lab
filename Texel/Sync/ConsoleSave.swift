@@ -66,6 +66,8 @@ struct ConsoleSave {
             // Beetle NeoPop's copy of the cartridge flash, and Handy's of the cartridge EEPROM.
             Self(id: "ngp-save", title: "Neo Geo Pocket save", root: "MemoryCards/NeoGeoPocket/" + id, path: [.extensionOf(["flash"])], singleFile: true),
             Self(id: "lynx-save", title: "Lynx save", root: "MemoryCards/Lynx/" + id, path: [.extensionOf(["eeprom"])], singleFile: true),
+            // Geolith's MVS backup RAM (.nv), cartridge RAM (.srm), memory card (.mcr) and Neo Geo CD backup RAM (.brm).
+            Self(id: "neogeo-save", title: "Neo Geo save", root: "MemoryCards/NeoGeo/" + id, path: [.extensionOf(["nv", "srm", "mcr", "brm"])], singleFile: true),
         ]
     }
 

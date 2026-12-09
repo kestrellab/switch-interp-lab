@@ -1120,8 +1120,26 @@ struct PlayerView: View {
             PadSpec.arcadeButtons = ArcadeSets.set(named: name)?.buttons ?? 6
             PadSpec.arcadeNeoGeo = ArcadeSets.runsOnNeoGeo(name)
         }
+        // On the arcade BIOS (no aes.zip) the Neo Geo's Select drops a coin; the on-screen key says so.
+        if game.system == .neoGeo { PadSpec.neoGeoCoin = NeoGeo.runsAsArcade }
         let launch = GameCubeDiscSet.launch(for: game, in: library)
-        session.start(game: game, fileURL: launch.file, discNumbers: launch.discNumbers)
+        if game.system == .neoGeo, NeoGeo.needsConversion(launch.file) {
+            // A MAME Neo Geo set: Geolith opens .neo cartridges, so the set is converted first, once (NeoGeo). The loading
+            // screen stays up meanwhile.
+            let file = launch.file, id = game.id, stops = session.stopCount
+            Task {
+                do {
+                    let cartridge = try await Task.detached(priority: .userInitiated) { try NeoGeo.convertedFile(for: file, gameID: id) }.value
+                    guard session.stopCount == stops else { return }
+                    session.start(game: game, fileURL: cartridge, discNumbers: launch.discNumbers)
+                } catch {
+                    guard session.stopCount == stops else { return }
+                    session.failBeforeStart(error.localizedDescription)
+                }
+            }
+        } else {
+            session.start(game: game, fileURL: launch.file, discNumbers: launch.discNumbers)
+        }
 
         pad.suppressNavigation = true
         if allowsTriggerRewind {

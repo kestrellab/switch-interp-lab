@@ -114,6 +114,8 @@ final class LibretroCore {
         case gearsystem = "gearsystem_libretro"
         /// Arcade boards: MAME (libretro port), built with a chosen set of drivers (Tools/build_core_arcade.sh).
         case mame = "mame_libretro"
+        /// Neo Geo AES/MVS cartridges (.neo) and the Neo Geo CD: Geolith, with the player's own BIOS zips.
+        case geolith = "geolith_libretro"
 
         /// PlayStation 2 has two cores. ARMSX2 is the more compatible one but needs a BIOS file from the
         /// player's own console in System/pcsx2/bios; Play! needs none, so it runs when there is no BIOS.
@@ -171,6 +173,7 @@ final class LibretroCore {
             case .gamecube, .wii: .dolphin
             case .n3ds: .azahar
             case .arcade: .mame
+            case .neoGeo, .neoGeoCD: .geolith
             default: nil
             }
         }

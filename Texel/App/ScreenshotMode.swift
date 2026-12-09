@@ -79,6 +79,8 @@ extension ScreenshotMode {
         case .sg1000, .masterSystem: (256, 192, 4.0 / 3, 16, 0.25)
         case .gameGear: (160, 144, 10.0 / 9, 32, 0.5)
         case .arcade: (384, 224, 4.0 / 3, 0, 8)
+        case .neoGeo: (320, 224, 4.0 / 3, 0, 40)
+        case .neoGeoCD: (320, 224, 4.0 / 3, 0, 300)
         case .gb, .gbc: (160, 144, 10.0 / 9, 32, 1)
         case .gba: (240, 160, 3.0 / 2, 32, 16)
         case .n64: (320, 240, 4.0 / 3, 0, 32)
