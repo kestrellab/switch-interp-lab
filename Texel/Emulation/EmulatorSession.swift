@@ -342,6 +342,10 @@ final class EmulatorSession {
     private(set) var hardwareLayer: CAMetalLayer?
     @ObservationIgnored fileprivate var usesHardwareRender = false
     @ObservationIgnored private var usesDirectPS2Metal = false
+    /// Picture in Picture (GamePictureInPicture): the GPU draws this game's frames (Vulkan, Metal or OpenGL ES).
+    var drawsOnGPU: Bool { usesHardwareRender || openGLHooks != nil }
+    /// Picture in Picture can get this game's frames (not the PS2's direct Metal renderer, which presents on its own).
+    var canFeedPictureInPicture: Bool { core != nil && !usesDirectPS2Metal }
     @ObservationIgnored private var ambientSerial: UInt64 = 0
     @ObservationIgnored private var ambientSource: ObjectIdentifier?
 
@@ -1321,6 +1325,9 @@ final class EmulatorSession {
         }
         lastImage = image
         let size = displaySize(width: width, height: height)
+        if GamePictureInPicture.shared.wantsFrame() {
+            GamePictureInPicture.shared.offer(bytes, width: width, height: height, rgba: rgba, displayWidth: size.width)
+        }
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
             CATransaction.begin()
@@ -1330,9 +1337,13 @@ final class EmulatorSession {
                 self.dsScreensSideBySide = width > height
             }
             self.presentedSoftwareFrame = image
-            GameSurfaceView.show(image, on: self.displayLayer)
-            GameSurfaceView.show(image, on: self.secondaryDisplayLayer)
-            GameSurfaceView.show(image, on: self.tvDisplayLayer)
+            // Playing in Picture in Picture from the background: the app's own layers aren't seen (and a screen effect
+            // would be GPU work iOS refuses there).
+            if !GamePictureInPicture.appHidden {
+                GameSurfaceView.show(image, on: self.displayLayer)
+                GameSurfaceView.show(image, on: self.secondaryDisplayLayer)
+                GameSurfaceView.show(image, on: self.tvDisplayLayer)
+            }
             CATransaction.commit()
             if self.frameSize != size { self.frameSize = size }
         }
@@ -1358,7 +1369,13 @@ final class EmulatorSession {
                 texel_hw_request_capture()
             }
         }
+        // Picture in Picture for a GPU-drawn game (Kestrel Labs): a copy of the shown picture, read back while presenting.
+        let pictureInPicture = GamePictureInPicture.shared.wantsFrame(hardware: true)
+        if pictureInPicture { texel_hw_request_capture() }
         texel_hw_present()
+        if pictureInPicture {
+            GamePictureInPicture.shared.offerHardwareCapture { self.displaySize(width: $0, height: $1).width }
+        }
         if let textRequest, textRequest.isOpen {
             completeTextFrame(textRequest, image: Self.hardwareSnapshot(after: previous)?.image)
         }

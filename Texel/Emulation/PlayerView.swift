@@ -168,7 +168,7 @@ struct PlayerView: View {
         // game column.
         case resume, musicSource, track, playback, brightness, sound, preferences, restart, exit, quickRewind, save, load, rewind, disc, lynxRotation
         case translate, ambientGlow, fastForward, sourceLanguage, targetLanguage, rearTouch, wiiController, motionPlus, phoneMotion, stickSwing
-        case cheats, controllerLook, skinChoice, touchControls, screenshot
+        case cheats, controllerLook, skinChoice, touchControls, screenshot, pictureInPicture
     }
 
     private var menuItems: [MenuItem] {
@@ -187,6 +187,7 @@ struct PlayerView: View {
             case .rearTouch: game.system == .vita
             case .wiiController, .motionPlus, .phoneMotion, .stickSwing: game.system == .wii
             case .ambientGlow: game.system.supportsAmbientGlow
+            case .pictureInPicture: GamePictureInPicture.deviceSupports
             default: true
             }
         }
@@ -431,9 +432,12 @@ struct PlayerView: View {
         }
         // Leaving the app (Home, lock, the app switcher, Control Center) pauses into the menu first. iOS refuses GPU work
         // from a background app, and a core still submitting frames then stops itself (PPSSPP: "Lost the Vulkan device").
+        // Except when the game goes on in Picture in Picture (GamePictureInPicture, games drawn without the GPU).
         .onChange(of: scenePhase) { _, phase in
-            if phase != .active, session.phase == .running, !showMenu, layoutDraft == nil { toggleMenu() }
+            if phase != .active, session.phase == .running, !showMenu, layoutDraft == nil,
+               !GamePictureInPicture.shared.keepsPlaying(through: phase) { toggleMenu() }
         }
+        .gamePictureInPicture(running: session.phase == .running && !showMenu && layoutDraft == nil)
         .recordsFrameRate(game: game.id, running: !showMenu && scenePhase == .active && session.speed <= 1) {
             session.measuredFPS
         }
@@ -727,6 +731,7 @@ struct PlayerView: View {
             }
             menuRow(.screenshot, "Save screenshot", "camera")
             if let screenshotStatus { Text(screenshotStatus.localized).font(.caption) }
+            if GamePictureInPicture.deviceSupports { menuRow(.pictureInPicture, "Picture in Picture", "pip.enter") }
         }
 
     }
@@ -934,6 +939,9 @@ struct PlayerView: View {
             showControlSettings = true
         case .exit:
             exit()
+        case .pictureInPicture:
+            // The game plays on in the window; its start closes this menu (GamePictureInPicture's setPlaying).
+            GamePictureInPicture.shared.start { message in show(message, seconds: 6) }
         }
     }
 
@@ -1188,6 +1196,14 @@ struct PlayerView: View {
         session.setPhoneMotion(phoneMotion.wrappedValue && game.system == .wii)
         session.setSwing(stickSwing.wrappedValue && game.system == .wii)
         ExternalGameDisplay.shared.session = session
+        // The Picture in Picture window's play and pause buttons.
+        GamePictureInPicture.shared.attach(session: session) { playing in
+            if playing {
+                if showMenu { toggleMenu() }
+            } else if !showMenu, session.phase == .running {
+                toggleMenu()
+            }
+        }
         if game.system == .arcade {
             // The on-screen buttons follow the arcade game (EmulatorSession sets the same when the core starts).
             let name = (game.fileName as NSString).deletingPathExtension
@@ -1344,6 +1360,7 @@ struct PlayerView: View {
 
     private func end() {
         if ExternalGameDisplay.shared.session === session { ExternalGameDisplay.shared.session = nil }
+        GamePictureInPicture.shared.detach(session)
         menuHold?.cancel()
         menuHold = nil
         autoSaveTimer?.invalidate()
