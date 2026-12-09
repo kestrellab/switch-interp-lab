@@ -27,7 +27,7 @@ jobs:
           xcodebuild -version
       - name: Build
         env:
-          SCRIPT: ${{ inputs.script || 'build_core_saturn.sh' }}
+          SCRIPT: ${{ inputs.script || 'build_core_extras5.sh' }}
           TARGET: ${{ inputs.target || 'all' }}
         run: |
           set -euo pipefail
