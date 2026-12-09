@@ -92,7 +92,9 @@ case $core in
   vircon32) cmake_args=(-DENABLE_OPENGLES3=ON -DCMAKE_C_FLAGS=-DIOS -DCMAKE_CXX_FLAGS=-DIOS) ;;
   tic80)
     cmake_args=(-DBUILD_PLAYER=OFF -DBUILD_SOKOL=OFF -DBUILD_SDL=OFF -DBUILD_DEMO_CARTS=OFF -DBUILD_LIBRETRO=ON
-                -DBUILD_WITH_MRUBY=OFF -DBUILD_TOOLS=OFF -DBUILD_STATIC=ON)
+                -DBUILD_WITH_MRUBY=OFF -DBUILD_TOOLS=OFF -DBUILD_STATIC=ON
+                # No FFT (live-coding audio capture): its miniaudio wants Objective-C on Apple systems.
+                -DCMAKE_C_FLAGS=-DTIC80_FFT_UNSUPPORTED=1 -DCMAKE_CXX_FLAGS=-DTIC80_FFT_UNSUPPORTED=1)
     cmake_target=tic80_libretro ;;
 esac
 
