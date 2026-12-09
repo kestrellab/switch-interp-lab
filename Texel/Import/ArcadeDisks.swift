@@ -3,6 +3,11 @@ import Foundation
 extension ArcadeSet {
     /// Played with a light gun (MAME's control type "lightgun"): American Laser Games, Laser Ghost, Desert Gun...
     var usesLightgun: Bool { i?.split(separator: " ").contains("lightgun") == true }
+    /// Discs MAME 0.289 has no dump of (every American Laser Games laserdisc): no verified file exists, so the game
+    /// can't normally run. MAME still opens a disc image of that name as it is.
+    var undumpedDisks: [String] { u.map { $0.split(separator: " ").map(String.init) } ?? [] }
+    /// Discs whose only dump MAME marks as bad.
+    var imperfectDisks: [String] { q.map { $0.split(separator: " ").map(String.init) } ?? [] }
 }
 
 /// Disc images (CHD files) that some arcade sets need besides their ROM zip: CPS3 CDs (Street Fighter III), American

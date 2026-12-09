@@ -532,12 +532,21 @@ struct GameDetailView: View {
                             }
                         }
                 }
-                if !arcade.disks.isEmpty {
+                if !arcade.disks.isEmpty, arcade.disks.allSatisfy({ arcade.undumped.contains($0) }) {
+                    // Every American Laser Games laserdisc: MAME lists it as never dumped, so there is no file to look for.
+                    Label("MAME has no good dump of this game's laserdisc yet, so it can't run.", systemImage: "opticaldisc")
+                        .font(.callout.weight(.semibold))
+                    Text(arcadeDiskMessage ?? String(format: "A disc image you made from your own laserdisc, named %@.chd, can still be tried: MAME opens it unchecked.".localized,
+                                                      arcade.disks[0]))
+                        .font(.footnote).foregroundStyle(.secondary)
+                } else if !arcade.disks.isEmpty {
                     Label(String(format: "Needs %@".localized, arcade.disks.map { $0 + ".chd" }.joined(separator: ", ")), systemImage: "opticaldisc")
                         .font(.callout.weight(.semibold))
                     Text(arcadeDiskMessage ?? String(format: "This game plays from its disc. Add your own disc image, a CHD file named %@.chd, here or with your games.".localized,
                                                       arcade.disks[0]))
                         .font(.footnote).foregroundStyle(.secondary)
+                }
+                if !arcade.disks.isEmpty {
                     Button { pickingArcadeDisk = true } label: {
                         Label(copyingArcadeDisk ? "Adding CHD…" : "Add CHD…", systemImage: "plus")
                     }
@@ -547,6 +556,10 @@ struct GameDetailView: View {
                 }
                 if arcade.lightgun {
                     Label("Light gun: tap the picture to shoot there. Tap with two fingers to reload.", systemImage: "scope")
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
+                if arcade.imperfect {
+                    Text("MAME's copy of the laserdisc is marked imperfect.")
                         .font(.footnote).foregroundStyle(.secondary)
                 }
                 if arcade.preliminary {
@@ -777,7 +790,7 @@ struct GameDetailView: View {
 
     /// A PC Engine CD-ROM² game (a disc image, not a HuCard) with no System Card installed.
     /// For an arcade game: the disc images it still needs and whether it is a light-gun game. Nil when neither.
-    private func arcadeNotice(_ game: Game) -> (set: String, support: [String], disks: [String], lightgun: Bool, preliminary: Bool)? {
+    private func arcadeNotice(_ game: Game) -> (set: String, support: [String], disks: [String], undumped: [String], imperfect: Bool, lightgun: Bool, preliminary: Bool)? {
         _ = biosRevision
         guard game.system == .arcade else { return nil }
         let file = library.fileURL(for: game)
@@ -785,7 +798,9 @@ struct GameDetailView: View {
         guard let set = ArcadeSets.set(named: name) else { return nil }
         let disks = ArcadeSets.missingDisks(for: name, gameFolder: file.deletingLastPathComponent())
         let support = ArcadeSets.missingSupportSets(for: name, gameFolder: file.deletingLastPathComponent())
-        return disks.isEmpty && support.isEmpty && !set.usesLightgun ? nil : (name, support, disks, set.usesLightgun, set.s == "p")
+        let imperfect = !set.imperfectDisks.isEmpty
+        return disks.isEmpty && support.isEmpty && !set.usesLightgun && !imperfect ? nil
+            : (name, support, disks, set.undumpedDisks, imperfect, set.usesLightgun, set.s == "p")
     }
 
     private func needsSystemCard(_ game: Game) -> Bool {

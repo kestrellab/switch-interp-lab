@@ -8,7 +8,7 @@ are kept, plus the BIOS and device sets they need. Per set:
   t title, y year, m maker, p parent (clone of), b BIOS set, r screen rotation (90/270 = vertical),
   k buttons, n players, s driver status (g good, i imperfect, p preliminary), v 1 when save states work,
   x "bios" or "device" for sets that are not games, d device sets with their own ROMs (qsound...),
-  c CRC32s of the ROMs the set needs (not the selectable BIOS ROMs, not undumped ones), h CHD disk names,
+  c CRC32s of the ROMs the set needs (not the selectable BIOS ROMs, not undumped ones), h CHD disk names (u: those MAME has no dump of, q: only a bad dump),
   i controls other than a joystick ("lightgun" marks a light-gun game).
 The listxml is data from MAME's release (github.com/mamedev/mame/releases); no ROMs are involved.
 """
@@ -99,6 +99,14 @@ with open_xml() as stream:
                  and (d.get("status") != "nodump" or element.get("sourcefile") in listed_undumped)]
         if disks:
             entry["h"] = " ".join(disks)
+            # Discs MAME has no dump of (u) or only a bad one (q): the game page says so instead of asking for a file.
+            status = {d.get("name"): d.get("status") for d in element.findall("disk")}
+            undumped = [d for d in disks if status.get(d) == "nodump"]
+            imperfect = [d for d in disks if status.get(d) == "baddump"]
+            if undumped:
+                entry["u"] = " ".join(undumped)
+            if imperfect:
+                entry["q"] = " ".join(imperfect)
         entry["_refs"] = refs
         machines[name] = entry
         element.clear()

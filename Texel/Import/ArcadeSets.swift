@@ -31,6 +31,9 @@ struct ArcadeSet: Decodable, Sendable {
     let h: String?
     /// Controls other than a joystick (dial, paddle, pedal, trackball, lightgun...).
     let i: String?
+    /// Discs (from `h`) MAME has no dump of, and ones whose only dump is marked bad.
+    let u: String?
+    let q: String?
 
     var title: String { t }
     var isGame: Bool { x == nil }
@@ -259,7 +262,9 @@ enum ArcadeSets {
         }
         // Disc images (CPS3 CDs, laserdiscs): added with the games or from the game's page (ArcadeDisks).
         let disks = missingDisks(for: name, gameFolder: file.deletingLastPathComponent())
-        if !disks.isEmpty {
+        if !disks.isEmpty, disks.allSatisfy({ game.undumpedDisks.contains($0) }) {
+            lines.append("MAME has no good dump of this game's laserdisc yet, so it can't run.".localized)
+        } else if !disks.isEmpty {
             lines.append(String(format: "It also needs its disc image, %@.chd. Add it with Add CHD on the game's page, or with your games.".localized,
                                 disks.joined(separator: ".chd, ")))
         }
