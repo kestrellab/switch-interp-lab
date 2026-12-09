@@ -89,6 +89,13 @@
     {"id": "dos", "system": "DOS", "core": "dosbox_pure_libretro", "content": ["stripes-dos.zip"], "fullpath": true,
      "frames": 600, "require": ["loaded", "frames", "picture", "audio", "state"],
      "options": {"dosbox_pure_mouse_input": "virtual", "dosbox_pure_voodoo_perf": "1", "dosbox_pure_savestate": "on",
-                 "dosbox_pure_auto_mapping": "true"}}
+                 "dosbox_pure_auto_mapping": "true"}},
+    {"id": "scummvm", "system": "ScummVM (launcher)", "core": "scummvm_libretro", "content": ["scummvm-launcher.scummvm"],
+     "fullpath": true, "allow_fail": true, "require": ["loaded", "frames", "picture"],
+     "assets": {"from": "scummvm_assets", "to": "scummvm"},
+     "options": {"scummvm_pointer_device": "pointer", "scummvm_mapper_a": "RETROKE_LEFT_BUTTON",
+                 "scummvm_mapper_b": "RETROKE_RIGHT_BUTTON", "scummvm_mapper_x": "RETROK_F5", "scummvm_mapper_y": "RETROK_ESCAPE",
+                 "scummvm_mapper_select": "RETROK_PERIOD", "scummvm_mapper_start": "RETROKE_SCUMMVM_GUI",
+                 "scummvm_mapper_l": "RETROK_F1", "scummvm_mapper_r": "RETROK_SPACE"}}
   ]
 }

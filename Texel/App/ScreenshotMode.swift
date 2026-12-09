@@ -105,6 +105,13 @@ extension ScreenshotMode {
         case .c64: (384, 272, 4.0 / 3, 16, 0.17)
         case .amiga: (720, 568, 4.0 / 3, 0, 0.9)
         case .dos: (320, 200, 4.0 / 3, 0, 20)
+        // Game engines.
+        case .scummvm: (320, 200, 4.0 / 3, 0, 20)
+        case .doom: (320, 200, 4.0 / 3, 0, 12)
+        case .quake: (640, 480, 4.0 / 3, 0, 18)
+        case .wolf3d: (320, 200, 4.0 / 3, 0, 1.5)
+        case .caveStory: (320, 240, 4.0 / 3, 0, 5)
+        case .rpgMaker: (320, 240, 4.0 / 3, 0, 30)
         }
     }
 

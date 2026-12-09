@@ -297,11 +297,15 @@ enum DOSGames {
         if ext == "dosz" { return true }
         guard ext == "zip", let archive = try? Archive(url: url, accessMode: .read) else { return false }
         var program = false
+        var paths: [String] = []
         for entry in archive where entry.type == .file {
             let name = (entry.path as NSString).pathExtension.lowercased()
             if consoleOnly.contains(name) { return false }
             if name == "exe" || name == "com" || name == "bat" { program = true }
+            paths.append(entry.path)
         }
-        return program
+        // A game one of the engines runs (Doom, Quake, a ScummVM adventure, an RPG Maker game) is unpacked and played
+        // there instead (EngineGames).
+        return program && EngineGames.system(forArchiveNames: paths) == nil
     }
 }

@@ -199,6 +199,25 @@ extension GameSystem {
         // DOSBox Pure maps the pad per game from its own list of games; otherwise the pad is a joystick.
         case .dos:
             [(.b, "Button 1"), (.a, "Button 2"), (.y, "Button 3"), (.x, "Button 4")]
+        // MARK: Game engines
+        // Each core's own pad (Engines.optionDefaults for ScummVM's), named for what the buttons do.
+        case .scummvm:
+            [(.a, "Left click"), (.b, "Right click"), (.x, "Game menu (F5)"), (.y, "Escape"), (.l, "F1"), (.r, "Space"),
+             (.select, "Skip line"), (.start, "ScummVM menu")]
+        case .doom:
+            [(.y, "Use"), (.a, "Next weapon"), (.x, "Previous weapon"), (.b, "Last message"), (.l2, "Run"), (.r2, "Fire"),
+             (.l, "Quick load"), (.r, "Quick save"), (.select, "Map"), (.start, "Menu")]
+        case .quake:
+            [(.b, "Swim down"), (.a, "Strafe right"), (.x, "Strafe left"), (.y, "Swim up"), (.l, "Previous weapon"),
+             (.r, "Next weapon"), (.l2, "Jump"), (.r2, "Fire"), (.select, "Scores"), (.start, "Menu")]
+        case .wolf3d:
+            [(.a, "Fire"), (.b, "Use"), (.x, "Run"), (.y, "Status"), (.l, "Strafe left"), (.r, "Strafe right"),
+             (.l2, "Previous weapon"), (.r2, "Next weapon"), (.select, "Map"), (.start, "Menu")]
+        case .caveStory:
+            [(.b, "Jump"), (.a, "Fire"), (.l, "Previous weapon"), (.r, "Next weapon"), (.x, "Map"), (.select, "Options"),
+             (.start, "Inventory")]
+        case .rpgMaker:
+            [(.a, "OK"), (.b, "Cancel"), (.x, "Menu"), (.y, "Shift"), (.start, "Settings")]
         }
     }
 

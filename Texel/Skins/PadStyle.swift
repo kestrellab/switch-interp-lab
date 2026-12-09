@@ -239,6 +239,11 @@ struct PadStyle: Identifiable, Equatable {
             // A PC gamepad in grey: dark grey d-pad and buttons with pale numbers.
             return make(shell: [0x5A5C63, 0x33353A], corner: 40, dpad: 0x2B2C31, face: 0x2B2C31, faceText: 0xE6E7EB, key: 0x2B2C31,
                         keyText: 0xE6E7EB, label: 0xE6E7EB)
+        // MARK: Game engines
+        case .scummvm, .doom, .quake, .wolf3d, .caveStory, .rpgMaker:
+            // A plain black twin-stick pad with pale print, the same for every engine.
+            return make(shell: [0x2C2D31, 0x141416], corner: 40, dpad: 0x3A3B40, face: 0x3A3B40, faceText: 0xEDEDF0, key: 0x3A3B40,
+                        keyText: 0xEDEDF0, label: 0xD9DADF)
         }
     }
 
@@ -275,6 +280,7 @@ struct PadStyle: Identifiable, Equatable {
         case .c64: "Competition Pro"
         case .amiga: "Amiga Beige"
         case .dos: "PC Gamepad"
+        case .scummvm, .doom, .quake, .wolf3d, .caveStory, .rpgMaker: "Twin-Stick Black"
         }
     }
 
@@ -816,6 +822,47 @@ struct PadSpec {
             return PadSpec(
                 faces: diamond(top: ("4", .x), right: ("2", .a), bottom: ("1", .b), left: ("3", .y), size: 48, spread: 42),
                 keys: [])
+        // MARK: Game engines
+        // Each engine's own pad layout (its libretro core's), named for what the buttons do.
+        case .scummvm:
+            // The picture is the mouse (tap to click, two fingers or a long press to right-click); the buttons are the
+            // keys games ask for (Engines.optionDefaults). The d-pad moves the cursor.
+            return PadSpec(
+                faces: diamond(top: ("Menu", .x), right: ("Click", .a), bottom: ("Right", .b), left: ("Esc", .y), size: 46, spread: 44),
+                keys: [Key(label: "Skip line", pad: .select), Key(label: "ScummVM", pad: .start)])
+        case .doom:
+            // PrBoom's modern pad: the left stick moves and strafes, the right stick turns.
+            return PadSpec(
+                faces: diamond(top: ("Use", .y), right: ("Next", .a), bottom: ("Msg", .b), left: ("Prev", .x), size: 44, spread: 42),
+                leftShoulders: [Key(label: "Run", pad: .l2), Key(label: "Load", pad: .l)],
+                rightShoulders: [Key(label: "Fire", pad: .r2), Key(label: "Save", pad: .r)],
+                keys: [Key(label: "Map", pad: .select), Key(label: "Menu", pad: .start)], leftStick: true, rightStick: true)
+        case .quake:
+            // TyrQuake's modern pad: the left stick moves, the right stick looks.
+            return PadSpec(
+                faces: diamond(top: ("Swim ↑", .y), right: ("Strafe →", .a), bottom: ("Swim ↓", .b), left: ("Strafe ←", .x), size: 44, spread: 42),
+                leftShoulders: [Key(label: "Jump", pad: .l2), Key(label: "Prev", pad: .l)],
+                rightShoulders: [Key(label: "Fire", pad: .r2), Key(label: "Next", pad: .r)],
+                keys: [Key(label: "Scores", pad: .select), Key(label: "Menu", pad: .start)], leftStick: true, rightStick: true)
+        case .wolf3d:
+            // ECWolf: the d-pad moves and turns.
+            return PadSpec(
+                faces: diamond(top: ("Status", .y), right: ("Fire", .a), bottom: ("Use", .b), left: ("Run", .x), size: 48, spread: 44),
+                leftShoulders: [Key(label: "Strafe ←", pad: .l), Key(label: "Prev", pad: .l2)],
+                rightShoulders: [Key(label: "Next", pad: .r2), Key(label: "Strafe →", pad: .r)],
+                keys: [Key(label: "Map", pad: .select), Key(label: "Menu", pad: .start)])
+        case .caveStory:
+            // NXEngine: B jumps, A fires, L and R change weapons, X the map, Start the inventory.
+            return PadSpec(
+                faces: [Face(label: "Fire", pad: .a, x: 38, y: -10, size: 60), Face(label: "Jump", pad: .b, x: -30, y: 26, size: 60),
+                        Face(label: "Map", pad: .x, x: 0, y: -62, size: 40)],
+                leftShoulders: [Key(label: "Prev", pad: .l)], rightShoulders: [Key(label: "Next", pad: .r)],
+                keys: [Key(label: "Options", pad: .select), Key(label: "Items", pad: .start)])
+        case .rpgMaker:
+            // EasyRPG Player: A confirms, B cancels (and opens the menu), Y is Shift; Start opens the Player's settings.
+            return PadSpec(
+                faces: diamond(top: ("Shift", .y), right: ("OK", .a), bottom: ("Cancel", .b), left: ("Menu", .x), size: 48, spread: 44),
+                keys: [Key(label: "Settings", pad: .start)])
         }
     }
 }

@@ -579,13 +579,20 @@ final class EmulatorSession {
             } else if let folder = Computers.saveFolder(for: kind, game: game.id) {
                 // Home computers: saves, disk writes and the cores' own files (Computers).
                 gameSaveDirectory = try CoreSaveDirectory(folder)
+            } else if let folder = Engines.saveFolder(for: kind, game: game.id) {
+                // Game engines: each game's own saves (Engines).
+                gameSaveDirectory = try CoreSaveDirectory(folder)
             } else { gameSaveDirectory = nil }
             if kind == .blueMSX { Computers.prepareBlueMSX() }
-            coreSystemDirectory = try Computers.systemFolder(for: kind).map { try CoreSaveDirectory($0) }
-            if let problem = Computers.loadProblem(for: kind, file: fileURL) { throw LibretroError.guest(problem) }
-            // The file the core opens: a C64 game plays its own copy of its disks (Computers.c64WorkingCopy).
-            let launchURL = kind == .vice ? Computers.c64WorkingCopy(of: fileURL, in: Computers.saveFolder(for: kind, game: game.id)!) : fileURL
-            computer = kind.isComputer ? ComputerInput() : nil
+            if kind.isEngine { Engines.prepare(for: kind, saveFolder: Engines.saveFolder(for: kind, game: game.id)) }
+            coreSystemDirectory = try (Computers.systemFolder(for: kind) ?? Engines.systemFolder(for: kind)).map { try CoreSaveDirectory($0) }
+            if let problem = Computers.loadProblem(for: kind, file: fileURL) ?? Engines.loadProblem(for: kind, file: fileURL) { throw LibretroError.guest(problem) }
+            // The file the core opens: a C64 game plays its own copy of its disks (Computers.c64WorkingCopy); a Quake
+            // folder without its id1 level is opened through one (Engines.launchURL).
+            let launchURL = kind == .vice ? Computers.c64WorkingCopy(of: fileURL, in: Computers.saveFolder(for: kind, game: game.id)!)
+                : Engines.launchURL(for: kind, file: fileURL)
+            // ScummVM takes typed keys and the mouse's right button (a two-finger tap) as a computer does.
+            computer = kind.isComputer || kind == .scummvm ? ComputerInput() : nil
             if kind == .mame {
                 // MAME finds a clone's parent set, BIOS and device ROMs by name in its ROM folders, while each library game
                 // has a folder of its own: link the library's arcade sets where the core looks (ArcadeSets).

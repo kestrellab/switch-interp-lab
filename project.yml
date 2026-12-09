@@ -71,6 +71,7 @@ targets:
           - $(SRCROOT)/Cores/CemuData
           - $(SRCROOT)/Cores/armsx2_data/patches.zip
           - $(SRCROOT)/Cores/bluemsx_assets
+          - $(SRCROOT)/Cores/scummvm_assets
         outputFiles:
           - $(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/ppsspp_assets.aar
           - $(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/dolphin_assets.aar
@@ -78,6 +79,7 @@ targets:
           - $(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/CemuData
           - $(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/armsx2_patches.zip
           - $(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/bluemsx_assets.aar
+          - $(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/scummvm_assets.aar
         script: |
           set -e
           R="$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH"
@@ -95,6 +97,8 @@ targets:
           pack CemuFonts "$C/CemuData/resources/sharedFonts"
           # blueMSX's machines, databases and C-BIOS (Cores/bluemsx_assets/README.txt), unpacked by Computers.prepareBlueMSX.
           pack bluemsx_assets "$C/bluemsx_assets"
+          # ScummVM's themes, engine data and soundfont (GPL), unpacked by Engines.prepareScummVMFiles.
+          pack scummvm_assets "$C/scummvm_assets"
           # PCSX2's game patches for the PS2 core's widescreen and no-interlacing options (already compressed).
           cp "$C/armsx2_data/patches.zip" "$R/armsx2_patches.zip"
           rm -rf "$R/CemuData"
@@ -222,6 +226,26 @@ targets:
         embed: true
         link: false
       - framework: Cores/dosbox_pure_libretro.xcframework
+        embed: true
+        link: false
+      # Game engines (Tools/build_core_engines.sh on cores/engines): ScummVM, PrBoom (Doom), TyrQuake (Quake), ECWolf
+      # (Wolfenstein 3D), NXEngine (Cave Story) and EasyRPG Player (RPG Maker 2000/2003).
+      - framework: Cores/scummvm_libretro.xcframework
+        embed: true
+        link: false
+      - framework: Cores/prboom_libretro.xcframework
+        embed: true
+        link: false
+      - framework: Cores/tyrquake_libretro.xcframework
+        embed: true
+        link: false
+      - framework: Cores/ecwolf_libretro.xcframework
+        embed: true
+        link: false
+      - framework: Cores/nxengine_libretro.xcframework
+        embed: true
+        link: false
+      - framework: Cores/easyrpg_libretro.xcframework
         embed: true
         link: false
       - framework: Cores/mgba_libretro.xcframework

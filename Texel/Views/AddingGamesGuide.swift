@@ -65,6 +65,19 @@ struct AddingGamesGuide: View {
                 needs: "Nothing: games start on AROS, a free Kickstart. Some games need a real one: Kickstart 1.3 (kick34005.A500) or 3.1 (kick40068.A1200) from your own Amiga. Drag on the picture to move the mouse, tap to click."),
         Console(system: .dos, files: "ZIP of the game's folder (or the same renamed DOSZ); IMA, IMG floppy and VHD hard disk images; ISO, CUE, CHD discs; JRC PCjr cartridges",
                 needs: "Nothing. Drag on the picture to move the mouse, tap to click. A ZIP taken for another console can be moved here with Change system."),
+        // MARK: Game engines
+        Console(system: .scummvm, files: "The game's folder, or a ZIP of it: the files from your own copy of the game (MONKEY.000 and MONKEY.001, RESOURCE.MAP and RESOURCE.00x, SKY.DSK and so on). Kestrel Lab knows most games by their files; for one it doesn't, add a text file named game.scummvm holding ScummVM's id for it (monkey, sky, queen)",
+                needs: "Nothing. Tap the picture to click, tap with two fingers (or hold) to right-click, drag to drag. The keyboard button at the top of the screen types. Start opens ScummVM's menu, where games save and load. Beneath a Steel Sky, Flight of the Amazon Queen, Lure of the Temptress, Drascula and Dreamweb are free to download from scummvm.org."),
+        Console(system: .doom, files: "WAD: DOOM.WAD, DOOM2.WAD, PLUTONIA.WAD, TNT.WAD, HERETIC.WAD, HEXEN.WAD from your own copy, or Freedoom's freedoom1.wad and freedoom2.wad (a free game from freedoom.github.io). Add-on WADs go in one folder or ZIP with the WAD of the game they need",
+                needs: "Nothing: PrBoom's own data is included. The left stick moves, the right stick turns; R2 fires. Save from the game's menu, or with R (quick save) and L (quick load)."),
+        Console(system: .quake, files: "The Quake folder, or a ZIP of it, with id1/pak0.pak (and pak1.pak from the full game), or pak0.pak on its own (the shareware episode)",
+                needs: "Nothing. The left stick moves, the right stick looks; R2 fires and L2 jumps. Save from the game's menu."),
+        Console(system: .wolf3d, files: "The game's folder, or a ZIP of it: the .WL6 files (Wolfenstein 3D; .WL1 shareware), .SOD (Spear of Destiny; .SDM demo) or .N3D (Super 3-D Noah's Ark)",
+                needs: "Nothing. Save from the game's menu."),
+        Console(system: .caveStory, files: "The game's folder, or a ZIP of it: Doukutsu.exe and its data folder (the freeware game, from your own download)",
+                needs: "Nothing. The game saves on its own."),
+        Console(system: .rpgMaker, files: "An RPG Maker 2000 or 2003 game's folder, or a ZIP of it, with RPG_RT.ldb inside",
+                needs: "Nothing for games that bring all their files. A game made for the RPG Maker runtime package (RTP) shows missing pictures and sounds without it; Kestrel Lab doesn't include it. Games save in their own folder."),
     ]
 
     /// Consoles Kestrel Lab can't run yet, and why, so players know they aren't missing a setting.

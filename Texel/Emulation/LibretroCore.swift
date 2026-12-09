@@ -145,6 +145,23 @@ final class LibretroCore {
         /// The computer cores: a keyboard device, disk control and, for some, a mouse.
         var isComputer: Bool { self == .blueMSX || self == .vice || self == .puae || self == .dosboxPure }
 
+        // MARK: Game engines
+        /// Point-and-click adventures and more: ScummVM (built without its cloud, network and OpenGL parts).
+        case scummvm = "scummvm_libretro"
+        /// Doom, Doom II, Final Doom, Heretic, Hexen and Freedoom: PrBoom.
+        case prboom = "prboom_libretro"
+        /// Quake and its mission packs: TyrQuake.
+        case tyrquake = "tyrquake_libretro"
+        /// Wolfenstein 3D and Spear of Destiny: ECWolf (libretro's port, without the non-commercial MAME sound chip).
+        case ecwolf = "ecwolf_libretro"
+        /// Cave Story: NXEngine.
+        case nxengine = "nxengine_libretro"
+        /// RPG Maker 2000 and 2003 games: EasyRPG Player.
+        case easyrpg = "easyrpg_libretro"
+
+        /// The game-engine cores: each opens its game's own data files from the game's folder.
+        var isEngine: Bool { [.scummvm, .prboom, .tyrquake, .ecwolf, .nxengine, .easyrpg].contains(self) }
+
         /// PlayStation 2 has two cores. ARMSX2 is the more compatible one but needs a BIOS file from the
         /// player's own console in System/pcsx2/bios; Play! needs none, so it runs when there is no BIOS.
         static var playStation2: Kind {
@@ -220,6 +237,12 @@ final class LibretroCore {
             case .c64: .vice
             case .amiga: .puae
             case .dos: .dosboxPure
+            case .scummvm: .scummvm
+            case .doom: .prboom
+            case .quake: .tyrquake
+            case .wolf3d: .ecwolf
+            case .caveStory: .nxengine
+            case .rpgMaker: .easyrpg
             default: nil
             }
         }

@@ -42,11 +42,12 @@ extension LibretroCore.Kind {
 
     /// Cores that open the game file themselves. Their content is too large to load into memory first.
     var needsFullPath: Bool { self == .flycast || self == .vita || self == .mesen || self == .clownmdemu || self == .pceFast || self == .ngp || self == .pcsx || self == .armsx2 || self == .ppsspp || self == .play || self == .dolphin || self == .azahar
-        || self == .beetleSaturn || self == .yabause || self == .mame || self == .geolith || self == .freeintv || self == .pcfx || isComputer }
+        || self == .beetleSaturn || self == .yabause || self == .mame || self == .geolith || self == .freeintv || self == .pcfx || isComputer || isEngine }
 
     /// Cores whose console has a touch screen inside the game picture: touches on the picture reach the
     /// core as the libretro pointer device.
-    var usesPointer: Bool { self == .melonds || self == .azahar || self == .dolphin || self == .vita }
+    /// ScummVM's mouse is the finger too: a tap on the picture clicks there (Engines.optionDefaults).
+    var usesPointer: Bool { self == .melonds || self == .azahar || self == .dolphin || self == .vita || self == .scummvm }
 
     /// Where the core centres its pointer on the picture and how far half its range reaches. Measured for
     /// Dolphin on Super Mario Galaxy's file select: with the sensor bar "below the TV" the centre sits low
@@ -59,13 +60,16 @@ extension LibretroCore.Kind {
     /// Cores whose picture is not square-pixelled: the frame is shown at the aspect ratio the core
     /// reports (4:3 or 16:9 for a 640 x 528 Wii frame) instead of at its pixel size.
     var usesReportedAspect: Bool { [.flycast, .dolphin, .mesen, .mesens, .pcsx, .clownmdemu, .mupen, .beetleSaturn, .yabause, .gearsystem, .pceFast, .ngp, .wswan, .handy, .stella, .vb, .mame, .geolith, .virtualJaguar,
-                                                .prosystem, .a5200, .gearcoleco, .pcfx].contains(self) || isComputer }
+                                                .prosystem, .a5200, .gearcoleco, .pcfx].contains(self) || isComputer || isEngine }
 
     /// The device to plug into port 1 with `retro_set_controller_port_device`, for cores that start with
     /// nothing connected. Nil leaves the core's own default.
     func controllerDevice(for system: GameSystem) -> UInt32? {
         if self == .flycast || self == .armsx2 { return RetroDevice.joypad }
         if self == .pcsx { return (2 << 8) | RetroDevice.analog } // PCSX DualShock
+        // PrBoom's and TyrQuake's "modern" pad (an analog subclass): the left stick moves, the right stick turns and
+        // looks. TyrQuake reads no pad at all until one is plugged in.
+        if self == .prboom || self == .tyrquake { return (3 << 8) | RetroDevice.analog }
         guard self == .dolphin else { return nil }
         // Dolphin's ids: 1 is a GameCube pad, (3 << 8) | 1 a Wii Remote with a Nunchuk. With the Nunchuk
         // the core maps: left stick = Nunchuk stick, right stick = pointer, A = A, B = B, X = C, Y = Z,
@@ -193,6 +197,8 @@ extension LibretroCore.Kind {
             ]
         case .blueMSX, .vice, .puae, .dosboxPure:
             return Computers.optionDefaults(for: self)
+        case .scummvm, .prboom, .tyrquake, .ecwolf, .nxengine, .easyrpg:
+            return Engines.optionDefaults(for: self)
         default:
             return [:]
         }
@@ -543,7 +549,7 @@ final class GameSurfaceView: UIView {
         didSet {
             guard oldValue != tracksBothPanels else { return }
             releaseTouches(from: pointerInput)
-            isMultipleTouchEnabled = tracksBothPanels || aimsLightgun
+            isMultipleTouchEnabled = tracksBothPanels || aimsLightgun || rightClickInput != nil
         }
     }
 
@@ -553,12 +559,24 @@ final class GameSurfaceView: UIView {
         didSet {
             guard oldValue != aimsLightgun else { return }
             releaseTouches(from: pointerInput)
-            isMultipleTouchEnabled = tracksBothPanels || aimsLightgun
+            isMultipleTouchEnabled = tracksBothPanels || aimsLightgun || rightClickInput != nil
         }
     }
 
     private var frontTouch: UITouch?
     private var rearTouch: UITouch?
+
+    /// ScummVM: a second finger on the picture (or two landing together) is a right click at the cursor, through the
+    /// mouse's right button (Tools/patches/scummvm-0001). Set for ScummVM only.
+    var rightClickInput: ComputerInput? {
+        didSet {
+            guard rightClickInput !== oldValue else { return }
+            rightClicked = false
+            isMultipleTouchEnabled = tracksBothPanels || aimsLightgun || rightClickInput != nil
+        }
+    }
+    /// After a two-finger right click, touches are ignored until every finger has lifted.
+    private var rightClicked = false
 
     private func releaseTouches(from input: GameInput?) {
         if frontTouch != nil, aimsLightgun { input?.releaseGun() }
@@ -588,6 +606,17 @@ final class GameSurfaceView: UIView {
     }
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
+        if let mouse = rightClickInput {
+            if rightClicked { return }
+            if frontTouch != nil || touches.count > 1 {
+                // The right button first, so the core never takes the first finger's lift for a click.
+                mouse.click(right: true)
+                if let frontTouch { update(frontTouch, pressed: false) }
+                frontTouch = nil
+                rightClicked = true
+                return
+            }
+        }
         if aimsLightgun {
             // Two fingers landing together reload without firing; a finger added to a held one reloads too.
             if frontTouch != nil || touches.count > 1 {
@@ -617,6 +646,11 @@ final class GameSurfaceView: UIView {
     }
 
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
+        if rightClicked {
+            let down = event?.allTouches?.filter { $0.view === self && $0.phase != .ended && $0.phase != .cancelled } ?? []
+            if down.isEmpty { rightClicked = false }
+            return
+        }
         for touch in touches {
             update(touch, pressed: false)
             if touch === frontTouch { frontTouch = nil }

@@ -23,6 +23,9 @@ enum RomIdentifier {
         "unif", "fig", "swc", "bs", "sgb", "ids", "mv", "tgc", "dol",
         "z3dsx", "zcci", "zcxi", "axf", "bcci", "bcxi", "abs", "cof", "cdf", "ddp",
         "toc", "cbn", "mdf", "mds", "nrg", "zso", "isz", "img",
+        // Game engines taken as single files: Doom's WADs (by their header, `EngineGames.wadKind`) and Quake's packs. The
+        // other engines' games are folders (`EngineGames`).
+        "iwad", "pwad", "pak",
     ]).union(computerExtensions)
 
     /// Names other programs use too, taken only when the file's own header says it is a game: PlayStation executables
@@ -84,6 +87,12 @@ enum RomIdentifier {
                "d8z", "g6z", "g4z", "x6z", "m3u", "nib", "nbz", "d2m", "d4m", "tcrt"],
         .amiga: ["adf", "adz", "dms", "fdi", "hdf", "hdz", "lha", "m3u"],
         .dos: ["zip", "dosz", "iso", "chd", "cue", "img", "ima", "vhd", "jrc", "m3u"],
+        .scummvm: ["scummvm"],
+        .doom: ["wad", "iwad", "pwad"],
+        .quake: ["pak"],
+        .wolf3d: ["wl6", "wl1", "sod", "sdm", "n3d"],
+        .caveStory: ["exe"],
+        .rpgMaker: ["ldb"],
     ]
 
     /// The consoles whose engines open this kind of file, in library order.
@@ -105,7 +114,7 @@ enum RomIdentifier {
     /// Files that are never filed by their extension alone when no rule recognises them: archives that aren't arcade or
     /// DOS games are unpacked instead, markdown isn't a Mega Drive game, a package or EBOOT.BIN that isn't a Vita game
     /// isn't anything the app runs.
-    private static let neverGuessed: Set<String> = Set(["zip", "7z", "md", "pkg"]).union(sniffedExtensions)
+    private static let neverGuessed: Set<String> = Set(["zip", "7z", "md", "pkg", "pak"]).union(sniffedExtensions)
 
     static func identify(_ url: URL) -> Identification? {
         let ext = url.pathExtension.lowercased()
@@ -172,6 +181,7 @@ enum RomIdentifier {
         case "exe": return isPSXExecutable(url)
         case "o": return isLynxHomebrew(url)
         case "app": return isNCCH(url)
+        case "pak": return EngineGames.isQuakePak(url)
         // Raw disc and disk images; small .img files are boot ROMs and the like (lynxboot.img).
         case "img": return fileSize(url) >= 160 * 1024
         default: return romExtensions.contains(ext)
@@ -305,7 +315,11 @@ enum RomIdentifier {
             return (pbpIsPSP(url) ? .psp : .ps1, true)
         case "cso": return (sniffDisc(url) ?? GameIdentifier.playStationSystem(in: url) ?? .psp, true)
         case "gcm", "gcz", "tgc": return (.gamecube, true)
-        case "wbfs", "wad": return (.wii, true)
+        case "wbfs": return (.wii, true)
+        // Doom's WADs open with "IWAD" or "PWAD"; the Wii's WAD packages don't.
+        case "wad": return EngineGames.wadKind(url) == nil ? (GameSystem.wii, true) : (GameSystem.doom, true)
+        case "iwad", "pwad": return (.doom, true)
+        case "pak": return EngineGames.isQuakePak(url) ? (GameSystem.quake, true) : nil
         // A GameCube or Wii program; homebrew is mostly for the Wii.
         case "dol": return (.wii, false)
         case "rvz", "wia": return (sniffWIA(url) ?? .wii, true)
@@ -366,8 +380,13 @@ enum RomIdentifier {
         }
     }
 
-    /// Recognizes installed Vita titles and both Wii U directory layouts before collecting individual files.
+    /// Recognizes installed Vita titles, both Wii U directory layouts and the game engines' folders (`EngineGames`) before
+    /// collecting individual files.
     static func launchFile(inGameFolder folder: URL) -> URL? {
+        consoleLaunchFile(inGameFolder: folder) ?? EngineGames.game(inFolder: folder)?.launch
+    }
+
+    private static func consoleLaunchFile(inGameFolder folder: URL) -> URL? {
         let fm = FileManager.default
         let items = (try? fm.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
         if items.contains(where: { $0.lastPathComponent == "eboot.bin" }), VitaContent.inFolder(folder) != nil {

@@ -19,10 +19,21 @@ enum GameSystem: String, Codable, CaseIterable, Identifiable {
     /// MSX2+ software (blueMSX); then the Commodore 64 (VICE), the Amiga (PUAE) and DOS (DOSBox Pure).
     case msx, c64, amiga, dos
 
+    // MARK: Game engines
+    /// Kept in their own block after the computers: games that run on a re-creation of their own engine rather than on an
+    /// emulated machine. ScummVM (point-and-click adventures), Doom (PrBoom), Quake (TyrQuake), Wolfenstein 3D (ECWolf),
+    /// Cave Story (NXEngine) and RPG Maker 2000/2003 (EasyRPG Player). The player brings the game's data files.
+    case scummvm, doom, quake, wolf3d, caveStory, rpgMaker
+
+    /// Game engines: the game is its own data files, played on a re-creation of its engine.
+    var isEngine: Bool { [.scummvm, .doom, .quake, .wolf3d, .caveStory, .rpgMaker].contains(self) }
     /// Home computers: a keyboard (on screen or attached), disks to change, and for some a mouse.
     var isComputer: Bool { [.msx, .c64, .amiga, .dos].contains(self) }
     /// Computers whose games are played with a mouse as often as a joystick: a drag on the picture moves it.
     var usesMouse: Bool { self == .amiga || self == .dos }
+    /// Systems with a keyboard, on screen or attached: the computers, and ScummVM, whose games ask for names and save
+    /// titles and take keys of their own.
+    var hasKeyboard: Bool { isComputer || self == .scummvm }
 
     var id: String { rawValue }
 
@@ -87,6 +98,12 @@ enum GameSystem: String, Codable, CaseIterable, Identifiable {
         case .c64: "Commodore 64"
         case .amiga: "Amiga"
         case .dos: "DOS"
+        case .scummvm: "ScummVM"
+        case .doom: "Doom"
+        case .quake: "Quake"
+        case .wolf3d: "Wolfenstein 3D"
+        case .caveStory: "Cave Story"
+        case .rpgMaker: "RPG Maker"
         }
     }
 
@@ -136,13 +153,19 @@ enum GameSystem: String, Codable, CaseIterable, Identifiable {
         case .c64: "C64"
         case .amiga: "AMIGA"
         case .dos: "DOS"
+        case .scummvm: "SCUMM"
+        case .doom: "DOOM"
+        case .quake: "QUAKE"
+        case .wolf3d: "WOLF3D"
+        case .caveStory: "CAVE"
+        case .rpgMaker: "RPGM"
         }
     }
 
     /// Two-stop gradient. Systems are spread across the brand's own arc of the hue wheel (teal through blue and
     /// violet to rose), so covers sit together and no system borrows its maker's colours.
     var colors: [Color] {
-        let hue = GameSystem.computerHues[self] ?? 0.47 + 0.48 * (GameSystem.hueIndex[self] ?? 0) / Double(GameSystem.firstConsoles.count - 1)
+        let hue = GameSystem.computerHues[self] ?? GameSystem.engineHues[self] ?? 0.47 + 0.48 * (GameSystem.hueIndex[self] ?? 0) / Double(GameSystem.firstConsoles.count - 1)
         return [
             Color(hue: hue, saturation: 0.62, brightness: 1.0),
             Color(hue: min(hue + 0.07, 1), saturation: 0.86, brightness: 0.50),
@@ -173,6 +196,8 @@ enum GameSystem: String, Codable, CaseIterable, Identifiable {
             if system == .jaguar || GameSystem.secondBatch.contains(system) { continue }
             // The computers have their own warm hues (below), off the consoles' arc.
             if system.isComputer { continue }
+            // So do the game engines (below).
+            if system.isEngine { continue }
             guard let index = GameSystem.firstConsoles.firstIndex(of: system) else { waiting.append(system); continue }
             spread(upTo: Double(index))
             result[system] = Double(index)
@@ -194,6 +219,9 @@ enum GameSystem: String, Codable, CaseIterable, Identifiable {
     /// family and adding them moved no console's colour.
     private static let computerHues: [GameSystem: Double] = [.msx: 0.075, .c64: 0.11, .amiga: 0.145, .dos: 0.18]
 
+    /// The game engines sit between the computers' amber and the consoles' teal, in lime to green, as one family.
+    private static let engineHues: [GameSystem: Double] = [.scummvm: 0.215, .doom: 0.245, .quake: 0.275, .wolf3d: 0.305, .caveStory: 0.335, .rpgMaker: 0.365]
+
     /// Width over height of this system's retail box, so a row of its box scans needs almost no cropping.
     var boxAspect: CGFloat {
         switch self {
@@ -214,10 +242,13 @@ enum GameSystem: String, Codable, CaseIterable, Identifiable {
         case .pokemonMini: 0.78
         // Computer games came in upright boxes (or big-box PC boxes, about as tall).
         case .msx, .c64, .amiga, .dos: 0.71
+        // Big-box PC games, upright.
+        case .scummvm, .doom, .quake, .wolf3d, .caveStory, .rpgMaker: 0.71
         }
     }
 
-    var supportsSaveStates: Bool { self != .wiiu && self != .vita && self != .nintendoSwitch }
+    /// ScummVM, TyrQuake, NXEngine and EasyRPG Player keep no save states: their games save in their own menus.
+    var supportsSaveStates: Bool { self != .wiiu && self != .vita && self != .nintendoSwitch && ![.scummvm, .quake, .caveStory, .rpgMaker].contains(self) }
 
     /// Continuous capture is enabled only on lightweight cores. New cores start with it off.
     var supportsRewind: Bool {

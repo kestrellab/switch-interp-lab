@@ -189,6 +189,9 @@ struct MappingSceneView: UIViewRepresentable {
             // Home computers: a joystick, drawn as the simplest pad.
             case .msx, .c64, .amiga: .nintendo
             case .dos: .superNintendo
+            // Game engines: a twin-stick pad for the shooters, a four-button one for the rest.
+            case .doom, .quake: .playStation
+            case .scummvm, .wolf3d, .caveStory, .rpgMaker: .superNintendo
             }
         }
 

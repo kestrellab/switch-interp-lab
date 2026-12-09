@@ -52,6 +52,8 @@ actor GameIdentifier {
         // Home computers: MSX cartridges by checksum; disks, tapes and DOS folders are named from the file.
         case .msx: ("metadat/no-intro/Microsoft - MSX.dat", .checksum)
         case .c64, .amiga, .dos: nil
+        // Game engines: games are named from their folders.
+        case .scummvm, .doom, .quake, .wolf3d, .caveStory, .rpgMaker: nil
         }
     }
 

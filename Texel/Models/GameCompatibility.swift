@@ -90,6 +90,8 @@ struct GameCompatibility: Decodable, Equatable {
         // Home computers: the list names their games by title.
         case .msx, .c64, .amiga, .dos:
             return []
+        case .scummvm, .doom, .quake, .wolf3d, .caveStory, .rpgMaker:
+            return []
         }
     }
 

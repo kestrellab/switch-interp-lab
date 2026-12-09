@@ -74,6 +74,7 @@ python3 Tools/boot-tests/run.py --runner build/boot_runner --udid "$udid" --only
 | `stripes.a26`, `stripes.sms`, `stripes.nds.gz` | Atari 2600, Master System, Nintendo DS | colour stripes (and a tone on 2600 and Master System), written for these tests | `content/make_homebrew.py` (the source) | CC0-1.0 |
 | `stripes.a78.gz`, `stripes.a52.gz`, `blank.min.gz` | Atari 7800, Atari 5200, Pokémon Mini | colour stripes and a tone (7800, 5200); an empty cartridge on which PokeMini's free BIOS shows its logo (Pokémon Mini), written for these tests | `content/make_homebrew.py` (the source) | CC0-1.0 |
 | `stripes-msx.rom`, `stripes-c64.prg`, `stripes-amiga.adf.gz`, `stripes-dos.zip` | MSX (on C-BIOS), Commodore 64, Amiga (on AROS), DOS | colour stripes and text (and a SID tone on the C64), written for these tests | `content/make_computers.py` (the source; the ADF is committed gzipped) | CC0-1.0 |
+| `scummvm-launcher.scummvm` | ScummVM | a ScummVM hook file naming no installed game, so the core opens its own launcher | written for these tests | CC0-1.0 |
 
 The GPL programs are unchanged binaries from their authors' releases; their complete source is at the linked
 repositories (240p-test-mini at tag v0.23; 240pTestSuite on GitHub), and the GPL text is in
@@ -81,6 +82,10 @@ repositories (240p-test-mini at tag v0.23; 240pTestSuite on GitHub), and the GPL
 
 ## Not covered yet, and how to extend
 
+- **Game engines**: ScummVM is tested on its launcher (no game). PrBoom, TyrQuake, ECWolf, NXEngine and EasyRPG Player
+  have no test: each needs a whole game's data (an IWAD with maps, textures and sprites; Quake's compiled progs.dat
+  and pak; Wolfenstein's VSWAP and maps; Cave Story's Doukutsu.exe; an RPG Maker database and maps), which can't be
+  generated small, and the free games that exist (Freedoom, the Cave Story freeware) aren't committed here.
 - **N64 (Mupen64Plus-Next)**: the test is `allow_fail`. With the libdragon ROM the core asks for OpenGL ES 3, gets it,
   and then never returns from its first `retro_run` (also with the LLE RSP, so it is not libdragon's own RSP
   microcode). Not yet known whether it is the harness, libdragon's boot code (mupen reports an unknown CIC and

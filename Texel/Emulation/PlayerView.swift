@@ -75,6 +75,7 @@ private struct GameScreenSurface: UIViewRepresentable {
 
         view.tracksBothPanels = vitaUsesBothPanels && session.input.system == .vita
         view.aimsLightgun = session.usesLightgun
+        view.rightClickInput = acceptsTouch && session.input.system == .scummvm ? session.computer : nil
         view.pointerInput = acceptsTouch && (session.input.system != .vita || session.phase == .running) ? session.input : nil
     }
 }
@@ -366,7 +367,7 @@ struct PlayerView: View {
             // Simulator convenience: arrows, Z = B, X = A, A/S = L/R, Return = Start, Tab = Select, Escape = menu.
             guard !showCheats else { return .ignored }
             // A computer takes every key as itself (ControllerManager.onRawKey); Command-Escape opens the menu there.
-            if game.system.isComputer { return .ignored }
+            if game.system.hasKeyboard { return .ignored }
             let button: RetroPad? = switch press.key {
             case .upArrow: .up
             case .downArrow: .down
@@ -521,7 +522,7 @@ struct PlayerView: View {
                     .accessibilityLabel(showJaguarKeypad ? "Hide keypad" : "Show keypad")
                     .accessibilityIdentifier("jaguar.keypad.toggle")
                 }
-                if game.system.isComputer {
+                if game.system.hasKeyboard {
                     Button { withAnimation(.easeOut(duration: 0.15)) { showComputerKeyboard.toggle() } } label: {
                         Image(systemName: showComputerKeyboard ? "keyboard.fill" : "keyboard")
                             .font(.system(size: 15, weight: .bold))
@@ -562,7 +563,7 @@ struct PlayerView: View {
                 .transition(.opacity)
             }
             Spacer()
-            if game.system.isComputer && showComputerKeyboard, let computer = session.computer {
+            if game.system.hasKeyboard && showComputerKeyboard, let computer = session.computer {
                 ComputerKeyboard(system: game.system, input: computer)
                     .frame(maxWidth: 940)
                     .padding(.bottom, 8)
@@ -1283,7 +1284,7 @@ struct PlayerView: View {
             }
         }
 
-        if game.system.isComputer {
+        if game.system.hasKeyboard {
             // Every key of a hardware keyboard goes to the computer while it plays. Command-Escape (or Command-M) opens
             // the menu, since Escape is the computer's own key; in the menu the keys move through it as usual.
             pad.onRawKey = { key, pressed in

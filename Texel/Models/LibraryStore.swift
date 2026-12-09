@@ -141,7 +141,7 @@ final class LibraryStore {
     /// a known arcade ROM. Reads at most 4 MB per suspect file. Call off the main thread.
     static func suspectedArcadeChips(in games: [Game], fileURL: (Game) -> URL) -> [Game] {
         games.filter { game in
-            guard !game.isDemo, game.system != .arcade, !game.system.isComputer else { return false }
+            guard !game.isDemo, game.system != .arcade, !game.system.isComputer, !game.system.isEngine else { return false }
             let file = fileURL(game)
             guard ["bin", "rom", ""].contains(file.pathExtension.lowercased()) || RomIdentifier.looksLikeROMChip(file),
                   RomIdentifier.identify(file)?.isGuess != false else { return false }

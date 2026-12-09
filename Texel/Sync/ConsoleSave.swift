@@ -78,6 +78,15 @@ struct ConsoleSave {
                  path: [.extensionOf(["d64", "d71", "d81", "g64", "x64"])], singleFile: true),
             Self(id: "amiga-save", title: "Amiga disk save", root: "MemoryCards/Amiga/" + id, path: [.extensionOf(["adf"])], singleFile: true),
             Self(id: "dos-save", title: "DOS save", root: "MemoryCards/DOS/" + id, path: [.extensionOf(["zip"])], singleFile: true),
+            // MARK: Game engines
+            // Each engine's own save files (Engines.saveFolder): ScummVM's (monkey.s01), PrBoom's and TyrQuake's in a
+            // folder named after the WAD or game folder (doom2/prbmsav0.dsg, id1/s0.sav), ECWolf's and NXEngine's
+            // (profile.dat). EasyRPG Player saves beside the game in its library folder (Save01.lsd).
+            Self(id: "scummvm-save", title: "ScummVM save", root: "MemoryCards/ScummVM/" + id, path: [.name], singleFile: true),
+            Self(id: "doom-save", title: "Doom save", root: "MemoryCards/Doom/" + id, path: [.name, .name], singleFile: true),
+            Self(id: "quake-save", title: "Quake save", root: "MemoryCards/Quake/" + id, path: [.name, .name], singleFile: true),
+            Self(id: "wolf3d-save", title: "Wolfenstein 3D save", root: "MemoryCards/Wolf3D/" + id, path: [.name], singleFile: true),
+            Self(id: "cavestory-save", title: "Cave Story save", root: "MemoryCards/CaveStory/" + id, path: [.name], singleFile: true),
         ]
     }
 

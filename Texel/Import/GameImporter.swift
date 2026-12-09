@@ -478,7 +478,9 @@ final class ImportSession {
                 result.problems.append(ArcadeSets.installNote(for: item.primary))
                 continue
             }
-            guard let identified = RomIdentifier.identify(item.primary) else {
+            // A game engine's folder is known by the folder as a whole (EngineGames); anything else by its file.
+            let engine = item.root.flatMap(EngineGames.game(inFolder:)).map { RomIdentifier.Identification(system: $0.system, isGuess: false, choices: []) }
+            guard let identified = engine ?? RomIdentifier.identify(item.primary) else {
                 result.problems.append(String(format: "%@: Kestrel Lab can't tell which console %@ is for, and none of its engines can open it as it is.".localized,
                                               source, item.primary.lastPathComponent))
                 continue
@@ -509,7 +511,13 @@ final class ImportSession {
             let arcade = system == .arcade ? ArcadeSets.set(for: item.primary) : nil
             // Neo Geo cartridges: MAME's title for a file named after its set (mslug.neo), else the .neo header's name.
             let neoGeoTitle = system == .neoGeo ? NeoGeo.title(of: item.primary) : nil
-            var title = vita?.title ?? arcade?.title ?? neoGeoTitle ?? item.root.map(RomIdentifier.cleanTitle(fromFolder:)) ?? RomIdentifier.cleanTitle(from: item.primary)
+            // A game folder unpacked straight into the scratch folder (an engine game's ZIP holding its files at the top) is
+            // named after the ZIP.
+            let unpackedHere = item.root.map { $0.standardizedFileURL.path == folder.standardizedFileURL.path } == true
+            let sourceName = URL(fileURLWithPath: source).deletingPathExtension().lastPathComponent
+            var title = vita?.title ?? arcade?.title ?? neoGeoTitle
+                ?? (unpackedHere ? RomIdentifier.cleanTitle(from: URL(fileURLWithPath: source)) : item.root.map(RomIdentifier.cleanTitle(fromFolder:)))
+                ?? RomIdentifier.cleanTitle(from: item.primary)
             if system == .nintendoSwitch, item.root == nil, SwitchPackage.isComplete(item.primary) == false {
                 result.problems.append(String(format: "%@ is incomplete or damaged: it's shorter than its own header says. Copy it again, or dump it again.".localized, source))
                 continue
@@ -537,7 +545,8 @@ final class ImportSession {
             result.games.append(StagedGame(
                 title: title,
                 // For arcade games, MAME's title: the cover art database names its pictures that way.
-                originalName: vita?.title ?? arcade?.title ?? neoGeoTitle ?? item.root?.lastPathComponent ?? item.primary.deletingPathExtension().lastPathComponent,
+                originalName: vita?.title ?? arcade?.title ?? neoGeoTitle ?? (unpackedHere ? sourceName : item.root?.lastPathComponent)
+                    ?? item.primary.deletingPathExtension().lastPathComponent,
                 system: system, primary: item.primary, extras: item.extras, root: item.root, sizeBytes: size,
                 source: source, isDuplicate: false, include: true, switchUpdateFor: updateFor, switchAddOn: addOn, n3dsPackageFor: packageFor,
                 systemChoices: identified.choices))

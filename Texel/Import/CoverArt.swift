@@ -273,6 +273,13 @@ actor CoverArt {
         case .c64: "Commodore_-_64"
         case .amiga: "Commodore_-_Amiga"
         case .dos: "DOS"
+        // Game engines: the libretro database's own collections for each.
+        case .scummvm: "ScummVM"
+        case .doom: "DOOM"
+        case .quake: "Quake"
+        case .wolf3d: "Wolfenstein_3D"
+        case .caveStory: "Cave_Story"
+        case .rpgMaker: "RPG_Maker"
         }
     }
 
