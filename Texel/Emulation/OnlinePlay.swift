@@ -49,7 +49,7 @@ enum OnlinePlay {
         var help: String {
             switch self {
             case .dreamcast:
-                "When a game dials out, Flycast's DCNet service connects it to the community servers. Known to work: Phantasy Star Online (ver. 1 and 2), Quake III Arena, ChuChu Rocket!, Alien Front Online, Daytona USA, 4x4 Evolution, Starlancer, Planet Ring and the 2K sports games. In the game's own network settings, any dial-up login works (DCNet suggests flycast1 / password). Some games ask for their own sign-up on the server."
+                "When a game dials out, Flycast's DCNet service connects it to the community servers. Known to work: Phantasy Star Online (ver. 1 and 2), Quake III Arena, ChuChu Rocket!, Alien Front Online, Daytona USA and about 60 more listed at flyca.st. In the game's own network settings, any dial-up login works (DCNet suggests flycast1 / password). Some games ask for their own sign-up on the server."
             case .psp:
                 "Ad hoc games (Monster Hunter Freedom Unite, Tekken 6, GTA Liberty City and Vice City Stories, Dissidia, Ridge Racer and more) meet other players on the server you pick; popular servers relay the traffic, so no router setup is needed. Every player must pick the same server. Infrastructure games (WipEout Pure and Pulse, MotorStorm Arctic Edge, Medal of Honor Heroes, SOCOM Fireteam Bravo, Syphon Filter Dark Mirror, Metal Gear Solid Portable Ops, OutRun 2006, EA sports titles) use the revival servers PPSSPP lists for each game. Choose a nickname others won't mistake for someone else."
             case .nintendoSwitch:
