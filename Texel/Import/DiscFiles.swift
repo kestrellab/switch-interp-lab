@@ -64,6 +64,9 @@ enum DiscFiles {
                 if isTOC { continue }
                 if !isCue, !isGDI, file.pathExtension.lowercased() == "ccd" {
                     for image in try cloneCDFiles(of: file) where visited.insert(image).inserted { result.append(image) }
+                } else if !isCue, !isGDI, file.pathExtension.lowercased() == "mds" {
+                    let image = try sibling(of: file, ext: "mdf")
+                    if visited.insert(image).inserted { result.append(image) }
                 } else if !isCue, !isGDI, isDescriptor(file) { try visit(file) }
             }
         }
