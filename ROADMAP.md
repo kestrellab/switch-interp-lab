@@ -82,7 +82,7 @@ Ideas to add over time, in the order agreed. Checked items are done; the rest ar
 
 ## Combined builds
 - [x] Build 95: build 85 + HD textures, small gaps, Picture in Picture, library, teal tint
-- [ ] Build 99: build 95 + more RetroAchievements + TV mode (building)
+- [x] Build 99 (= app ca397e9): build 95 + more RetroAchievements + TV mode
 - [ ] In progress: game engines (ScummVM, Doom, Quake, Wolf3D, Cave Story, EasyRPG), 20 more consoles, 13 more home computers, MK8 longer fusion, CPS3 NVRAM
 
 ## Next
