@@ -35,7 +35,7 @@
      "options": {"melonds_console_mode": "DS", "melonds_touch_mode": "Touch", "melonds_screen_layout": "Top/Bottom",
                  "melonds_use_fw_settings": "disabled"}},
     {"id": "jaguar", "system": "Atari Jaguar (HLE BIOS)", "core": "virtualjaguar_libretro", "content": ["jaguar-jag_ball.j64.gz"],
-     "allow_fail": true, "require": ["loaded", "frames", "picture", "audio", "state", "state_same"],
+     "require": ["loaded", "frames", "picture", "audio", "state", "state_same"],
      "options": {"virtualjaguar_bios": "disabled", "virtualjaguar_usefastblitter": "enabled",
                  "virtualjaguar_risc_idle_skip": "enabled", "virtualjaguar_enhancement_profile": "performance",
                  "virtualjaguar_internal_resolution": "1x", "virtualjaguar_true_color": "disabled",
