@@ -16,8 +16,12 @@ struct HomeView: View {
     @State private var quickRowWidth: CGFloat = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @FocusState private var barSearchFocused: Bool
+    @AppStorage("library.sort") private var sortRaw = LibrarySort.title.rawValue
+    @State private var filter = LibraryFilter()
+    @State private var naming: CollectionNameRequest?
 
-    private var games: [Game] { library.games(in: system, matching: query) }
+    private var sort: LibrarySort { LibrarySort(rawValue: sortRaw) ?? .title }
+    private var games: [Game] { library.games(in: system, matching: query, sort: sort, filter: filter) }
     private var compact: Bool { verticalSizeClass == .compact }
 
     var body: some View {
@@ -82,6 +86,12 @@ struct HomeView: View {
             }
             // White reads on every part of the gradient; the mint accent does not.
             .tint(.white)
+            .collectionNamePrompt($naming) { id in if case .create(adding: nil) = naming { filter.collection = id } }
+            // Year, genre and players for games added since the last look (one game at a time, in the background).
+            .task(id: library.games.count) { library.fillMissingFacts() }
+            .onChange(of: library.collections) {
+                if let id = filter.collection, !library.collections.contains(where: { $0.id == id }) { filter.collection = nil }
+            }
         }
         .sheet(item: $directLaunchApp) { item in Group { DirectLaunchSheet(app: item) }.texelEnvironment() }
     }
@@ -298,16 +308,33 @@ struct HomeView: View {
         let subtitle = String(format: "%lld across %lld systems".localized, library.games.count, library.systemsInLibrary.count)
         return VStack(alignment: .leading, spacing: 14) {
             if compact {
-                header(system?.name ?? "All games", "\(games.count)")
+                HStack {
+                    header(system?.name ?? "All games", "\(games.count)")
+                    Spacer(minLength: 0)
+                    organizeMenu.padding(.trailing, 20)
+                }
             } else {
-                header("Your games", subtitle)
+                HStack {
+                    header("Your games", subtitle)
+                    Spacer(minLength: 0)
+                    organizeMenu.padding(.trailing, 20)
+                }
                 systemChips
+                if !library.collections.isEmpty { collectionChips }
             }
 
             if games.isEmpty {
-                Text(query.isEmpty ? "No games for this system yet." : "No games match \"\(query)\".")
-                    .foregroundStyle(.secondary)
-                    .padding(.horizontal, 20)
+                Group {
+                    if !query.isEmpty {
+                        Text("No games match \"\(query)\".")
+                    } else if filter.collection != nil || filter.isNarrowing {
+                        Text("No games here yet. Add games to a collection from their long-press menu or their page.")
+                    } else {
+                        Text("No games for this system yet.")
+                    }
+                }
+                .foregroundStyle(.secondary)
+                .padding(.horizontal, 20)
             }
 
             gameGrid.padding(.horizontal, 20)
@@ -352,6 +379,7 @@ struct HomeView: View {
                     Button { library.toggleFavorite(game) } label: {
                         Label(game.isFavorite ? "Remove favorite" : "Favorite", systemImage: "star")
                     }
+                    CollectionMenu(game: game) { naming = .create(adding: game.id) }
                     Menu("Change system") {
                         ForEach(GameSystem.tabOrder) { item in
                             Button(item.name) { library.setSystem(item, for: game) }
@@ -361,6 +389,97 @@ struct HomeView: View {
                 }
             }
         }
+    }
+
+    /// The player's collections as chips under the console chips; a long press renames or deletes one.
+    private var collectionChips: some View {
+        ScrollView(.horizontal) {
+            HStack(spacing: 8) {
+                Image(systemName: "rectangle.stack").foregroundStyle(.secondary).accessibilityHidden(true)
+                ForEach(library.collections) { collection in
+                    chip(collection.name, selected: filter.collection == collection.id) {
+                        filter.collection = filter.collection == collection.id ? nil : collection.id
+                    }
+                    .contextMenu {
+                        Button { naming = .rename(collection.id) } label: { Label("Rename", systemImage: "pencil") }
+                        Button(role: .destructive) { library.deleteCollection(collection.id) } label: {
+                            Label("Delete collection", systemImage: "trash")
+                        }
+                    }
+                }
+                chip("+", selected: false) { naming = .create(adding: nil) }
+                    .accessibilityLabel("New collection")
+            }
+            .padding(.horizontal, 20)
+        }
+        .scrollIndicators(.hidden)
+    }
+
+    /// Sort order, filters (genre, players, decade, favorites) and collections, in one button beside the header.
+    private var organizeMenu: some View {
+        Menu {
+            Picker(selection: $sortRaw) {
+                ForEach(LibrarySort.allCases) { item in
+                    Label(item.label.localized, systemImage: item.symbol).tag(item.rawValue)
+                }
+            } label: { Label("Sort by", systemImage: "arrow.up.arrow.down") }
+            .pickerStyle(.menu)
+
+            Menu {
+                Picker("Collection", selection: $filter.collection) {
+                    Text("All games").tag(GameCollection.ID?.none)
+                    ForEach(library.collections) { collection in
+                        Text(collection.name).tag(GameCollection.ID?.some(collection.id))
+                    }
+                }
+                Divider()
+                Button { naming = .create(adding: nil) } label: { Label("New collection…", systemImage: "plus") }
+                if let id = filter.collection {
+                    Button { naming = .rename(id) } label: { Label("Rename collection", systemImage: "pencil") }
+                    Button(role: .destructive) { library.deleteCollection(id) } label: { Label("Delete collection", systemImage: "trash") }
+                }
+            } label: { Label("Collections", systemImage: "rectangle.stack") }
+
+            Section("Filter") {
+                Toggle(isOn: $filter.favoritesOnly) { Label("Favorites", systemImage: "star") }
+                let genres = library.genresInLibrary
+                if !genres.isEmpty {
+                    Picker(selection: $filter.genre) {
+                        Text("Any genre").tag(String?.none)
+                        ForEach(genres, id: \.self) { Text($0).tag(String?.some($0)) }
+                    } label: { Label("Genre", systemImage: "theatermasks") }
+                    .pickerStyle(.menu)
+                }
+                Picker(selection: $filter.minPlayers) {
+                    Text("Any number").tag(Int?.none)
+                    ForEach([2, 3, 4], id: \.self) { count in
+                        Text(String(format: "%lld or more players".localized, count)).tag(Int?.some(count))
+                    }
+                } label: { Label("Players", systemImage: "person.2") }
+                .pickerStyle(.menu)
+                let decades = library.decadesInLibrary
+                if !decades.isEmpty {
+                    Picker(selection: $filter.decade) {
+                        Text("Any year").tag(Int?.none)
+                        ForEach(decades, id: \.self) { decade in Text(verbatim: "\(decade)s").tag(Int?.some(decade)) }
+                    } label: { Label("Released", systemImage: "calendar") }
+                    .pickerStyle(.menu)
+                }
+                if filter.isNarrowing {
+                    Button(role: .destructive) {
+                        let collection = filter.collection
+                        filter = LibraryFilter()
+                        filter.collection = collection
+                    } label: { Label("Clear filters", systemImage: "xmark") }
+                }
+            }
+        } label: {
+            Image(systemName: filter.isNarrowing ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle")
+                .font(.title3)
+                .foregroundStyle(.white)
+                .frame(minWidth: 36, minHeight: 36)
+        }
+        .accessibilityLabel("Sort and filter")
     }
 
     private func chip(_ title: String, selected: Bool, action: @escaping () -> Void) -> some View {
