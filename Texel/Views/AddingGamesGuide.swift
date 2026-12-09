@@ -33,7 +33,7 @@ struct AddingGamesGuide: View {
         Console(system: .wonderSwan, files: "WS, WSC", needs: "Nothing."),
         Console(system: .virtualBoy, files: "VB, VBOY", needs: "Nothing. Games show flat, one eye's picture, in the console's red."),
         Console(system: .lynx, files: "LNX, LYX", needs: "Nothing. A boot ROM from your own Lynx (lynxboot.img) is used when you add it."),
-        Console(system: .jaguar, files: "J64, JAG (a .rom, .abs or .bin can be moved here with Change system)",
+        Console(system: .jaguar, files: "J64, JAG, Jaguar CD as BIN/CUE (a .rom, .abs or .bin can be moved here with Change system)",
                 needs: "Nothing: the engine has its own stand-in BIOS. Cartridges only, not the Jaguar CD. The keypad is the keypad button at the top of the screen."),
         Console(system: .atari2600, files: "A26 (a .bin can be moved here with Change system)", needs: "Nothing."),
         Console(system: .pcEngine, files: "PCE; BIN/CUE, CHD, CCD/IMG for CD-ROM² games", needs: "Nothing for HuCards. CD-ROM² games need a System Card from your own console (syscard3.pce)."),
@@ -56,6 +56,12 @@ struct AddingGamesGuide: View {
         Console(system: .pcfx, files: "BIN/CUE, CCD/IMG (a CHD can be moved here from PC Engine with Change system)",
                 needs: "The BIOS from your own PC-FX (pcfx.rom, 1 MB)."),
         Console(system: .pokemonMini, files: "MIN", needs: "Nothing: the engine has a free BIOS."),
+    ]
+
+    /// Consoles Kestrel Lab can't run yet, and why, so players know they aren't missing a setting.
+    private static let notYet: [(String, String)] = [
+        ("3DO", "The only 3DO emulator includes code whose licence doesn't allow commercial use, so it can't ship in Kestrel Lab."),
+        ("Sega 32X", "Both 32X emulators that run well are for non-commercial use only. MAME's 32X support is marked not working and would be too slow without JIT."),
     ]
 
     var body: some View {
@@ -88,6 +94,19 @@ struct AddingGamesGuide: View {
                     }
                     .padding(.vertical, 2)
                 }
+            }
+            Section {
+                ForEach(Self.notYet, id: \.0) { name, reason in
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(name.localized).font(.body.weight(.semibold))
+                        Text(reason.localized).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    }
+                    .padding(.vertical, 2)
+                }
+            } header: {
+                Text("Not available yet")
+            } footer: {
+                Text("Each can be added once an emulator with a suitable licence exists.")
             }
         }
         .navigationTitle("Adding games")

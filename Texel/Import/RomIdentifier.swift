@@ -82,6 +82,9 @@ enum RomIdentifier {
             if let tracks = try? DiscFiles.companions(of: url), tracks.contains(where: isSaturnDisc) { return .saturn }
             // PC-FX discs open, like PC Engine CDs, with an audio track; their first data track carries the PC-FX mark.
             if isPCFXCue(url) { return .pcfx }
+            // Jaguar CD discs are written as audio tracks only (the game data sits in the second session's audio
+            // tracks), which no other disc console here does.
+            if isJaguarCD(cueTrackTypes(url)) { return .jaguar }
             if startsWithAudioThenData(cueTrackTypes(url)) { return .pcEngine }
             if let type = cueTrackTypes(url).first, type.hasPrefix("MODE1"), let first = (try? DiscFiles.companions(of: url))?.first,
                hasNeoGeoBootFile(first, sectorBytes: type.hasSuffix("2048") ? 2048 : 2352) { return .neoGeoCD }
@@ -277,6 +280,11 @@ enum RomIdentifier {
             }
         }
         return false
+    }
+
+    /// Every track audio, and more than one: a Jaguar CD (a music CD has nothing else either, but isn't a game).
+    private static func isJaguarCD(_ types: [String]) -> Bool {
+        types.count > 1 && types.allSatisfy { $0 == "AUDIO" }
     }
 
     private static func startsWithAudioThenData(_ types: [String]) -> Bool {
