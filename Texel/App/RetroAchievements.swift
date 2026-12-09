@@ -125,11 +125,15 @@ final class RetroAchievements {
         case .colecoVision: 44
         case .pcfx: 49
         case .pokemonMini: 24
+        // Home computers: MSX (blueMSX) and DOS (DOSBox Pure). RetroAchievements has no Commodore 64 or Amiga sets.
+        case .msx: 29
+        case .dos: 26
         default: nil
         }
     }
 
-    static let supportedSystems: [GameSystem] = [.atari2600, .colecoVision, .nes, .sg1000, .masterSystem, .atari7800, .snes, .pcEngine, .gb, .lynx, .jaguar, .gameGear, .virtualBoy, .gbc, .ngp, .wonderSwan, .gba, .genesis, .segaCD, .saturn, .pcfx, .n64, .ps1, .nds, .psp, .dreamcast, .neoGeoCD, .pokemonMini]
+    static let supportedSystems: [GameSystem] = [.atari2600, .colecoVision, .nes, .sg1000, .masterSystem, .atari7800, .snes, .pcEngine, .gb, .lynx, .jaguar, .gameGear, .virtualBoy, .gbc, .ngp, .wonderSwan, .gba, .genesis, .segaCD, .saturn, .pcfx, .n64, .ps1, .nds, .psp, .dreamcast, .neoGeoCD, .pokemonMini,
+                                                  .msx, .dos]
 
     private init() {
         kra_init(Self.send, Self.event)

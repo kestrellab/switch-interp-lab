@@ -186,6 +186,9 @@ struct MappingSceneView: UIViewRepresentable {
             case .wii, .wiiu: .wiiRemote
             case .genesis, .segaCD, .saturn, .jaguar, .arcade, .neoGeo, .neoGeoCD: .genesis
             case .gb, .gbc, .gba, .nds, .n3ds, .psp, .vita, .gameGear, .lynx, .ngp, .wonderSwan: .handheld
+            // Home computers: a joystick, drawn as the simplest pad.
+            case .msx, .c64, .amiga: .nintendo
+            case .dos: .superNintendo
             }
         }
 

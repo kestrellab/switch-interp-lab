@@ -131,6 +131,8 @@ struct PlayerView: View {
     @State private var showQuickRewind = false
     /// The Jaguar's on-screen keypad (JaguarKeypad), opened from the keypad button.
     @State private var showJaguarKeypad = false
+    /// The home computers' on-screen keyboard (`ComputerKeyboard`).
+    @State private var showComputerKeyboard = false
     @State private var hingeClosed: Bool?
     @State private var hingePartiallyOpen = false
     /// Texel shares a landscape screen with another app (Split View on an iPad or the open iPhone Duo).
@@ -362,6 +364,8 @@ struct PlayerView: View {
         .onKeyPress(phases: [.down, .up]) { press in
             // Simulator convenience: arrows, Z = B, X = A, A/S = L/R, Return = Start, Tab = Select, Escape = menu.
             guard !showCheats else { return .ignored }
+            // A computer takes every key as itself (ControllerManager.onRawKey); Command-Escape opens the menu there.
+            if game.system.isComputer { return .ignored }
             let button: RetroPad? = switch press.key {
             case .upArrow: .up
             case .downArrow: .down
@@ -473,6 +477,12 @@ struct PlayerView: View {
         return GameScreenView(session: session, acceptsTouch: game.system == .vita ? true : nil,
                               screenName: game.system == .vita ? "Vita touch screen" : (game.system == .n3ds ? "3DS display" : nil))
             .frame(width: fills ? available.width : size.width * scale, height: fills ? available.height : size.height * scale)
+            // The Amiga's and DOS games' mouse: the picture is a touchpad.
+            .overlay {
+                if game.system.usesMouse, let computer = session.computer {
+                    ComputerMouseSurface(input: computer, unitsPerPoint: size.width / max(1, fills ? available.width : size.width * scale))
+                }
+            }
             // While the core boots, the game's screen shows the loading view (never the controls around it).
             .overlay { if session.phase == .idle { GameLoadingView(game: game) } }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -510,6 +520,17 @@ struct PlayerView: View {
                     .accessibilityLabel(showJaguarKeypad ? "Hide keypad" : "Show keypad")
                     .accessibilityIdentifier("jaguar.keypad.toggle")
                 }
+                if game.system.isComputer {
+                    Button { withAnimation(.easeOut(duration: 0.15)) { showComputerKeyboard.toggle() } } label: {
+                        Image(systemName: showComputerKeyboard ? "keyboard.fill" : "keyboard")
+                            .font(.system(size: 15, weight: .bold))
+                            .frame(width: 40, height: 40)
+                            .background(.black.opacity(0.45), in: Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(showComputerKeyboard ? "Hide keyboard" : "Show keyboard")
+                    .accessibilityIdentifier("computer.keyboard.toggle")
+                }
                 if pad.isConnected, game.system.rewindAvailable {
                     Button(action: openQuickRewind) {
                         Image(systemName: "backward.fill")
@@ -540,6 +561,12 @@ struct PlayerView: View {
                 .transition(.opacity)
             }
             Spacer()
+            if game.system.isComputer && showComputerKeyboard, let computer = session.computer {
+                ComputerKeyboard(system: game.system, input: computer)
+                    .frame(maxWidth: 940)
+                    .padding(.bottom, 8)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
             if session.screenEffectSlowdown {
                 ScreenEffectSlowdownBanner(turnOff: turnOffScreenEffect, keep: keepScreenEffect,
                                            timeOut: { withAnimation { session.dismissScreenEffectSlowdown() } })
@@ -619,7 +646,12 @@ struct PlayerView: View {
                 menuRow(.rewind, "Saves", "clock.arrow.circlepath")
             }
             if session.discCount > 1 {
-                menuRow(.disc, String(format: "Switch disc · %lld of %lld".localized, session.discNumber, session.discCount), "opticaldisc")
+                if game.system.isComputer {
+                    // Computers take floppy disks (a .m3u lists them): the same swap, with the computer's word for it.
+                    menuRow(.disc, String(format: "Change disk · %lld of %lld".localized, session.discNumber, session.discCount), "externaldrive")
+                } else {
+                    menuRow(.disc, String(format: "Switch disc · %lld of %lld".localized, session.discNumber, session.discCount), "opticaldisc")
+                }
             }
             // Quick switches as small symbol buttons side by side; their names are for VoiceOver.
             HStack(spacing: 6) {
@@ -866,7 +898,11 @@ struct PlayerView: View {
         case .rewind:
             openRewind()
         case .disc:
-            show(session.switchDisc() ? String(format: "Disc %lld inserted".localized, session.discNumber) : "Couldn’t switch discs")
+            if game.system.isComputer {
+                show(session.switchDisc() ? String(format: "Disk %lld inserted".localized, session.discNumber) : "Couldn’t change disks")
+            } else {
+                show(session.switchDisc() ? String(format: "Disc %lld inserted".localized, session.discNumber) : "Couldn’t switch discs")
+            }
         case .fastForward:
             // 2× is free. 4× is part of Pro: going past 2× offers it once a session, from the paused menu.
             if pro.isPro {
@@ -1246,6 +1282,26 @@ struct PlayerView: View {
             }
         }
 
+        if game.system.isComputer {
+            // Every key of a hardware keyboard goes to the computer while it plays. Command-Escape (or Command-M) opens
+            // the menu, since Escape is the computer's own key; in the menu the keys move through it as usual.
+            pad.onRawKey = { key, pressed in
+                if !pressed { session.computer?.setHardwareKey(key, down: false) }
+                guard !showMenu, !showRewind, !showQuickRewind, !showCheats, layoutDraft == nil else { return false }
+                let keys = GCKeyboard.coalesced?.keyboardInput
+                let command = keys?.button(forKeyCode: .leftGUI)?.isPressed == true || keys?.button(forKeyCode: .rightGUI)?.isPressed == true
+                if command && (key == .escape || key == .keyM) {
+                    if pressed {
+                        session.computer?.releaseAll()
+                        toggleMenu()
+                    }
+                    return true
+                }
+                if pressed { session.computer?.setHardwareKey(key, down: true) }
+                return true
+            }
+        }
+
         if game.system.supportsAutoSave {
             autoSaveTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { _ in tickAutoSave() }
         }
@@ -1285,6 +1341,7 @@ struct PlayerView: View {
         session.stop()
         pad.pop("player")
         pad.onRawMenu = nil
+        pad.onRawKey = nil
         pad.onRewindShortcut = nil
         pad.suppressNavigation = false
     }

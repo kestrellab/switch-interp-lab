@@ -222,6 +222,23 @@ struct PadStyle: Identifiable, Equatable {
             // The blue Pokémon Mini: grey A, B and C, a dark grey d-pad.
             return make(shell: [0x4C7FD0, 0x2C5AA6], corner: 30, dpad: 0x3A3C44, face: 0xB9BBC2, faceText: 0x24252A,
                         key: 0x3A3C44, label: 0xFFFFFF)
+        // MARK: Home computers
+        case .msx:
+            // A black MSX joystick: grey stick, red triggers, pale print.
+            return make(shell: [0x2A2A2E, 0x111113], corner: 26, dpad: 0x3A3B40, face: 0xC8312B, key: 0x6E6F75, keyText: 0xEDEDF0,
+                        label: 0xD9DADF)
+        case .c64:
+            // The Competition Pro: black body, red fire buttons, a black stick on a grey base.
+            return make(shell: [0x2B2B2F, 0x121214], corner: 30, dpad: 0x1C1C1F, face: 0xD02F2A, key: 0x8E8F95, keyText: 0x1E1E22,
+                        label: 0xC9CACF)
+        case .amiga:
+            // Amiga beige: the case's warm off-white, a dark stick, red fire, blue-grey keys.
+            return make(shell: [0xE4DFD3, 0xC7C1B2], corner: 30, dpad: 0x2E2E33, face: 0xC8312B, key: 0x7E8798, keyText: 0xFFFFFF,
+                        label: 0x4B4F5C)
+        case .dos:
+            // A PC gamepad in grey: dark grey d-pad and buttons with pale numbers.
+            return make(shell: [0x5A5C63, 0x33353A], corner: 40, dpad: 0x2B2C31, face: 0x2B2C31, faceText: 0xE6E7EB, key: 0x2B2C31,
+                        keyText: 0xE6E7EB, label: 0xE6E7EB)
         }
     }
 
@@ -254,6 +271,10 @@ struct PadStyle: Identifiable, Equatable {
         case .colecoVision, .atari5200, .atari7800: "Carbon Black"
         case .pcfx: "Classic White"
         case .pokemonMini: "Blue"
+        case .msx: "Joystick"
+        case .c64: "Competition Pro"
+        case .amiga: "Amiga Beige"
+        case .dos: "PC Gamepad"
         }
     }
 
@@ -775,6 +796,26 @@ struct PadSpec {
                 keys: [Key(label: "−", pad: .select), Key(label: "+", pad: .start)]
                     + (system == .wiiu ? [Key(label: "L3", pad: .l3), Key(label: "R3", pad: .r3), Key(label: PadSpec.Key.swapScreens, pad: nil)] : []),
                 leftStick: true, rightStick: true)
+        // MARK: Home computers
+        // The keyboard is the keyboard button at the top of the screen (ComputerKeyboard).
+        case .msx:
+            return PadSpec(
+                faces: [Face(label: "B", pad: .b, x: -38, y: 22, size: 60), Face(label: "A", pad: .a, x: 38, y: -10, size: 60)],
+                keys: [])
+        case .c64:
+            // One fire button, Space beside it; F1 and Return, which most games start with.
+            return PadSpec(
+                faces: [Face(label: "Fire", pad: .b, x: -30, y: 22, size: 72), Face(label: "Space", pad: .x, x: 50, y: -22, size: 50)],
+                keys: [Key(label: "F1", pad: .select), Key(label: "Return", pad: .start)])
+        case .amiga:
+            return PadSpec(
+                faces: [Face(label: "Fire", pad: .b, x: -30, y: 22, size: 72), Face(label: "Fire 2", pad: .a, x: 50, y: -22, size: 50)],
+                leftShoulders: [Key(label: "Left click", pad: .l2)], rightShoulders: [Key(label: "Right click", pad: .r2)],
+                keys: [Key(label: "Esc", pad: .select), Key(label: "Return", pad: .start)])
+        case .dos:
+            return PadSpec(
+                faces: diamond(top: ("4", .x), right: ("2", .a), bottom: ("1", .b), left: ("3", .y), size: 48, spread: 42),
+                keys: [])
         }
     }
 }

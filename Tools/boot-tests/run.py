@@ -75,7 +75,7 @@ def run_test(test, args, work):
     if "assets" in test:
         # LibretroKind.bundledAssets: support files the core expects in the system folder.
         shutil.copytree(os.path.join(ROOT, "Cores", test["assets"]["from"]),
-                        os.path.join(folder, "system", test["assets"]["to"]), symlinks=True)
+                        os.path.join(folder, "system", test["assets"]["to"]), symlinks=True, dirs_exist_ok=True)
     command = list(args.spawn) + [
         os.path.abspath(args.runner), "--core", binary, "--content", content,
         "--frames", str(test["frames"]), "--state-frames", str(test["state_frames"]),

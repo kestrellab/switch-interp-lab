@@ -70,6 +70,14 @@ struct ConsoleSave {
             Self(id: "neogeo-save", title: "Neo Geo save", root: "MemoryCards/NeoGeo/" + id, path: [.extensionOf(["nv", "srm", "mcr", "brm"])], singleFile: true),
             // PokeMini's copy of the console's EEPROM.
             Self(id: "pokemini-save", title: "Pokémon Mini save", root: "MemoryCards/PokemonMini/" + id, path: [.extensionOf(["eep"])], singleFile: true),
+            // MARK: Home computers
+            // blueMSX's cartridge SRAM; the C64's own copies of its disks, which games save to (Computers.c64WorkingCopy);
+            // PUAE's redirected floppy writes; DOSBox Pure's save of the game's changed files (.pure.zip).
+            Self(id: "msx-save", title: "MSX save", root: "MemoryCards/MSX/" + id, path: [.name], singleFile: true),
+            Self(id: "c64-disk", title: "Commodore 64 disk", root: "MemoryCards/C64/" + id + "/Disks",
+                 path: [.extensionOf(["d64", "d71", "d81", "g64", "x64"])], singleFile: true),
+            Self(id: "amiga-save", title: "Amiga disk save", root: "MemoryCards/Amiga/" + id, path: [.extensionOf(["adf"])], singleFile: true),
+            Self(id: "dos-save", title: "DOS save", root: "MemoryCards/DOS/" + id, path: [.extensionOf(["zip"])], singleFile: true),
         ]
     }
 

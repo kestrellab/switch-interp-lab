@@ -200,6 +200,11 @@ actor CoverArt {
         case .n3ds: "Nintendo_-_Nintendo_3DS"
         case .nintendoSwitch: "Nintendo_-_Nintendo_Switch"
         case .wiiu: "Nintendo_-_Wii_U"
+        // Home computers. MSX2 games have their own folder (Microsoft_-_MSX2), which this doesn't search.
+        case .msx: "Microsoft_-_MSX"
+        case .c64: "Commodore_-_64"
+        case .amiga: "Commodore_-_Amiga"
+        case .dos: "DOS"
         }
     }
 

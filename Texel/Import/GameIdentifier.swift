@@ -49,6 +49,9 @@ actor GameIdentifier {
         case .pokemonMini: ("metadat/no-intro/Nintendo - Pokemon Mini.dat", .checksum)
         // The PC-FX list is keyed by serial, which the discs don't carry where the importer can read it.
         case .pcfx: nil
+        // Home computers: MSX cartridges by checksum; disks, tapes and DOS folders are named from the file.
+        case .msx: ("metadat/no-intro/Microsoft - MSX.dat", .checksum)
+        case .c64, .amiga, .dos: nil
         }
     }
 

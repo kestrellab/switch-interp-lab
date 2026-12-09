@@ -70,12 +70,14 @@ targets:
           - $(SRCROOT)/Cores/dolphin_assets
           - $(SRCROOT)/Cores/CemuData
           - $(SRCROOT)/Cores/armsx2_data/patches.zip
+          - $(SRCROOT)/Cores/bluemsx_assets
         outputFiles:
           - $(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/ppsspp_assets.aar
           - $(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/dolphin_assets.aar
           - $(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/CemuFonts.aar
           - $(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/CemuData
           - $(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/armsx2_patches.zip
+          - $(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/bluemsx_assets.aar
         script: |
           set -e
           R="$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH"
@@ -91,6 +93,8 @@ targets:
           pack ppsspp_assets "$C/ppsspp_assets"
           pack dolphin_assets "$C/dolphin_assets"
           pack CemuFonts "$C/CemuData/resources/sharedFonts"
+          # blueMSX's machines, databases and C-BIOS (Cores/bluemsx_assets/README.txt), unpacked by Computers.prepareBlueMSX.
+          pack bluemsx_assets "$C/bluemsx_assets"
           # PCSX2's game patches for the PS2 core's widescreen and no-interlacing options (already compressed).
           cp "$C/armsx2_data/patches.zip" "$R/armsx2_patches.zip"
           rm -rf "$R/CemuData"
@@ -204,6 +208,20 @@ targets:
         embed: true
         link: false
       - framework: Cores/pokemini_libretro.xcframework
+        embed: true
+        link: false
+      # Home computers (Tools/build_core_extra.sh computers on cores/computers): blueMSX (MSX), VICE x64sc (Commodore
+      # 64), PUAE (Amiga) and DOSBox Pure (DOS).
+      - framework: Cores/bluemsx_libretro.xcframework
+        embed: true
+        link: false
+      - framework: Cores/vice_x64sc_libretro.xcframework
+        embed: true
+        link: false
+      - framework: Cores/puae_libretro.xcframework
+        embed: true
+        link: false
+      - framework: Cores/dosbox_pure_libretro.xcframework
         embed: true
         link: false
       - framework: Cores/mgba_libretro.xcframework

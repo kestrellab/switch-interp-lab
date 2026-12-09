@@ -12,6 +12,8 @@ enum SystemFile: String, CaseIterable, Identifiable {
     case neoGeoBIOS, neoGeoCDBIOS
     /// The second batch of consoles.
     case intellivisionBIOS, colecoBIOS, atari5200BIOS, atari7800BIOS, pcfxBIOS, pokemonMiniBIOS
+    // Home computers: both optional (C-BIOS and AROS start games without them).
+    case msxBIOS, amigaKickstart
 
     var id: String { rawValue }
 
@@ -39,6 +41,8 @@ enum SystemFile: String, CaseIterable, Identifiable {
         case .atari7800BIOS: .atari7800
         case .pcfxBIOS: .pcfx
         case .pokemonMiniBIOS: .pokemonMini
+        case .msxBIOS: .msx
+        case .amigaKickstart: .amiga
         }
     }
 
@@ -69,6 +73,8 @@ enum SystemFile: String, CaseIterable, Identifiable {
         case .atari7800BIOS: "BIOS (7800 BIOS (U).rom)"
         case .pcfxBIOS: "BIOS (pcfx.rom)"
         case .pokemonMiniBIOS: "BIOS (bios.min)"
+        case .msxBIOS: "MSX2+ BIOS"
+        case .amigaKickstart: "Kickstart"
         }
     }
 
@@ -111,11 +117,13 @@ enum SystemFile: String, CaseIterable, Identifiable {
         case .atari7800BIOS: "Not needed: games start without it. The original from your own 7800 (4 KB, or 16 KB for a PAL console) shows the Atari logo first, but it refuses to start homebrew that Atari's check doesn't accept."
         case .pcfxBIOS: "Needed for PC-FX games: the 1 MB BIOS from your own PC-FX."
         case .pokemonMiniBIOS: "Not needed: Kestrel Lab's engine includes a free replacement. The 4 KB original from your own Pokémon Mini shows the console's own start-up."
+        case .msxBIOS: "Only for disks and tapes: cartridges run on C-BIOS, a free MSX BIOS included with Kestrel Lab. Three files from your own MSX2+, with blueMSX's names: MSX2P.rom, MSX2PEXT.rom and PANASONICDISK.rom."
+        case .amigaKickstart: "Not needed: games start on AROS, a free replacement. Some games only run on the real one, from your own Amiga: Kickstart 1.3 (kick34005.A500) for floppy games, 3.1 (kick40068.A1200) for WHDLoad and hard disk games."
         }
     }
 
     var allowsMultiple: Bool { self == .ps2BIOS || self == .dsBIOS || self == .ps1BIOS || self == .saturnBIOS || self == .pceSystemCard || self == .n3dsSeeds || self == .arcadeBIOS
-        || self == .neoGeoBIOS || self == .neoGeoCDBIOS || self == .intellivisionBIOS }
+        || self == .neoGeoBIOS || self == .neoGeoCDBIOS || self == .intellivisionBIOS || self == .msxBIOS || self == .amigaKickstart }
     var contentTypes: [UTType] { self == .switchFirmware ? [.folder, .zip] : [.item] }
 
     // MARK: Where each file lives
@@ -176,6 +184,8 @@ enum SystemFile: String, CaseIterable, Identifiable {
         case .atari7800BIOS: return names(Self.system) { ["7800 BIOS (U).rom", "7800 BIOS (E).rom"].contains($0) }
         case .pcfxBIOS: return file(Self.system.appending(path: "pcfx.rom"))
         case .pokemonMiniBIOS: return file(Self.system.appending(path: "bios.min"))
+        case .msxBIOS: return Computers.installedMSXBIOS
+        case .amigaKickstart: return Computers.installedKickstarts
         }
     }
 
@@ -342,6 +352,24 @@ enum SystemFile: String, CaseIterable, Identifiable {
                     throw ImportError.wrongFile(String(format: "%@ isn't a Pokémon Mini BIOS. That dump is exactly 4 KB.".localized, url.lastPathComponent))
                 }
                 try Self.publish(Data(contentsOf: url), to: Self.system.appending(path: "bios.min"))
+            case .msxBIOS:
+                // By blueMSX's name, any case; a 32 KB file can only be the MSX2+ BIOS itself.
+                let lower = url.lastPathComponent.lowercased()
+                let size = Self.size(url)
+                guard let index = Computers.msxBIOSNames.firstIndex(where: { $0.lowercased() == lower }) ?? (size == 32 << 10 ? 0 : nil) else {
+                    throw ImportError.wrongFile(String(format: "Kestrel Lab can't tell which MSX2+ ROM %@ is. Name it MSX2P.rom (32 KB), MSX2PEXT.rom (16 KB) or PANASONICDISK.rom (16 KB), then add it again.".localized, url.lastPathComponent))
+                }
+                guard size == Computers.msxBIOSSizes[index] else {
+                    throw ImportError.wrongFile(String(format: "%@ isn't the right size for %@.".localized, url.lastPathComponent, Computers.msxBIOSNames[index]))
+                }
+                try Self.publish(Data(contentsOf: url), to: Computers.msxROMFolder.appending(path: Computers.msxBIOSNames[index]))
+            case .amigaKickstart:
+                // By its name or checksum; otherwise by size, as the 1.3 (256 KB) or 3.1 A1200 (512 KB) Kickstart.
+                let size = Self.size(url)
+                guard let name = Computers.kickstartName(for: url) ?? (size == 256 << 10 ? "kick34005.A500" : size == 512 << 10 ? "kick40068.A1200" : nil) else {
+                    throw ImportError.wrongFile(String(format: "%@ isn't a Kickstart ROM. Those dumps are 256 KB or 512 KB; encrypted Amiga Forever ROMs can't be used.".localized, url.lastPathComponent))
+                }
+                try Self.publish(Data(contentsOf: url), to: Self.system.appending(path: name))
             }
         }
         BIOSFolder.changed()
@@ -380,6 +408,8 @@ enum SystemFile: String, CaseIterable, Identifiable {
         case .atari5200BIOS: try? fm.removeItem(at: Self.system.appending(path: "5200.rom"))
         case .pcfxBIOS: try? fm.removeItem(at: Self.system.appending(path: "pcfx.rom"))
         case .pokemonMiniBIOS: try? fm.removeItem(at: Self.system.appending(path: "bios.min"))
+        case .msxBIOS: for name in installed { try? fm.removeItem(at: Computers.msxROMFolder.appending(path: name)) }
+        case .amigaKickstart: for name in installed { try? fm.removeItem(at: Self.system.appending(path: name)) }
         }
     }
 
@@ -509,7 +539,7 @@ struct SystemFilesView: View {
 
     private let leftSystems: [GameSystem] = [.nintendoSwitch, .wiiu, .ps2]
     private let rightSystems: [GameSystem] = [.n3ds, .nds, .ps1, .saturn, .gba, .masterSystem, .gameGear, .pcEngine, .lynx, .arcade, .neoGeo, .neoGeoCD,
-                                              .intellivision, .colecoVision, .atari5200, .atari7800, .pcfx, .pokemonMini]
+                                              .intellivision, .colecoVision, .atari5200, .atari7800, .pcfx, .pokemonMini, .msx, .amiga]
 
     var body: some View {
         AdaptiveForm {

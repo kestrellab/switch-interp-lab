@@ -151,6 +151,8 @@ extension SystemFile {
         case .vitaKeys: return existing([Self.vitaKeysFile])
         case .arcadeBIOS: return existing(installed.map { ArcadeSets.biosFolder.appending(path: $0) })
         case .neoGeoBIOS, .neoGeoCDBIOS: return existing(installed.map { NeoGeo.systemFolder.appending(path: $0) })
+        // blueMSX reads its BIOS from its own Machines/Shared Roms folder, not the shared System folder.
+        case .msxBIOS: return existing(installed.map { Computers.msxROMFolder.appending(path: $0) })
         default:
             // BIOS files kept in the shared System folder under the names `installed` lists.
             return existing(installed.map { Self.system.appending(path: $0) })

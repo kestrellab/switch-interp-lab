@@ -100,6 +100,11 @@ extension ScreenshotMode {
         case .atari7800: (320, 223, 4.0 / 3, 0, 0.05)
         case .pcfx: (256, 240, 4.0 / 3, 0, 500)
         case .pokemonMini: (96, 64, 3.0 / 2, 4, 0.5)
+        // Home computers.
+        case .msx: (256, 192, 4.0 / 3, 16, 0.1)
+        case .c64: (384, 272, 4.0 / 3, 16, 0.17)
+        case .amiga: (720, 568, 4.0 / 3, 0, 0.9)
+        case .dos: (320, 200, 4.0 / 3, 0, 20)
         }
     }
 

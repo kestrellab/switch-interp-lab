@@ -73,6 +73,7 @@ python3 Tools/boot-tests/run.py --runner build/boot_runner --udid "$udid" --only
 | `jaguar-jag_ball.j64.gz` | Atari Jaguar | `jag_ball` from JaguarDemos by Bastian Schick (42Bastian), the demo Virtual Jaguar's own CI boots under its HLE BIOS | https://codeberg.org/42Bastian/JaguarDemos at commit 36afa5572757471470b7a12ff1d856648d47591f (`jag_ball/jag_ball.j64`, source `jag_ball_68k.S` beside it) | Unlicense (public domain; asks for credit), in `content/LICENSE-JaguarDemos-Unlicense.txt` |
 | `stripes.a26`, `stripes.sms`, `stripes.nds.gz` | Atari 2600, Master System, Nintendo DS | colour stripes (and a tone on 2600 and Master System), written for these tests | `content/make_homebrew.py` (the source) | CC0-1.0 |
 | `stripes.a78.gz`, `stripes.a52.gz`, `blank.min.gz` | Atari 7800, Atari 5200, Pokémon Mini | colour stripes and a tone (7800, 5200); an empty cartridge on which PokeMini's free BIOS shows its logo (Pokémon Mini), written for these tests | `content/make_homebrew.py` (the source) | CC0-1.0 |
+| `stripes-msx.rom`, `stripes-c64.prg`, `stripes-amiga.adf.gz`, `stripes-dos.zip` | MSX (on C-BIOS), Commodore 64, Amiga (on AROS), DOS | colour stripes and text (and a SID tone on the C64), written for these tests | `content/make_computers.py` (the source; the ADF is committed gzipped) | CC0-1.0 |
 
 The GPL programs are unchanged binaries from their authors' releases; their complete source is at the linked
 repositories (240p-test-mini at tag v0.23; 240pTestSuite on GitHub), and the GPL text is in

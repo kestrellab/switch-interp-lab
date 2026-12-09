@@ -29,6 +29,8 @@ enum RetroDevice {
     static let pointer: UInt32 = 6
     /// The keyboard; Virtual Jaguar reads the Jaguar keypad from its number row (`GameInput.keypadKey`).
     static let keyboard: UInt32 = 3
+    /// The mouse: relative movement and buttons. Only the computer cores read it (`ComputerInput`).
+    static let mouse: UInt32 = 2
     static let joypadMask: UInt32 = 256
 }
 
@@ -38,7 +40,7 @@ extension LibretroCore.Kind {
 
     /// Cores that open the game file themselves. Their content is too large to load into memory first.
     var needsFullPath: Bool { self == .flycast || self == .vita || self == .mesen || self == .clownmdemu || self == .pceFast || self == .ngp || self == .pcsx || self == .armsx2 || self == .ppsspp || self == .play || self == .dolphin || self == .azahar
-        || self == .beetleSaturn || self == .yabause || self == .mame || self == .geolith || self == .freeintv || self == .pcfx }
+        || self == .beetleSaturn || self == .yabause || self == .mame || self == .geolith || self == .freeintv || self == .pcfx || isComputer }
 
     /// Cores whose console has a touch screen inside the game picture: touches on the picture reach the
     /// core as the libretro pointer device.
@@ -55,7 +57,7 @@ extension LibretroCore.Kind {
     /// Cores whose picture is not square-pixelled: the frame is shown at the aspect ratio the core
     /// reports (4:3 or 16:9 for a 640 x 528 Wii frame) instead of at its pixel size.
     var usesReportedAspect: Bool { [.flycast, .dolphin, .mesen, .mesens, .pcsx, .clownmdemu, .mupen, .beetleSaturn, .yabause, .gearsystem, .pceFast, .ngp, .wswan, .handy, .stella, .vb, .mame, .geolith, .virtualJaguar,
-                                                .prosystem, .a5200, .gearcoleco, .pcfx].contains(self) }
+                                                .prosystem, .a5200, .gearcoleco, .pcfx].contains(self) || isComputer }
 
     /// The device to plug into port 1 with `retro_set_controller_port_device`, for cores that start with
     /// nothing connected. Nil leaves the core's own default.
@@ -187,6 +189,8 @@ extension LibretroCore.Kind {
                 // (R3 taps), which a phone doesn't need: fingers touch the bottom screen directly.
                 "citra_analog_function": "c_stick",
             ]
+        case .blueMSX, .vice, .puae, .dosboxPure:
+            return Computers.optionDefaults(for: self)
         default:
             return [:]
         }
@@ -237,6 +241,9 @@ extension LibretroCore.Kind {
             // Its VR option (on by default) would hand both eyes to a frontend that shows stereo; this one doesn't.
             return ["vb_3dmode": "anaglyph", "vb_anaglyph_preset": "disabled", "vb_color_mode": "black & red",
                     "vb_vr": "disabled", "vb_right_analog_to_digital": "enabled"]
+        case .puae:
+            // AROS without a Kickstart of the player's own (Computers).
+            return Computers.optionDefaults(for: self, file: file)
         default:
             return [:]
         }
@@ -456,10 +463,12 @@ enum LibretroHost {
             }, get_sensor_input: { port, id in WiiPhoneMotion.shared.value(port: port, id: id) })
             data.storeBytes(of: sensors, as: retro_sensor_interface.self)
             return true
-        case 57 where kind == .dolphin: // GET_DISK_CONTROL_INTERFACE_VERSION
+        case 57 where kind == .dolphin || kind?.isComputer == true: // GET_DISK_CONTROL_INTERFACE_VERSION
             data?.storeBytes(of: UInt32(1), as: UInt32.self)
             return data != nil
-        case 58 where kind == .dolphin, 13 where kind == .pcsx: // RETRO_ENVIRONMENT_SET_DISK_CONTROL_INTERFACE
+        // The extended interface starts with the basic one's fields, which are all this reads. The computers' disks
+        // (a .m3u of floppies) change through it too.
+        case 58 where kind == .dolphin || kind?.isComputer == true, 13 where kind == .pcsx || kind?.isComputer == true: // RETRO_ENVIRONMENT_SET_DISK_CONTROL_INTERFACE
             guard let data else { return false }
             discs = data.load(as: retro_disk_control_callback.self)
             return true

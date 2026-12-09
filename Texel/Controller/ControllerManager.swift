@@ -59,6 +59,9 @@ final class ControllerManager {
     @ObservationIgnored var editingNativeInput = false
     /// When set, the player receives the Menu button's press and release itself (tap is Start, hold opens the menu).
     @ObservationIgnored var onRawMenu: ((Bool) -> Void)?
+    /// While a home computer game plays, a hardware keyboard's keys (pressed and released) go here first; returning true
+    /// keeps the key from the app's own shortcuts. Nil everywhere else.
+    @ObservationIgnored var onRawKey: ((GCKeyCode, Bool) -> Bool)?
     @ObservationIgnored var onRewindShortcut: (() -> Void)? {
         didSet { rewindHold?.cancel() }
     }
@@ -212,7 +215,9 @@ final class ControllerManager {
     /// A hardware keyboard drives the same commands as a controller: arrows, Return, Escape, M, F and the bracket keys.
     private func bindKeyboard() {
         GCKeyboard.coalesced?.keyboardInput?.keyChangedHandler = { [weak self] _, _, key, pressed in
-            guard pressed, self?.editingNativeInput == false else { return }
+            guard self?.editingNativeInput == false else { return }
+            if let raw = self?.onRawKey, raw(key, pressed) { return }
+            guard pressed else { return }
             let command: PadCommand? = switch key {
             case .upArrow: .up
             case .downArrow: .down

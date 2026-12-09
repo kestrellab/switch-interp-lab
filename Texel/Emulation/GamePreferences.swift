@@ -93,6 +93,10 @@ struct GamePreferences: Codable, Equatable {
     /// Frames the game runs ahead out of sight to answer buttons sooner (`RunAhead`). Nil follows Settings' default.
     var runAhead: RunAhead?
 
+    // Home computers.
+    /// Commodore 64: the controller is the joystick in port 1 instead of port 2. Most games read port 2, some port 1.
+    var c64JoystickPortOne: Bool?
+
     func profile(global: PerformanceProfile = .global()) -> PerformanceProfile { performanceProfile ?? global }
 
     func usesMetalFX(for system: GameSystem, global: PerformanceProfile = .global()) -> Bool {
@@ -157,6 +161,7 @@ struct GamePreferences: Codable, Equatable {
         }
         if system == .psp, hdTextures == true { result["ppsspp_texture_replacement"] = "enabled" }
         if system == .n3ds, hdTextures == true { result["citra_custom_textures"] = "enabled" }
+        if system == .c64, c64JoystickPortOne == true { result["vice_joyport"] = "1" }
         return result
     }
 }
@@ -166,6 +171,8 @@ struct GamePreferencesView: View {
         case performanceProfile, aspect, smooth, resolution, wiiuScreens, dualLayout, dsSwap, dsBook, ps2EEFloat, ps2GSQueue, ps2Speedups, tv, dsTopScreenOnTV, touchPlayerOne, wiiController, switchController, profile, controls
         case gameLanguage, screenEffect, runAhead
         case widescreen, noInterlacing, hdTextures, texturePack, metalFX
+        // Home computers.
+        case c64JoystickPort
         var id: Self { self }
         var title: String {
             switch self {
@@ -195,6 +202,7 @@ struct GamePreferencesView: View {
             case .gameLanguage: "Game language"
             case .screenEffect: "Screen effect"
             case .runAhead: "Run-ahead"
+            case .c64JoystickPort: "Joystick in port 1"
             }
         }
     }
@@ -261,6 +269,7 @@ struct GamePreferencesView: View {
         if game.system.supportsTouchMultiplayer { rows.append(.touchPlayerOne) }
         if game.system == .wii { rows.append(.wiiController) }
         if game.system == .nintendoSwitch { rows.append(.switchController) }
+        if game.system == .c64 { rows.append(.c64JoystickPort) }
         return rows + [.profile, .controls]
     }
 
@@ -434,6 +443,11 @@ struct GamePreferencesView: View {
                 }
             case .controls:
                 Button(item.title.localized) { showTouchControls = true }
+            case .c64JoystickPort:
+                Toggle(isOn: Binding(get: { preferences.c64JoystickPortOne == true }, set: { preferences.c64JoystickPortOne = $0 ? true : nil })) {
+                    Text(item.title.localized)
+                    Text("Most Commodore 64 games read the joystick in port 2. Turn this on for one that reads port 1. Applies the next time you start this game.")
+                }
             case .widescreen:
                 Toggle(isOn: Binding(get: { preferences.widescreen == true }, set: { preferences.widescreen = $0 ? true : nil })) {
                     Text(item.title.localized)
@@ -748,6 +762,7 @@ struct GamePreferencesView: View {
             case .hdTextures: preferences.hdTextures = preferences.hdTextures == true ? nil : true
             case .metalFX: preferences.metalFX = !usesMetalFX
             case .texturePack: importingPack = true
+            case .c64JoystickPort: preferences.c64JoystickPortOne = preferences.c64JoystickPortOne == true ? nil : true
             }
         case .left, .right:
             let forward = command == .right
@@ -767,6 +782,7 @@ struct GamePreferencesView: View {
             case .noInterlacing: preferences.noInterlacing = forward ? true : nil
             case .hdTextures: preferences.hdTextures = forward ? true : nil
             case .metalFX: preferences.metalFX = forward
+            case .c64JoystickPort: preferences.c64JoystickPortOne = forward ? true : nil
             }
         default: break
         }

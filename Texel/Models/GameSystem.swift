@@ -14,6 +14,16 @@ enum GameSystem: String, Codable, CaseIterable, Identifiable {
     /// `tabOrder`, and their colours are placed by hand in `hueIndex`.
     case intellivision, colecoVision, atari5200, atari7800, pcfx, pokemonMini
 
+    // MARK: Home computers
+    /// Kept in their own block after every console: keyboards, disks and mice rather than pads. MSX covers MSX, MSX2 and
+    /// MSX2+ software (blueMSX); then the Commodore 64 (VICE), the Amiga (PUAE) and DOS (DOSBox Pure).
+    case msx, c64, amiga, dos
+
+    /// Home computers: a keyboard (on screen or attached), disks to change, and for some a mouse.
+    var isComputer: Bool { [.msx, .c64, .amiga, .dos].contains(self) }
+    /// Computers whose games are played with a mouse as often as a joystick: a drag on the picture moves it.
+    var usesMouse: Bool { self == .amiga || self == .dos }
+
     var id: String { rawValue }
 
     var supportsAutoSave: Bool { supportsRewind }
@@ -24,6 +34,8 @@ enum GameSystem: String, Codable, CaseIterable, Identifiable {
         case .dreamcast, .gamecube, .wii, .n64: 4
         case .atari2600, .nes, .sg1000, .masterSystem, .snes, .pcEngine, .genesis, .segaCD, .jaguar, .saturn, .ps1, .ps2, .arcade, .neoGeo, .neoGeoCD: 2
         case .intellivision, .colecoVision, .atari5200, .atari7800, .pcfx: 2
+        // Two joystick ports; DOS games read one pad through DOSBox Pure's mapper.
+        case .msx, .c64, .amiga: 2
         default: 1
         }
     }
@@ -71,6 +83,10 @@ enum GameSystem: String, Codable, CaseIterable, Identifiable {
         case .atari7800: "Atari 7800"
         case .pcfx: "PC-FX"
         case .pokemonMini: "Pokémon Mini"
+        case .msx: "MSX"
+        case .c64: "Commodore 64"
+        case .amiga: "Amiga"
+        case .dos: "DOS"
         }
     }
 
@@ -116,13 +132,17 @@ enum GameSystem: String, Codable, CaseIterable, Identifiable {
         case .atari7800: "7800"
         case .pcfx: "PC-FX"
         case .pokemonMini: "PM"
+        case .msx: "MSX"
+        case .c64: "C64"
+        case .amiga: "AMIGA"
+        case .dos: "DOS"
         }
     }
 
     /// Two-stop gradient. Systems are spread across the brand's own arc of the hue wheel (teal through blue and
     /// violet to rose), so covers sit together and no system borrows its maker's colours.
     var colors: [Color] {
-        let hue = 0.47 + 0.48 * (GameSystem.hueIndex[self] ?? 0) / Double(GameSystem.firstConsoles.count - 1)
+        let hue = GameSystem.computerHues[self] ?? 0.47 + 0.48 * (GameSystem.hueIndex[self] ?? 0) / Double(GameSystem.firstConsoles.count - 1)
         return [
             Color(hue: hue, saturation: 0.62, brightness: 1.0),
             Color(hue: min(hue + 0.07, 1), saturation: 0.86, brightness: 0.50),
@@ -151,6 +171,8 @@ enum GameSystem: String, Codable, CaseIterable, Identifiable {
         for system in GameSystem.allCases {
             // Placed by hand below, so adding it moved no other console's colour.
             if system == .jaguar || GameSystem.secondBatch.contains(system) { continue }
+            // The computers have their own warm hues (below), off the consoles' arc.
+            if system.isComputer { continue }
             guard let index = GameSystem.firstConsoles.firstIndex(of: system) else { waiting.append(system); continue }
             spread(upTo: Double(index))
             result[system] = Double(index)
@@ -167,6 +189,10 @@ enum GameSystem: String, Codable, CaseIterable, Identifiable {
         }
         return result
     }()
+
+    /// The home computers sit together off the consoles' teal-to-rose arc, from orange to amber, so they read as one
+    /// family and adding them moved no console's colour.
+    private static let computerHues: [GameSystem: Double] = [.msx: 0.075, .c64: 0.11, .amiga: 0.145, .dos: 0.18]
 
     /// Width over height of this system's retail box, so a row of its box scans needs almost no cropping.
     var boxAspect: CGFloat {
@@ -186,6 +212,8 @@ enum GameSystem: String, Codable, CaseIterable, Identifiable {
         // PC-FX games came in CD cases; Pokémon Mini cartridges in small upright boxes.
         case .pcfx: 1.0
         case .pokemonMini: 0.78
+        // Computer games came in upright boxes (or big-box PC boxes, about as tall).
+        case .msx, .c64, .amiga, .dos: 0.71
         }
     }
 
@@ -210,6 +238,9 @@ enum GameSystem: String, Codable, CaseIterable, Identifiable {
         // ProSystem, a5200, Gearcoleco, FreeIntv and PokeMini keep states of a few to a few hundred kilobytes. Not the
         // PC-FX: Beetle PC-FX's states carry its 2 MB of RAM and the video chips' memory (Kestrel Labs can rewind it).
         case .atari7800, .atari5200, .colecoVision, .intellivision, .pokemonMini: true
+        // blueMSX's states are a few hundred KB (up to 512 KB of mapped RAM on an MSX2+, video memory and the chips);
+        // VICE x64sc's are about 100 KB for a C64 with its 1541.
+        case .msx, .c64: true
         // Not the Sega CD: it runs on the Genesis core, whose states then also carry the Mega CD's 768 KB of RAM and its
         // second 68000, so continuous capture would cost far more there than on the cartridge consoles.
         default: false

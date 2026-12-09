@@ -3,7 +3,7 @@ import Foundation
 /// Decides which system a file belongs to, by extension first and by disc header when the extension is shared.
 enum RomIdentifier {
     /// Extensions that can be the main file of a game.
-    static let romExtensions: Set<String> = [
+    static let romExtensions: Set<String> = Set<String>([
         "nes", "fds", "unf", "sfc", "smc", "n64", "z64", "v64", "gb", "gbc", "gba", "nds", "dsi",
         "md", "gen", "smd", "cue", "ccd", "pbp", "chd", "m3u", "cso", "cdi", "gdi", "gcm", "gcz", "wbfs", "wad",
         "rvz", "wia", "wud", "wux", "wua", "rpx", "iso", "ciso", "bin", "3ds", "cci", "cia", "cxi", "3dsx", "elf", "pkg", "nsp", "nro", "xci",
@@ -11,12 +11,42 @@ enum RomIdentifier {
         // The second batch: Atari 7800 and 5200, ColecoVision, Intellivision, Pokémon Mini. PC-FX discs come as .cue, .ccd
         // or .chd, recognised by their boot sector.
         "a78", "a52", "col", "cv", "int", "min",
+    ]).union(computerExtensions)
+
+    // MARK: Home computers
+    /// MSX (cartridges, disks, tapes), Commodore 64 (disks, tapes, cartridges, programs), Amiga (floppies, hard disks,
+    /// WHDLoad archives) and DOS (a ZIP of the game's folder renamed .dosz; plain ZIPs are checked by `DOSGames`).
+    /// IPF floppies aren't taken: the library that reads them isn't free software.
+    static let computerExtensions: Set<String> = [
+        "mx1", "mx2", "rom", "dsk", "cas",
+        "d64", "d71", "d81", "g64", "x64", "t64", "tap", "prg", "crt",
+        "adf", "adz", "dms", "hdf", "hdz", "lha",
+        "dosz",
     ]
+
+    static func computer(for url: URL) -> GameSystem? {
+        switch url.pathExtension.lowercased() {
+        case "mx1", "mx2", "dsk", "cas": return .msx
+        // An MSX cartridge opens with "AB" at its start (or at 16 KB, for those that start at page 2).
+        case "rom": return isMSXCartridge(url) ? .msx : nil
+        case "d64", "d71", "d81", "g64", "x64", "t64", "tap", "prg", "crt": return .c64
+        case "adf", "adz", "dms", "hdf", "hdz", "lha": return .amiga
+        case "dosz": return .dos
+        default: return nil
+        }
+    }
+
+    private static func isMSXCartridge(_ url: URL) -> Bool {
+        let magic = Array("AB".utf8)
+        return read(url, at: 0, count: 2) == magic || read(url, at: 0x4000, count: 2) == magic
+    }
 
     static func isRom(_ url: URL) -> Bool {
         let ext = url.pathExtension.lowercased()
         // An arcade ROM set (a ZIP named and filled the way MAME expects) is opened by the core as it is, never unpacked.
-        if ArcadeSets.extensions.contains(ext) { return ArcadeSets.isArcadeFile(url) }
+        // A ZIP that isn't an arcade set can still be a DOS game, opened by DOSBox Pure as it is.
+        if ArcadeSets.extensions.contains(ext) { return ArcadeSets.isArcadeFile(url) || DOSGames.isGame(url) }
+        if ext == "rom" { return isMSXCartridge(url) }
         return ext == "md" ? isMegaDriveImage(url) : romExtensions.contains(ext)
     }
 
@@ -52,9 +82,14 @@ enum RomIdentifier {
         case "col", "cv": return .colecoVision
         case "int": return .intellivision
         case "min": return .pokemonMini
-        case "zip", "7z": return ArcadeSets.isArcadeFile(url) && ArcadeSets.set(for: url)?.isGame == true ? .arcade : nil
+        case let ext where computerExtensions.contains(ext): return computer(for: url)
+        case "zip", "7z":
+            if ArcadeSets.isArcadeFile(url) { return ArcadeSets.set(for: url)?.isGame == true ? .arcade : nil }
+            return DOSGames.isGame(url) ? .dos : nil
         case "m3u":
             guard let discs = try? DiscFiles.companions(of: url), let first = discs.first else { return nil }
+            // A list of a computer's floppies (or tapes).
+            if let computer = computer(for: first) { return computer }
             // Only follow disc images here. A playlist can name itself or another playlist.
             if ["gcm", "gcz", "rvz", "wia", "iso", "ciso", "gdi", "cdi", "chd", "cue", "ccd"].contains(first.pathExtension.lowercased()),
                let console = system(for: first), [.gamecube, .dreamcast, .saturn, .segaCD, .pcEngine, .neoGeoCD, .pcfx].contains(console) { return console }

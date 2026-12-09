@@ -56,6 +56,15 @@ struct AddingGamesGuide: View {
         Console(system: .pcfx, files: "BIN/CUE, CCD/IMG (a CHD can be moved here from PC Engine with Change system)",
                 needs: "The BIOS from your own PC-FX (pcfx.rom, 1 MB)."),
         Console(system: .pokemonMini, files: "MIN", needs: "Nothing: the engine has a free BIOS."),
+        // MARK: Home computers
+        Console(system: .msx, files: "ROM, MX1, MX2 cartridges; DSK disks; CAS tapes; M3U for several disks",
+                needs: "Nothing for cartridges: they run on C-BIOS, a free MSX BIOS. Disks and tapes need an MSX2+ BIOS from your own computer (MSX2P.rom, MSX2PEXT.rom, PANASONICDISK.rom). Type with the keyboard button at the top of the screen or a hardware keyboard."),
+        Console(system: .c64, files: "D64, D71, D81, G64 disks; T64, TAP tapes; PRG programs; CRT cartridges; M3U for several disks",
+                needs: "Nothing. The joystick is in port 2; a game that wants port 1 can switch it in the game's controller settings. Games save to their own copy of the disk."),
+        Console(system: .amiga, files: "ADF, ADZ, DMS floppies; HDF hard disks; LHA (WHDLoad); M3U for several disks",
+                needs: "Nothing: games start on AROS, a free Kickstart. Some games need a real one: Kickstart 1.3 (kick34005.A500) or 3.1 (kick40068.A1200) from your own Amiga. Drag on the picture to move the mouse, tap to click."),
+        Console(system: .dos, files: "ZIP of the game's folder (or the same renamed DOSZ)",
+                needs: "Nothing. Drag on the picture to move the mouse, tap to click. A ZIP taken for another console can be moved here with Change system."),
     ]
 
     /// Consoles Kestrel Lab can't run yet, and why, so players know they aren't missing a setting.
