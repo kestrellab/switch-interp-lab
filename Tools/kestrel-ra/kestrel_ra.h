@@ -39,6 +39,9 @@ typedef size_t (*kra_core_memory_size_fn)(unsigned id);
 /// Call once the core has loaded the game. console_id is an RC_CONSOLE_* value; path is the game file.
 void kra_load_game(uint32_t console_id, const char *path, kra_core_memory_data_fn data, kra_core_memory_size_fn size,
                    kra_result_fn done, void *context);
+/// After kra_load_game didn't find the game: looks it up again from another path (hashed as console_id), keeping the
+/// memory kra_load_game found.
+void kra_identify_again(uint32_t console_id, const char *path, kra_result_fn done, void *context);
 void kra_unload_game(void);
 /// After each emulated frame, and roughly once a second while paused.
 void kra_do_frame(void);

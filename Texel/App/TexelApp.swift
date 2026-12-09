@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 @main
 struct TexelApp: App {
@@ -21,6 +22,9 @@ struct TexelApp: App {
     #endif
 
     init() {
+        // Sheets and pushed screens sometimes lose SwiftUI's .tint and fall back to the window's colour (system blue),
+        // so the window itself carries the app's teal.
+        UIWindow.appearance().tintColor = UIColor(Theme.v)
         #if TEXEL_TEST_PRESET
         TestPreset.apply()
         #endif
@@ -52,6 +56,7 @@ struct TexelApp: App {
                     if phase == .active && !ScreenshotMode.isOn {
                         ImportFolder.prepare()
                         BIOSFolder.changed()
+                        DispatchQueue.global(qos: .utility).async { TexturePacks.linkFolders() }
                         refreshGamesFolder()
                         if !cloudSync.isPlaying && !app.showAddGames { app.importGames(ImportFolder.takeWaiting()) }
                     }

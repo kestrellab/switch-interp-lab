@@ -6,12 +6,15 @@ import Observation
 @Observable
 final class LibraryStore {
     private(set) var games: [Game] = []
+    /// The player's own lists of games, shown as chips above the library grid.
+    private(set) var collections: [GameCollection] = []
 
     @ObservationIgnored private let fm = FileManager.default
     @ObservationIgnored private let documents: URL
     @ObservationIgnored private let support: URL
     @ObservationIgnored private var requestedGridArt: Set<Game.ID> = []
     @ObservationIgnored private var pendingGridArt: [Game.ID] = []
+    @ObservationIgnored private var factsTask: Task<Void, Never>?
 
     var gamesDirectory: URL {
         let url = documents.appendingPathComponent(".Library", isDirectory: true)
@@ -22,6 +25,11 @@ final class LibraryStore {
     private var indexURL: URL {
         try? fm.createDirectory(at: support, withIntermediateDirectories: true)
         return support.appendingPathComponent("library.json")
+    }
+
+    private var collectionsURL: URL {
+        try? fm.createDirectory(at: support, withIntermediateDirectories: true)
+        return support.appendingPathComponent("collections.json")
     }
 
     init(documents: URL = LibraryStore.defaultDocuments, support: URL = LibraryStore.defaultSupport) {
@@ -76,11 +84,25 @@ final class LibraryStore {
         return Array(ranked.prefix(6))
     }
 
-    func games(in system: GameSystem?, matching query: String = "") -> [Game] {
-        games
+    func games(in system: GameSystem?, matching query: String = "", sort: LibrarySort = .title,
+               filter: LibraryFilter = LibraryFilter()) -> [Game] {
+        let members = filter.collection.flatMap { id in collections.first { $0.id == id } }.map { Set($0.gameIDs) }
+        return games
             .filter { system == nil || $0.system == system }
             .filter { query.isEmpty || $0.title.localizedCaseInsensitiveContains(query) }
-            .sorted { $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending }
+            .filter { members?.contains($0.id) ?? true }
+            .filter { filter.matches($0) }
+            .sorted { sort.orders($0, before: $1) }
+    }
+
+    /// Genres of the games in the library, for the genre filter.
+    var genresInLibrary: [String] {
+        Array(Set(games.compactMap(\.genre))).sorted { $0.localizedCaseInsensitiveCompare($1) == .orderedAscending }
+    }
+
+    /// Decades of the games in the library (1980, 1990...), for the year filter.
+    var decadesInLibrary: [Int] {
+        Array(Set(games.compactMap(\.releaseYear).map { $0 / 10 * 10 })).sorted()
     }
 
     func fileURL(for game: Game) -> URL {
@@ -133,6 +155,10 @@ final class LibraryStore {
         }
         games.removeAll { $0.id == game.id }
         save()
+        if collections.contains(where: { $0.gameIDs.contains(game.id) }) {
+            for index in collections.indices { collections[index].gameIDs.removeAll { $0 == game.id } }
+            saveCollections()
+        }
         NotificationCenter.default.post(name: .texelLibraryContentsChanged, object: self)
     }
 
@@ -167,6 +193,127 @@ final class LibraryStore {
 
     func markPlayed(_ game: Game) {
         update(game) { $0.lastPlayedAt = Date() }
+    }
+
+    // MARK: Play time
+
+    /// Adds time the game ran in front and unpaused on this device (PlaytimeRecorder).
+    func addPlaytime(_ seconds: Double, to id: Game.ID) {
+        guard seconds.isFinite, seconds > 0, let index = games.firstIndex(where: { $0.id == id }), !games[index].isDemo else { return }
+        games[index].playSeconds = (games[index].playSeconds ?? 0) + min(seconds, 3600)
+        save()
+    }
+
+    /// Play history from Cloud Sync. This device's own time only ever grows (it can come back from the cloud after the
+    /// game was removed and synced again); other devices' time is replaced; the last-played date is the latest of all.
+    @MainActor
+    func applySyncedPlay(_ updates: [Game.ID: SyncPlayUpdate]) throws {
+        var updated = games
+        var changed = false
+        for (id, update) in updates {
+            guard let index = updated.firstIndex(where: { $0.id == id }) else { continue }
+            if update.ownSeconds > (updated[index].playSeconds ?? 0) {
+                updated[index].playSeconds = update.ownSeconds
+                changed = true
+            }
+            let others = update.otherSeconds > 0 ? update.otherSeconds : nil
+            if updated[index].otherDevicesPlaySeconds != others {
+                updated[index].otherDevicesPlaySeconds = others
+                changed = true
+            }
+            if let last = update.lastPlayed, last > (updated[index].lastPlayedAt ?? .distantPast), last <= Date().addingTimeInterval(300) {
+                updated[index].lastPlayedAt = last
+                changed = true
+            }
+        }
+        guard changed else { return }
+        try writeIndex(updated)
+        games = updated
+    }
+
+    // MARK: Year, genre and players
+
+    /// The player's own values from the game page. Nil clears a field.
+    func setFacts(year: Int?, genre: String?, players: Int?, for game: Game) {
+        update(game) {
+            $0.releaseYear = year
+            let trimmed = genre?.trimmingCharacters(in: .whitespacesAndNewlines)
+            $0.genre = trimmed?.isEmpty == false ? trimmed : nil
+            $0.players = players
+            $0.factsChecked = true
+        }
+    }
+
+    /// Looks up year, genre and players for every game that hasn't been looked up yet, one game at a time. Fills only
+    /// empty fields. Stops early when the database can't be reached; the next call tries again.
+    @MainActor
+    func fillMissingFacts() {
+        guard factsTask == nil, !ScreenshotMode.isOn else { return }
+        let pending = games.filter { $0.factsChecked != true && !$0.isDemo }.map(\.id)
+        guard !pending.isEmpty else { return }
+        factsTask = Task { @MainActor in
+            defer { factsTask = nil }
+            for id in pending {
+                if Task.isCancelled { return }
+                guard let game = games.first(where: { $0.id == id }), game.factsChecked != true else { continue }
+                guard GameFactsDatabase.covers(game.system) else {
+                    update(game) { $0.factsChecked = true }
+                    continue
+                }
+                let file = fileURL(for: game), system = game.system
+                let extras = await Task.detached(priority: .utility) { (try? DiscFiles.companions(of: file)) ?? [] }.value
+                let result = await GameFactsDatabase.shared.facts(for: file, extras: extras, system: system)
+                guard let current = games.first(where: { $0.id == id }), current.system == system else { continue }
+                switch result {
+                case .unavailable:
+                    return
+                case .notFound:
+                    update(current) { $0.factsChecked = true }
+                case .found(let facts):
+                    update(current) {
+                        if $0.releaseYear == nil { $0.releaseYear = facts.year }
+                        if $0.genre == nil { $0.genre = facts.genre }
+                        if $0.players == nil { $0.players = facts.players }
+                        $0.factsChecked = true
+                    }
+                }
+            }
+        }
+    }
+
+    // MARK: Collections
+
+    @discardableResult
+    func createCollection(named name: String, with gameID: Game.ID? = nil) -> GameCollection.ID? {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        let collection = GameCollection(name: String(trimmed.prefix(60)), gameIDs: gameID.map { [$0] } ?? [])
+        collections.append(collection)
+        saveCollections()
+        return collection.id
+    }
+
+    func renameCollection(_ id: GameCollection.ID, to name: String) {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, let index = collections.firstIndex(where: { $0.id == id }) else { return }
+        collections[index].name = String(trimmed.prefix(60))
+        saveCollections()
+    }
+
+    /// Removes the list only; its games stay in the library.
+    func deleteCollection(_ id: GameCollection.ID) {
+        collections.removeAll { $0.id == id }
+        saveCollections()
+    }
+
+    func toggle(_ gameID: Game.ID, in id: GameCollection.ID) {
+        guard let index = collections.firstIndex(where: { $0.id == id }) else { return }
+        if collections[index].gameIDs.contains(gameID) {
+            collections[index].gameIDs.removeAll { $0 == gameID }
+        } else {
+            collections[index].gameIDs.append(gameID)
+        }
+        saveCollections()
     }
 
     /// Stores JPEG data as one kind of artwork for a game. `custom` marks it as the player's own choice.
@@ -437,7 +584,11 @@ final class LibraryStore {
     }
 
     func setSystem(_ system: GameSystem, for game: Game) {
-        update(game) { $0.system = system }
+        // Another console has another database: look the game up again (empty fields only).
+        update(game) {
+            $0.system = system
+            $0.factsChecked = nil
+        }
     }
 
     private func update(_ game: Game, _ change: (inout Game) -> Void) {
@@ -449,10 +600,19 @@ final class LibraryStore {
     // MARK: Persistence
 
     private func load() {
-        guard let data = try? Data(contentsOf: indexURL) else { return }
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
+        if let data = try? Data(contentsOf: collectionsURL) {
+            collections = (try? decoder.decode([GameCollection].self, from: data)) ?? []
+        }
+        guard let data = try? Data(contentsOf: indexURL) else { return }
         games = (try? decoder.decode([Game].self, from: data)) ?? []
+    }
+
+    private func saveCollections() {
+        let encoder = JSONEncoder()
+        encoder.dateEncodingStrategy = .iso8601
+        try? encoder.encode(collections).write(to: collectionsURL, options: .atomic)
     }
 
     private func save() {

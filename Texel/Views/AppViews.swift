@@ -258,6 +258,7 @@ struct SettingsView: View {
                 } footer: {
                     Text("A faint clock and a frames-per-second counter in the corner of the game screen. Most games run at 60 or 30 fps when at full speed.")
                 }
+                PictureInPictureSettingsSection()
                 ContactDeveloperSection()
                 TipJarSection()
                 Section("Controller") {
@@ -293,6 +294,7 @@ struct SettingsView: View {
             .softScrollEdges()
             .accessibilityIdentifier("settings.form")
             .navigationTitle("Settings")
+            .tint(Theme.v)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
