@@ -11,7 +11,9 @@ Ideas to add over time, in the order agreed. Checked items are done; the rest ar
 
 ## More consoles
 - [ ] Sega 32X
-- [ ] Atari 7800, 5200 and Jaguar
+- [ ] Atari Jaguar cartridges (Virtual Jaguar) — in progress
+- [ ] Atari Jaguar CD: waiting for an open-source emulator that runs it (BigPEmu is closed; MAME's is not working)
+- [ ] Atari 7800 and 5200
 - [ ] ColecoVision and Intellivision
 - [ ] 3DO
 - [ ] PC-FX and Pokémon Mini
