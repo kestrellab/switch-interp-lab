@@ -57,7 +57,7 @@ done
 
 extra_make_args=()
 # ScummVM draws in software (Kestrel Lab gives libretro cores no OpenGL context); stable engines only.
-if [[ $core == scummvm ]]; then extra_make_args=(FORCE_OPENGLNONE=1 NO_WIP=1 USE_CLOUD=0 USE_ENET=0); fi
+if [[ $core == scummvm ]]; then extra_make_args=(FORCE_OPENGLNONE=1 NO_WIP=1 USE_CLOUD=0); fi
 
 # EasyRPG's libraries, built with EasyRPG's own scripts into $prefix for one SDK.
 build_easyrpg_deps() {
@@ -71,7 +71,9 @@ build_easyrpg_deps() {
   fi
   mkdir -p "$deps"
   (
-    set -e
+    # EasyRPG's scripts are written for plain `set -e`: they read optional variables that may be unset.
+    set -e +u
+    set +o pipefail
     cd "$deps"
     export WORKSPACE=$PWD SCRIPT_DIR="$scripts/ios"
     source "$scripts/shared/import.sh"
@@ -151,6 +153,9 @@ build_slice() {
     bash "$slice/source/$dir/scripts/configure_submodules.sh" https://github.com/libretro/libretro-deps \
       bab7d258c451c0e7cba4b6a79f1b062c13efff38 "$deps" 1 libretro-deps
     rm -f "$deps/libretro-deps/libmad/version" "$deps/libretro-deps/libmad/VERSION"
+    # Its old libpng takes any Apple target (TARGET_OS_MAC) for classic Mac OS and includes <fp.h>.
+    sed -i '' 's/defined(TARGET_OS_MAC)/0/g' \
+      "$deps/libretro-deps/libpng/pngpriv.h"
     extra_make_args+=(DEBUG_ALLOW_DIRTY_SUBMODULES=1)
   fi
   if [[ $core == easyrpg ]]; then
