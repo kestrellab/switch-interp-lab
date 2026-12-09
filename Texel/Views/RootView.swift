@@ -22,13 +22,12 @@ struct RootView: View {
     @State private var gridUnderHome = false
     @Environment(MappingStore.self) private var mappings
     @Environment(CloudSync.self) private var cloudSync
-    @Environment(ProStore.self) private var pro
     @Environment(TouchLayoutStore.self) private var touchLayouts
 
     /// Registered for `.texelEnvironment()` on sheets and covers (see `TexelObjects`).
     private var texelObjects: TexelObjects {
         TexelObjects(cloudSync: cloudSync, app: app, library: library, launcher: launcher, pad: pad, controls: controls,
-                     status: status, audio: audio, music: music, pro: pro, skins: skins, mappings: mappings,
+                     status: status, audio: audio, music: music, skins: skins, mappings: mappings,
                      touchLayouts: touchLayouts)
     }
 
@@ -97,7 +96,6 @@ struct RootView: View {
         }.texelEnvironment() }
         .sheet(isPresented: $app.showSettings) { Group { SettingsView() }.texelEnvironment() }
         .sheet(isPresented: $app.showAddApp) { Group { AddAppSheet() }.texelEnvironment() }
-        .sheet(isPresented: $app.showPaywall) { Group { PaywallView() }.texelEnvironment() }
         .sheet(isPresented: $app.showSkins) { Group { NavigationStack { SkinPickerView() } }.texelEnvironment() }
         .sheet(isPresented: $app.showMapping) { Group {
             NavigationStack {
@@ -186,9 +184,6 @@ struct RootView: View {
             #endif
             // First launch of a fresh install: the welcome tour (OnboardingView). Asked before What's New, which records
             // the version silently on a fresh install.
-            // Players who had Texel before higher resolution became Pro keep it (HighResolution). Decided before What's
-            // New records this version, which is how an existing install is told apart from a new one.
-            HighResolution.markExistingInstall(hasGames: !library.games.isEmpty)
             let onboarding = !screenshots && Onboarding.shouldShow(hasGames: !library.games.isEmpty)
             if !screenshots, WhatsNew.shouldShow(hasGames: !library.games.isEmpty), !onboarding { showWhatsNew = true }
             if onboarding { showOnboarding = true }

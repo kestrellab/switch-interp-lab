@@ -47,7 +47,7 @@ enum DiagnosticReport {
     }
 
     @MainActor
-    static func text(library: LibraryStore, isPro: Bool, screen: CGSize) -> String {
+    static func text(library: LibraryStore, screen: CGSize) -> String {
         let device = UIDevice.current
         let counts = Dictionary(grouping: library.games, by: \.system).map { ($0.key, $0.value.count) }
             .sorted { $0.1 > $1.1 }
@@ -68,7 +68,6 @@ enum DiagnosticReport {
             "\(device.systemName) \(device.systemVersion) · \(modelIdentifier)",
             "Screen \(Int(screen.width))×\(Int(screen.height)) pt · \(device.userInterfaceIdiom == .pad ? "iPad" : "iPhone") layout",
             "App language \(Bundle.main.preferredLocalizations.first ?? "?") · device \(Locale.preferredLanguages.prefix(3).joined(separator: ", ")) · region \(Locale.current.region?.identifier ?? "?")",
-            "Kestrel Lab Pro \(isPro ? "yes" : "no")",
             "Games: \(library.games.isEmpty ? "none" : counts)",
             "Controllers: \(controllers.isEmpty ? "none" : controllers.joined(separator: ", "))",
             "Free space \(free.map { ByteCountFormatter.string(fromByteCount: $0, countStyle: .file) } ?? "?") · thermal \(thermal)\(ProcessInfo.processInfo.isLowPowerModeEnabled ? " · Low Power Mode" : "")",
@@ -92,7 +91,6 @@ enum DiagnosticReport {
 /// The Settings section.
 struct ContactDeveloperSection: View {
     @Environment(LibraryStore.self) private var library
-    @Environment(ProStore.self) private var pro
     @Environment(\.openURL) private var openURL
     @State private var composing: DeveloperContact.Kind?
     @State private var fallback: DeveloperContact.Kind?
@@ -151,7 +149,7 @@ struct ContactDeveloperSection: View {
 
     private func details() -> String {
         let screen = UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.screen.bounds.size }.first ?? .zero
-        return DiagnosticReport.text(library: library, isPro: pro.isPro, screen: screen)
+        return DiagnosticReport.text(library: library, screen: screen)
     }
 
     private func open(_ kind: DeveloperContact.Kind) {

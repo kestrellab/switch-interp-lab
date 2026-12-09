@@ -316,9 +316,6 @@ final class MappingStore {
     /// Game id to profile id.
     private(set) var gameChoices: [String: UUID] = [:]
 
-    /// Without Pro: one profile per console. Per-game profiles and the 3D view are part of Pro.
-    static let freeProfilesPerSystem = 1
-
     private struct Saved: Codable {
         var profiles: [MappingProfile]
         var systemDefaults: [String: UUID]
@@ -359,9 +356,9 @@ final class MappingStore {
         profile(gameChoices[game.id.uuidString]).flatMap { $0.system == game.system ? $0 : nil }
     }
 
-    /// The profile in force when this game starts: its own when Pro, otherwise the console's.
-    func active(for game: Game, isPro: Bool) -> MappingProfile? {
-        (isPro ? choice(for: game) : nil) ?? defaultProfile(for: game.system)
+    /// The profile in force when this game starts: its own if it has one, otherwise the console's.
+    func active(for game: Game) -> MappingProfile? {
+        choice(for: game) ?? defaultProfile(for: game.system)
     }
 
     @discardableResult

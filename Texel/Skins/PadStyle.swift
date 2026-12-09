@@ -4,7 +4,6 @@ import SwiftUI
 struct PadStyle: Identifiable, Equatable {
     var id: String
     var name: String
-    var isPro: Bool
     /// Two-stop shell gradient, or nil for no shell (buttons float over the background).
     var shell: [Color]?
     /// The right-hand Joy-Con's colours when it differs from the left one (`shell`); the Switch only.
@@ -49,30 +48,30 @@ struct PadStyle: Identifiable, Equatable {
     static func == (a: PadStyle, b: PadStyle) -> Bool { a.id == b.id && a.name == b.name }
 
     static let texel = PadStyle(
-        id: "texel", name: "Kestrel", isPro: false,
+        id: "texel", name: "Kestrel",
         shell: nil, dpad: .white.opacity(0.18), face: .white.opacity(0.2), faceText: .white,
         key: .white.opacity(0.16), keyText: .white, label: .white, stick: .white.opacity(0.2))
 
     static let duo = PadStyle(
-        id: "duo", name: "Duo graphite", isPro: false,
+        id: "duo", name: "Duo graphite",
         shell: [Color(hex: 0x263847), Color(hex: 0x111B25)],
         dpad: Color(hex: 0x425768), face: Color(hex: 0x9BD8E6), faceText: Color(hex: 0x11232C),
         key: Color(hex: 0x405361), keyText: .white, label: .white)
 
     static let midnight = PadStyle(
-        id: "midnight", name: "Midnight", isPro: true,
+        id: "midnight", name: "Midnight",
         shell: [Color(hex: 0x1A1D2A), Color(hex: 0x07080D)],
         dpad: Color(hex: 0x2B3044), face: Theme.u, faceText: .white,
         key: Color(hex: 0x2B3044), keyText: .white, label: .white, gradientFaces: true)
 
     static let clear = PadStyle(
-        id: "clear", name: "Clear", isPro: true,
+        id: "clear", name: "Clear",
         shell: [.white.opacity(0.2), .white.opacity(0.07)],
         dpad: .black.opacity(0.55), face: .black.opacity(0.55), faceText: .white,
         key: .black.opacity(0.45), keyText: .white, label: .white, stick: .black.opacity(0.5))
 
     static let sorbet = PadStyle(
-        id: "sorbet", name: "Sorbet", isPro: true,
+        id: "sorbet", name: "Sorbet",
         shell: [Color(hex: 0xFF8FB6), Color(hex: 0xE2588E)],
         dpad: Color(hex: 0x0E5F68), face: Color(hex: 0x17A5A8), faceText: .white,
         key: Color(hex: 0x0E5F68), keyText: .white, label: .white, stick: Color(hex: 0x0E5F68))
@@ -84,7 +83,7 @@ struct PadStyle: Identifiable, Equatable {
             key: UInt32, keyText: UInt32 = 0xFFFFFF, label: UInt32, slanted: Bool = false, outside: Bool = false, stick: UInt32 = 0x3A3C44
         ) -> PadStyle {
             PadStyle(
-                id: "original", name: originalName(for: system), isPro: false,
+                id: "original", name: originalName(for: system),
                 shell: shell.map { Color(hex: $0) }, shellCorner: corner, dpad: Color(hex: dpad), face: Color(hex: face),
                 faceText: Color(hex: faceText), key: Color(hex: key), keyText: Color(hex: keyText), label: Color(hex: label),
                 slantedKeys: slanted, labelsOutside: outside, usesButtonColors: true, stick: Color(hex: stick))
@@ -411,7 +410,6 @@ struct PadStyle: Identifiable, Equatable {
         var style = original
         style.id = theme.id
         style.name = theme.name
-        style.isPro = theme.isPro
         func hex(_ value: UInt32) -> Color { Color(hex: value) }
         let palette: (shell: [UInt32], dpad: UInt32, face: UInt32, text: UInt32, key: UInt32, label: UInt32, stick: UInt32, clear: Bool)
         switch theme.id {

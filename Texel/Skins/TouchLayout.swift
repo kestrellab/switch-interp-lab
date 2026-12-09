@@ -244,7 +244,7 @@ struct TouchLayout: Codable, Equatable {
     }
 }
 
-/// Saved pad layouts: one per console, and with Texel Pro one per game that replaces the console's.
+/// Saved pad layouts: one per console, and one per game that replaces the console's.
 @Observable
 final class TouchLayoutStore {
     private var layouts: [String: TouchLayout] = [:]
@@ -269,10 +269,10 @@ final class TouchLayoutStore {
 
     func hasOwnLayout(_ game: Game) -> Bool { layouts[Self.key(game)] != nil }
 
-    /// The layout in force for this game: its own when Pro, otherwise the console's.
-    func layout(for game: Game, isPro: Bool, overlay: Bool = false) -> TouchLayout {
+    /// The layout in force for this game: its own if it has one, otherwise the console's.
+    func layout(for game: Game, overlay: Bool = false) -> TouchLayout {
         if overlay { return layouts["overlay:" + Self.key(game.system)] ?? TouchLayout() }
-        return (isPro ? layouts[Self.key(game)] : nil) ?? layouts[Self.key(game.system)] ?? TouchLayout()
+        return layouts[Self.key(game)] ?? layouts[Self.key(game.system)] ?? TouchLayout()
     }
 
     /// Saves for every game on the console, or for this game alone.

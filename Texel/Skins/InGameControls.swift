@@ -101,12 +101,10 @@ struct InGameControls: ViewModifier {
     @Binding var presented: Bool
     var supportsImports = true
     @Environment(SkinStore.self) private var skins
-    @Environment(ProStore.self) private var pro
     @AppStorage(PadHaptics.preference) private var haptics = true
     @AppStorage(RGBStickLights.preference) private var stickLights = true
     @State private var editing = false
     @State private var editAfterDismiss = false
-    @State private var showPaywall = false
 
     func body(content: Content) -> some View {
         content
@@ -152,7 +150,7 @@ struct InGameControls: ViewModifier {
                             } else {
                                 Picker("Skin", selection: Binding(get: { skins.selection(for: game.system) }, set: select)) {
                                     ForEach(PadStyle.choices(for: game.system)) { style in
-                                        Text(style.name.localized + (style.isPro && !pro.isPro ? " · Pro" : "")).tag("builtin:" + style.id)
+                                        Text(style.name.localized).tag("builtin:" + style.id)
                                     }
                                     if supportsImports {
                                         ForEach(skins.skins(for: game.system)) { skin in Text(skin.name).tag("import:" + skin.id) }
@@ -201,17 +199,12 @@ struct InGameControls: ViewModifier {
                     .navigationBarTitleDisplayMode(.inline)
                     .toolbar { Button("Done") { presented = false } }
                 }
-                .sheet(isPresented: $showPaywall) { PaywallView(highlight: .skins).texelEnvironment() }
             }.texelEnvironment() }
             .fullScreenCover(isPresented: $editing) { Group { OverlayLayoutEditor(game: game) }.texelEnvironment() }
     }
 
     private func select(_ value: String) {
-        if !pro.isPro, PadStyle.choices(for: game.system).contains(where: { $0.isPro && value == "builtin:" + $0.id }) {
-            showPaywall = true
-        } else {
-            skins.select(value, for: game.system)
-        }
+        skins.select(value, for: game.system)
     }
 }
 
@@ -336,7 +329,7 @@ struct OverlayLayoutEditor: View {
             }.texelEnvironment() }
         }
         .onAppear {
-            draft = store.layout(for: game, isPro: false, overlay: true)
+            draft = store.layout(for: game, overlay: true)
             if game.system == .wii {
                 // Edit the pad for the Wii controller this game is played with.
                 input.wiiController = GamePreferences.read(game.id).wiiController

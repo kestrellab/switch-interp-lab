@@ -449,7 +449,6 @@ targets:
         UIBackgroundModes: [audio]
         UIFileSharingEnabled: true
         LSSupportsOpeningDocumentsInPlace: true
-        TexelPrivacyPolicyURL: $(TEXEL_PRIVACY_POLICY_URL)
         ITSAppUsesNonExemptEncryption: false
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
@@ -520,8 +519,6 @@ targets:
         GCC_PREPROCESSOR_DEFINITIONS: [$(inherited), RC_CLIENT_SUPPORTS_HASH=1]
         # MetalFX spatial upscaling of hardware-rendered frames (TexelMetalFX.m). The Simulator SDK has no MetalFX.
         "OTHER_LDFLAGS[sdk=iphoneos*]": $(inherited) -framework MetalFX -framework Metal
-        # Public policy page, deployed from website/ (see website/wrangler.jsonc). Shown next to the paywall's buttons.
-        TEXEL_PRIVACY_POLICY_URL: https://intrapixel.com/texel/privacy
 schemes:
   Texel:
     build:
@@ -529,4 +526,3 @@ schemes:
         Texel: all
     run:
       config: Debug
-      storeKitConfiguration: Config/Texel.storekit

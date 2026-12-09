@@ -121,8 +121,6 @@
 	<string>$(TEXEL_DROPBOX_APP_KEY)</string>
 	<key>TexelGoogleClientPrefix</key>
 	<string>$(TEXEL_GOOGLE_CLIENT_PREFIX)</string>
-	<key>TexelPrivacyPolicyURL</key>
-	<string>$(TEXEL_PRIVACY_POLICY_URL)</string>
 	<key>TexelSpotifyClientID</key>
 	<string>$(TEXEL_SPOTIFY_CLIENT_ID)</string>
 	<key>UIAppFonts</key>

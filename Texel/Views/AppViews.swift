@@ -87,9 +87,6 @@ struct SettingsView: View {
     @Environment(AppModel.self) private var app
     @Environment(LibraryStore.self) private var library
     @Environment(\.dismiss) private var dismiss
-    @State private var showPaywall = false
-    @State private var paywallHighlight: ProFeature?
-    @Environment(ProStore.self) private var pro
     @AppStorage(PadHaptics.preference) private var controlHaptics = true
     @AppStorage("showClockInGame") private var showClockInGame = false
     @AppStorage(FrameRate.showKey) private var showFrameRate = false
@@ -106,18 +103,6 @@ struct SettingsView: View {
         @Bindable var app = app
         NavigationStack {
             Form {
-                Section {
-                    Button { showPaywall = true } label: {
-                        HStack {
-                            Label("Kestrel Lab Pro", systemImage: "sparkles")
-                            Spacer()
-                            Text(pro.isPro ? "Active" : "See plans").foregroundStyle(.secondary)
-                        }
-                    }
-                    #if DEBUG && TEXEL_PRO_PREVIEW
-                    Toggle("Unlock Pro for testing", isOn: Bindable(pro).previewUnlock)
-                    #endif
-                }
                 Section {
                     Picker("Home layout", selection: $app.layoutMode) {
                         ForEach(AppModel.LayoutMode.allCases) { Text($0.label.localized).tag($0) }
@@ -191,18 +176,10 @@ struct SettingsView: View {
                 Section {
                     Picker("Performance profile", selection: $performanceProfile) {
                         ForEach(PerformanceProfile.allCases) { profile in
-                            // Quality raises the resolution on PS2, 3DS, PSP, GameCube and Wii: part of Texel Pro.
-                            let locked = profile == .quality && !HighResolution.allowed(isPro: pro.isPro)
-                            Text(locked ? profile.title.localized + " · Pro" : profile.title.localized).tag(profile)
+                            Text(profile.title.localized).tag(profile)
                         }
                     }
                     .accessibilityIdentifier("settings.performanceProfile")
-                    .onChange(of: performanceProfile) { _, profile in
-                        guard profile == .quality, !HighResolution.allowed(isPro: pro.isPro) else { return }
-                        performanceProfile = .balanced
-                        paywallHighlight = .resolution
-                        showPaywall = true
-                    }
                 } footer: {
                     Text(verbatim: performanceProfile.summary.localized + " "
                          + "Applies to GameCube, Wii, 3DS, Nintendo 64, PSP and PS2 games the next time you start one. Each game can choose its own in its settings.".localized)
@@ -266,7 +243,6 @@ struct SettingsView: View {
                 }
                 PictureInPictureSettingsSection()
                 ContactDeveloperSection()
-                TipJarSection()
                 Section("Controller") {
                     LabeledContent("Move", value: "D-pad or left stick")
                     LabeledContent("Open", value: "A")
@@ -288,7 +264,6 @@ struct SettingsView: View {
                     Text("Kestrel Lab plays games you own. Add files from the Files app or open an archive with Kestrel Lab.")
                 }
             }
-            .sheet(isPresented: $showPaywall, onDismiss: { paywallHighlight = nil }) { Group { PaywallView(highlight: paywallHighlight) }.texelEnvironment() }
             .fullScreenCover(isPresented: $showOnboarding) { Group {
                 OnboardingView { addGames in
                     guard addGames else { return }

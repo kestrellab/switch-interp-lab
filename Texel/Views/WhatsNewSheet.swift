@@ -14,10 +14,10 @@ enum WhatsNew {
     static let version = "1.0.5"
 
     static let items: [Item] = [
+        Item(symbol: "gift.fill", title: "Every feature is free",
+             detail: "Rewind, 4× fast forward, unlimited save states, higher resolutions, every skin, and controls and touch layouts for each game are on for everyone. There is nothing to buy."),
         Item(symbol: "macbook.and.iphone", title: "Kestrel Lab for Mac is coming",
-             detail: "Kestrel Lab Pro will include the Mac version: one purchase for iPhone, iPad and Mac, with your saves in sync."),
-        Item(symbol: "gift.fill", title: "Try Kestrel Lab Pro free",
-             detail: "The new yearly plan starts with 7 days free. Monthly and Lifetime are still there."),
+             detail: "The Mac version is on the way, with your saves in sync between iPhone, iPad and Mac."),
         Item(symbol: "bolt.fill", title: "Faster Switch games",
              detail: "Zorro and other 3D games run faster, and TMNT: Shredder's Revenge no longer closes after its logos."),
         Item(symbol: "person.crop.circle", title: "Your name in Switch games",
@@ -88,8 +88,6 @@ struct WhatsNewSheet: View {
                 }
                 .padding(18)
                 .glassCard(cornerRadius: 22)
-
-                WhatsNewTips()
             }
             .padding(.horizontal, 22)
             .padding(.bottom, 12)
@@ -124,98 +122,5 @@ struct WhatsNewSheet: View {
         .background(Theme.graphite.ignoresSafeArea())
         .preferredColorScheme(.dark)
         .onDisappear { WhatsNew.markShown() }
-    }
-}
-
-
-/// Tips, once per version under the changes: optional, never next to Texel Pro's plans (App Review read tips beside
-/// the plans as subscription prices in another app), and never in the way of Continue. If the tips can't load, it
-/// says so and offers Try again instead of an empty space.
-private struct WhatsNewTips: View {
-    @Environment(ProStore.self) private var store
-    /// The thank-you (or a problem) shows only for a tip bought here, not for an older purchase's message.
-    @State private var triedHere = false
-    @State private var reloading = false
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 10) {
-                Image(systemName: "heart.fill")
-                    .font(.system(size: 18, weight: .semibold))
-                    .foregroundStyle(Theme.rose)
-                    .frame(width: 40, height: 40)
-                    .background(Theme.rose.opacity(0.14), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                VStack(alignment: .leading, spacing: 3) {
-                    Text("Enjoying Kestrel Lab?")
-                        .font(.system(.headline, design: .rounded))
-                        .foregroundStyle(.white)
-                    Text("Tips help keep Kestrel Lab improving. They don't unlock anything.")
-                        .font(.subheadline)
-                        .foregroundStyle(.white.opacity(0.72))
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
-            if store.tips.isEmpty {
-                HStack {
-                    if store.didLoad && !reloading {
-                        Text("Tips aren't available right now.").font(.footnote).foregroundStyle(.white.opacity(0.7))
-                        Spacer()
-                        Button("Try again") {
-                            reloading = true
-                            Task {
-                                await store.loadProducts()
-                                reloading = false
-                            }
-                        }
-                        .font(.footnote.weight(.semibold))
-                        .foregroundStyle(Theme.v)
-                    } else {
-                        ProgressView().tint(.white)
-                        Text("Loading").font(.footnote).foregroundStyle(.white.opacity(0.7))
-                    }
-                }
-                .frame(minHeight: 44)
-            } else {
-                HStack(spacing: 10) {
-                    ForEach(store.tips, id: \.id) { tip in
-                        Button {
-                            triedHere = true
-                            Task { await store.purchase(tip) }
-                        } label: {
-                            VStack(spacing: 4) {
-                                Text(tip.displayName)
-                                    .font(.caption)
-                                    .foregroundStyle(.white.opacity(0.75))
-                                    .lineLimit(1)
-                                    .minimumScaleFactor(0.7)
-                                if store.purchasing == tip.id {
-                                    ProgressView().tint(.white)
-                                } else {
-                                    Text(tip.displayPrice)
-                                        .font(.system(.headline, design: .rounded))
-                                        .foregroundStyle(.white)
-                                        .monospacedDigit()
-                                }
-                            }
-                            .frame(maxWidth: .infinity, minHeight: 58)
-                            .background(Theme.v.opacity(0.12), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Theme.v.opacity(0.35)))
-                        }
-                        .buttonStyle(.plain)
-                        .disabled(store.purchasing != nil)
-                        .accessibilityLabel("\(tip.displayName), \(tip.displayPrice)")
-                    }
-                }
-            }
-            if triedHere, let message = store.message {
-                Text(message.localized)
-                    .font(.footnote.weight(.semibold))
-                    .foregroundStyle(Theme.v)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-        }
-        .padding(18)
-        .glassCard(cornerRadius: 22)
-        .accessibilityIdentifier("whatsNew.tips")
     }
 }

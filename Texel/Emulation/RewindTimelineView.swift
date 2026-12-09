@@ -6,9 +6,6 @@ struct RewindTimelineView: View {
     let session: EmulatorSession
     let game: Game
     @Binding var interval: Int
-    let isPro: Bool
-    /// Opens the Pro screen, for the parts of the timeline that are Pro.
-    let onUpgrade: () -> Void
     /// Closes the timeline and resumes the game, optionally showing a short notice.
     let onResume: (String?) -> Void
 
@@ -19,9 +16,6 @@ struct RewindTimelineView: View {
     static let intervals = [0, 10, 30, 60, 120]
     /// Automatic saves kept per game before the oldest is dropped.
     static let autoLimit = 40
-    /// Without Pro: a fixed pace and a short history.
-    static let freeInterval = 300
-    static let freeAutoLimit = 3
 
     struct Moment: Identifiable {
         let id: String
@@ -90,27 +84,12 @@ struct RewindTimelineView: View {
     private var topBar: some View {
         HStack(spacing: 10) {
             if game.system.supportsAutoSave {
-                if isPro {
-                    Menu {
-                        ForEach(Self.intervals, id: \.self) { seconds in
-                            Button(Self.label(for: seconds)) { interval = seconds }
-                        }
-                    } label: {
-                        intervalPill(Self.label(for: interval))
+                Menu {
+                    ForEach(Self.intervals, id: \.self) { seconds in
+                        Button(Self.label(for: seconds)) { interval = seconds }
                     }
-                } else {
-                    // Free saves automatically at a fixed pace; choosing the pace is part of Pro.
-                    Button(action: onUpgrade) {
-                        HStack(spacing: 8) {
-                            intervalPill(Self.label(for: Self.freeInterval))
-                            Text("PRO")
-                                .font(Theme.mono(10, weight: .bold))
-                                .padding(.horizontal, 7).frame(height: 20)
-                                .background(Theme.brand, in: Capsule())
-                        }
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Automatic saves every 5 minutes. Change with Kestrel Lab Pro.")
+                } label: {
+                    intervalPill(Self.label(for: interval))
                 }
             }
             Spacer()
@@ -313,7 +292,6 @@ struct RewindTimelineView: View {
     /// Jumps to the selected moment but first stores where you are, so it stays on the timeline to come back to.
     private func test() {
         guard let slot = selected?.slot else { return }
-        guard isPro else { return onUpgrade() }
         let kind: SaveSlot.Kind = game.system.supportsAutoSave ? .auto : .manual
         let saved = session.slots(kind: kind)
         let next = (saved.map(\.index).max() ?? 0).addingReportingOverflow(1)

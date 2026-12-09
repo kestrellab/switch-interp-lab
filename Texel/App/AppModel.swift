@@ -28,7 +28,6 @@ final class AppModel {
     var showPanel = false
     var showSettings = false
     var showAddApp = false
-    var showPaywall = false
     var showSkins = false
     var showMapping = false
     var selectedGame: Game?
@@ -42,7 +41,6 @@ final class AppModel {
         if ProcessInfo.processInfo.arguments.contains("-showPanel") { showPanel = true }
         if ProcessInfo.processInfo.arguments.contains("-showSkins") { showSkins = true }
         if ProcessInfo.processInfo.arguments.contains("-showMapping") { showMapping = true }
-        if ProcessInfo.processInfo.arguments.contains("-showPaywall") { showPaywall = true }
         if ProcessInfo.processInfo.arguments.contains("-showAddGames") { showAddGames = true }
         if ProcessInfo.processInfo.arguments.contains("-showSettings") { showSettings = true }
     }

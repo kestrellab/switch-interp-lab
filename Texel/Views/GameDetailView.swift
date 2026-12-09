@@ -8,8 +8,6 @@ struct GameDetailView: View {
     @Environment(CloudSync.self) private var cloudSync
     @Environment(ControllerManager.self) private var pad
     @Environment(MappingStore.self) private var mappings
-    @Environment(ProStore.self) private var pro
-    @Environment(AppModel.self) private var app
     @Environment(MenuAudio.self) private var menuAudio
     @Environment(\.dismiss) private var dismiss
     @State private var showCoreNotice = false
@@ -48,8 +46,6 @@ struct GameDetailView: View {
     @State private var pickingArcadeBIOS = false
     @State private var arcadeBIOSMessage: String?
     @State private var vitaFormatAlert = false
-    /// The one-time Texel Pro offer after a few hours of play (PlaySessions).
-    @State private var showProOffer = false
     /// An encrypted 3DS game being decrypted on the phone before it starts (see `play`).
     @State private var n3dsDecryption: N3DSDecryptionJob?
     /// Bumped when a BIOS is added, so the screen notices the file the core choice depends on.
@@ -97,14 +93,9 @@ struct GameDetailView: View {
         .fullScreenCover(item: $playing, onDismiss: {
             cloudSync.endPlaying(playbackToken)
             CrashReporter.shared.gameEnded()
-            // After a good session: a rating; after hours of play, one Pro offer. Never both, never during a game.
-            switch PlaySessions.shared.end(reportCount: CrashReporter.shared.reports.count, isPro: pro.isPro) {
-            case .rating:
+            // After a few good sessions, a rating; never during a game.
+            if PlaySessions.shared.end(reportCount: CrashReporter.shared.reports.count) == .rating {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 1) { PlaySessions.requestRating() }
-            case .proOffer:
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { showProOffer = true }
-            case .none:
-                break
             }
         }) { game in Group {
             Group {
@@ -130,7 +121,6 @@ struct GameDetailView: View {
             .onAppear { ManualLibrary.shared.gameRunning = true }
             .onDisappear { ManualLibrary.shared.gameRunning = false }
         }.texelEnvironment() }
-        .sheet(isPresented: $showProOffer) { Group { PaywallView() }.texelEnvironment() }
         .sheet(isPresented: $editingFacts) { Group {
             if let game { GameFactsEditor(game: game) }
         }.texelEnvironment() }
@@ -720,7 +710,7 @@ struct GameDetailView: View {
     }
 
     /// A two-line menu cell for the landscape grid: icon, title, and the current choice underneath.
-    private func compactCell(_ title: String, _ symbol: String, value: String, pro showsPro: Bool = false, height: CGFloat) -> some View {
+    private func compactCell(_ title: String, _ symbol: String, value: String, height: CGFloat) -> some View {
         HStack(spacing: 10) {
             Image(systemName: symbol).font(.system(size: 17, weight: .semibold)).frame(width: 24)
             VStack(alignment: .leading, spacing: 1) {
@@ -728,12 +718,7 @@ struct GameDetailView: View {
                 Text(value.localized).font(.caption).foregroundStyle(.secondary)
             }
             Spacer(minLength: 0)
-            // The Pro badge takes the chevron's corner, so the current choice isn't cut short.
-            if showsPro {
-                ProBadge().scaleEffect(0.85, anchor: .trailing).fixedSize()
-            } else {
-                Image(systemName: "chevron.up.chevron.down").font(.caption2).foregroundStyle(.secondary)
-            }
+            Image(systemName: "chevron.up.chevron.down").font(.caption2).foregroundStyle(.secondary)
         }
         .lineLimit(1)
         .minimumScaleFactor(0.75)
@@ -747,20 +732,16 @@ struct GameDetailView: View {
         Menu {
             Button("Use the \(game.system.name) profile") { mappings.setChoice(nil, for: game) }
             ForEach(mappings.profiles(for: game.system)) { profile in
-                Button(profile.name) {
-                    if pro.isPro { mappings.setChoice(profile, for: game) } else { app.showPaywall = true }
-                }
+                Button(profile.name) { mappings.setChoice(profile, for: game) }
             }
         } label: {
             if compact {
-                compactCell("Controls", "gamecontroller", value: mappings.active(for: game, isPro: pro.isPro)?.name ?? "Standard",
-                            pro: !pro.isPro, height: height)
+                compactCell("Controls", "gamecontroller", value: mappings.active(for: game)?.name ?? "Standard", height: height)
             } else {
             HStack {
                 Label("Controls", systemImage: "gamecontroller")
                 Spacer()
-                if !pro.isPro { ProBadge() }
-                Text(mappings.active(for: game, isPro: pro.isPro)?.name ?? "Standard").foregroundStyle(.secondary)
+                Text(mappings.active(for: game)?.name ?? "Standard").foregroundStyle(.secondary)
                 Image(systemName: "chevron.up.chevron.down").font(.caption).foregroundStyle(.secondary)
             }
             .lineLimit(1)

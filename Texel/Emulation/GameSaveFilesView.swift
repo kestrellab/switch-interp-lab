@@ -22,8 +22,6 @@ private struct ExportSavePicker: UIViewControllerRepresentable {
 struct GameSaveFilesView: View {
     let game: Game
     @Environment(\.dismiss) private var dismiss
-    @Environment(ProStore.self) private var pro
-    @Environment(AppModel.self) private var app
     @State private var states: [SaveSlot] = []
     @State private var cards: [URL] = []
     @State private var battery: URL?
@@ -36,8 +34,6 @@ struct GameSaveFilesView: View {
     @State private var busy = false
     @State private var message: String?
     @State private var export: GameSaveExport?
-    /// This screen is itself a sheet, so the paywall opens from here rather than from the app's root.
-    @State private var showPaywall = false
 
     private var support: URL { FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0] }
     private var batteryFile: URL { SaveStateStore.batterySaveURL(for: game.id) }
@@ -55,17 +51,7 @@ struct GameSaveFilesView: View {
                             Label("Slot \(slot.index) · \(slot.date.formatted(date: .abbreviated, time: .shortened))", systemImage: "square.and.arrow.up")
                         }
                     }
-                    Button {
-                        if pro.isPro || states.count < ProStore.freeSaveSlots { choose(nil) } else { showPaywall = true }
-                    } label: {
-                        HStack {
-                            Text("Import into a new slot")
-                            if !pro.isPro && states.count >= ProStore.freeSaveSlots {
-                                Spacer()
-                                ProBadge()
-                            }
-                        }
-                    }
+                    Button("Import into a new slot") { choose(nil) }
                 }
                 if game.system == .gamecube { GameCubeSaveSection(game: game, exportFile: presentExport, pickFile: pick) }
                 if game.system == .n3ds { N3DSSaveSection(game: game, exportFile: presentExport, pickFile: pick) }
@@ -105,7 +91,6 @@ struct GameSaveFilesView: View {
                 Button("Cancel", role: .cancel) { incoming = nil }
             }
             .sheet(item: $export, onDismiss: clearExport) { item in Group { ExportSavePicker(file: item.file) }.texelEnvironment() }
-            .sheet(isPresented: $showPaywall) { Group { PaywallView(highlight: .saveStates) }.texelEnvironment() }
             .onDisappear { if export == nil { clearExport() } }
         }
     }

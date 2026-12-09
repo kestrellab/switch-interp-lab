@@ -125,7 +125,6 @@ struct WiiUPlayerView: View {
     @Environment(SystemControls.self) private var controls
     @Environment(MusicLink.self) private var music
     @Environment(ControllerManager.self) private var pad
-    @Environment(ProStore.self) private var pro
     @Environment(SkinStore.self) private var skins
     @Environment(MappingStore.self) private var mappings
     @Environment(TouchLayoutStore.self) private var touchLayouts
@@ -204,7 +203,7 @@ struct WiiUPlayerView: View {
         ZStack {
             Color.black.ignoresSafeArea()
 
-            let style = skins.builtIn(for: game.system, isPro: pro.isPro)
+            let style = skins.builtIn(for: game.system)
             let overlay = skins.display(for: game.system) == .overlay
             let gamePadOnly = !showGamePadScreen && padOnly && session.supportsGamePadScreen
             let bothScreens = showGamePadScreen && !onTV && session.supportsGamePadScreen
@@ -216,7 +215,7 @@ struct WiiUPlayerView: View {
                                 displayAspect: bothScreens ? WiiUScreens.stackedAspect : session.frameSize.width / session.frameSize.height,
                                 overlayOpacity: overlay ? skins.opacity(for: game.system) : nil,
                                 overlayLook: skins.overlayLook(for: game.system), overlayTint: skins.overlayTint(for: game.system),
-                                layout: touchLayouts.layout(for: game, isPro: pro.isPro, overlay: overlay),
+                                layout: touchLayouts.layout(for: game, overlay: overlay),
                                 secondScreen: splitSkin ? AnyView(splitScreen(primary: false)) : nil,
                                 quickActions: skins.quickActions(for: game),
                                 onQuickAction: { action in
@@ -479,7 +478,7 @@ struct WiiUPlayerView: View {
         keyboardFocus = true
         library.markPlayed(game)
         session.input.system = .wiiu
-        session.input.mapping = mappings.active(for: game, isPro: pro.isPro)
+        session.input.mapping = mappings.active(for: game)
         applyControllerPreference()
         session.start(game: game, fileURL: library.fileURL(for: game))
         #if DEBUG

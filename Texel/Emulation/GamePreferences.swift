@@ -121,10 +121,7 @@ struct GamePreferences: Codable, Equatable {
     func launchOptions(for system: GameSystem, kind: LibretroCore.Kind, global: PerformanceProfile = .global(),
                        language: GameLanguage? = GameLanguage.global(),
                        preferred: [String] = Locale.preferredLanguages) -> [String: String] {
-        // Quality on PS2, 3DS, PSP, GameCube and Wii is part of Texel Pro (HighResolution); without it, Balanced.
-        let chosen = profile(global: global)
-        let profile = HighResolution.allowed() || HighResolution.isFree(chosen, system: system) ? chosen : .balanced
-        return profile.coreOptions(for: kind)
+        return profile(global: global).coreOptions(for: kind)
             .merging(GameLanguage.coreOptions(for: system, kind: kind, language: self.language(for: system, global: language, preferred: preferred))) { _, new in new }
             .merging(coreOptions(for: system)) { _, chosen in chosen }
     }
@@ -161,8 +158,7 @@ struct GamePreferences: Codable, Equatable {
 
     func coreOptions(for system: GameSystem) -> [String: String] {
         var result: [String: String] = [:]
-        if let choices = Self.resolutions(for: system), choices.values.contains(resolution),
-           HighResolution.allowed() || HighResolution.isFree(resolution, system: system) {
+        if let choices = Self.resolutions(for: system), choices.values.contains(resolution) {
             result[choices.key] = resolution
         }
         if system == .ps2 {
@@ -244,7 +240,6 @@ struct GamePreferencesView: View {
 
     let game: Game
     @Environment(MappingStore.self) private var mappings
-    @Environment(ProStore.self) private var pro
     @Environment(ControllerManager.self) private var pad
     @Environment(SkinStore.self) private var skins
     @Environment(LibraryStore.self) private var library
@@ -254,8 +249,6 @@ struct GamePreferencesView: View {
     @State private var picker: Row?
     @State private var optionFocus = ""
     @State private var tvExpanded = false
-    @State private var showMappingPaywall = false
-    @State private var showResolutionPaywall = false
     @State private var showTouchControls = false
     /// Which Wii U pictures the player shows; the same switches as the pause menu's Display row.
     @AppStorage("wiiu.showGamePadScreen") private var showGamePadScreen = true
@@ -390,8 +383,6 @@ struct GamePreferencesView: View {
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
             .navigationDestination(item: $picker) { row in choiceList(row) }
             .modifier(InGameControls(game: game, presented: $showTouchControls, supportsImports: game.system != .wiiu && !game.usesWebPS2Core))
-            .sheet(isPresented: $showMappingPaywall) { Group { PaywallView(highlight: .mapping) }.texelEnvironment() }
-            .sheet(isPresented: $showResolutionPaywall) { Group { PaywallView(highlight: .resolution) }.texelEnvironment() }
         }
         .onAppear {
             if !allRows.contains(focus) { focus = allRows[0] }
@@ -594,11 +585,6 @@ struct GamePreferencesView: View {
         return String(format: "Pack: %@".localized, installed)
     }
 
-    /// " · Pro" after a choice this player can't use yet.
-    private func proLabel(_ title: String, free: Bool) -> String {
-        free || HighResolution.allowed(isPro: pro.isPro) ? title : title + " · Pro"
-    }
-
     private func choices(_ row: Row) -> [Choice] {
         switch row {
         case .aspect:
@@ -610,13 +596,13 @@ struct GamePreferencesView: View {
             let global = PerformanceProfile.global()
             return [Choice(id: "", title: String(format: "Use default (%@)".localized, global.title.localized))]
                 + PerformanceProfile.allCases.map {
-                    Choice(id: $0.rawValue, title: proLabel($0.title.localized, free: HighResolution.isFree($0, system: game.system)),
+                    Choice(id: $0.rawValue, title: $0.title.localized,
                            detail: $0.summary)
                 }
         case .resolution:
             let values = GamePreferences.resolutions(for: game.system)?.values ?? []
             return [Choice(id: "", title: PerformanceProfile.supports(game.system) ? "Set by profile" : "Core default")] + values.map {
-                Choice(id: $0, title: proLabel($0.count == 1 ? $0 + "×" : $0, free: HighResolution.isFree($0, system: game.system)),
+                Choice(id: $0, title: $0.count == 1 ? $0 + "×" : $0,
                        detail: GamePreferences.resolutionWarning($0, system: game.system))
             }
         case .ps2EEFloat:
@@ -708,19 +694,10 @@ struct GamePreferencesView: View {
     private func choose(_ id: String, for row: Row) {
         switch row {
         case .performanceProfile:
-            if let profile = PerformanceProfile(rawValue: id), !HighResolution.isFree(profile, system: game.system),
-               !HighResolution.allowed(isPro: pro.isPro) {
-                showResolutionPaywall = true
-                return
-            }
             preferences.performanceProfile = PerformanceProfile(rawValue: id)
         case .aspect:
             if let aspect = GamePreferences.Aspect(rawValue: id) { preferences.aspect = aspect }
         case .resolution:
-            if !id.isEmpty, !HighResolution.isFree(id, system: game.system), !HighResolution.allowed(isPro: pro.isPro) {
-                showResolutionPaywall = true
-                return
-            }
             preferences.resolution = id
         case .ps2EEFloat:
             preferences.ps2EEFloatMode = id.isEmpty ? nil : id
@@ -753,8 +730,7 @@ struct GamePreferencesView: View {
             preferences.computerJoystick = id.isEmpty ? nil : id
         case .profile:
             if selected(row) != id {
-                if pro.isPro { mappings.setChoice(mappings.profile(UUID(uuidString: id)), for: game) }
-                else { showMappingPaywall = true }
+                mappings.setChoice(mappings.profile(UUID(uuidString: id)), for: game)
             }
         default: break
         }
@@ -791,12 +767,8 @@ struct GamePreferencesView: View {
     }
 
     private func handle(_ command: PadCommand) {
-        if showMappingPaywall || showTouchControls || showResolutionPaywall {
-            if command == .back {
-                if showResolutionPaywall { showResolutionPaywall = false }
-                else if showMappingPaywall { showMappingPaywall = false }
-                else { showTouchControls = false }
-            }
+        if showTouchControls {
+            if command == .back { showTouchControls = false }
             return
         }
         if let picker {

@@ -154,7 +154,6 @@ struct PS2WebPlayerView: View {
     @Environment(MusicLink.self) private var music
     @Environment(ControllerManager.self) private var pad
     @Environment(SystemControls.self) private var controls
-    @Environment(ProStore.self) private var pro
     @Environment(SkinStore.self) private var skins
     @Environment(MappingStore.self) private var mappings
     @Environment(TouchLayoutStore.self) private var touchLayouts
@@ -186,13 +185,13 @@ struct PS2WebPlayerView: View {
     var body: some View {
         ZStack {
             Color.black.ignoresSafeArea()
-            let style = skins.builtIn(for: game.system, isPro: pro.isPro)
+            let style = skins.builtIn(for: game.system)
             let overlay = skins.display(for: game.system) == .overlay
             GeometryReader { geo in
                 BuiltInPlayArea(size: geo.size, system: game.system, style: style, input: session.input, showsPad: showsTouchPad,
                                 displayAspect: session.displayAspect, overlayOpacity: overlay ? skins.opacity(for: game.system) : nil,
                                 overlayLook: skins.overlayLook(for: game.system), overlayTint: skins.overlayTint(for: game.system),
-                                layout: touchLayouts.layout(for: game, isPro: pro.isPro, overlay: overlay),
+                                layout: touchLayouts.layout(for: game, overlay: overlay),
                                 quickActions: skins.quickActions(for: game),
                                 onQuickAction: { action in
                                     if action == .controls { showControlSettings = true } else if action == .menu { toggleMenu() }
@@ -332,7 +331,7 @@ struct PS2WebPlayerView: View {
     private func begin() {
         ExternalGameDisplay.shared.webPS2 = session
         library.markPlayed(game)
-        session.input.mapping = mappings.active(for: game, isPro: pro.isPro)
+        session.input.mapping = mappings.active(for: game)
         session.start(disc: library.fileURL(for: game), aspect: GamePreferences.read(game.id).aspect.ratio)
         pad.suppressNavigation = true
         pad.push("player") { command in

@@ -118,7 +118,6 @@ struct SwitchPlayerView: View {
     let game: Game
     @Environment(LibraryStore.self) private var library
     @Environment(SkinStore.self) private var skins
-    @Environment(ProStore.self) private var pro
     @Environment(MappingStore.self) private var mappings
     @Environment(TouchLayoutStore.self) private var layouts
     @Environment(ControllerManager.self) private var pad
@@ -221,13 +220,13 @@ struct SwitchPlayerView: View {
                                 details: session.errorDetails, actions: errorActions, recordsReport: true)
             } else {
                 GeometryReader { area in
-                    let style = skins.builtIn(for: game.system, isPro: pro.isPro)
+                    let style = skins.builtIn(for: game.system)
                     let overlay = skins.display(for: game.system) == .overlay
                     BuiltInPlayArea(size: area.size, system: game.system, style: style, input: session.input,
                                     showsPad: showsTouchPad, displayAspect: 16.0 / 9,
                                     overlayOpacity: overlay ? skins.opacity(for: game.system) : nil,
                                     overlayLook: skins.overlayLook(for: game.system), overlayTint: skins.overlayTint(for: game.system),
-                                    layout: layouts.layout(for: game, isPro: pro.isPro, overlay: overlay),
+                                    layout: layouts.layout(for: game, overlay: overlay),
                                     quickActions: skins.quickActions(for: game),
                                     onQuickAction: { action in
                                         if action == .controls { showControlSettings = true } else if action == .menu { showMenu = true }
@@ -292,7 +291,7 @@ struct SwitchPlayerView: View {
         }
         .onAppear {
             session.input.system = game.system
-            session.input.mapping = mappings.active(for: game, isPro: pro.isPro)
+            session.input.mapping = mappings.active(for: game)
             surface.ready = startGame
             if !needsKeys { ExternalGameDisplay.shared.switchSurface = surface }
         }
@@ -324,7 +323,7 @@ struct SwitchPlayerView: View {
         // The game asks for text (a name, a message): Texel's text box stands in for the Switch keyboard.
         .modifier(SwitchTextBox(session: session))
         .sheet(isPresented: $showPreferences, onDismiss: {
-            session.input.mapping = mappings.active(for: game, isPro: pro.isPro)
+            session.input.mapping = mappings.active(for: game)
         }) { Group { GamePreferencesView(game: game) }.texelEnvironment() }
         // Over the paused game; closing it returns to the game menu.
         .gameManualReader(game: game, url: manualURL, isPresented: $showManual)
@@ -473,7 +472,7 @@ struct SwitchPlayerView: View {
         session.stop()
         session = SwitchSession()
         session.input.system = game.system
-        session.input.mapping = mappings.active(for: game, isPro: pro.isPro)
+        session.input.mapping = mappings.active(for: game)
         keyError = nil
     }
 

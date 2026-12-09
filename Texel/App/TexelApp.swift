@@ -13,7 +13,6 @@ struct TexelApp: App {
     @State private var status = DeviceStatus()
     @State private var audio = MenuAudio()
     @State private var music = MusicLink()
-    @State private var pro = ProStore()
     @State private var skins = SkinStore()
     @State private var mappings = MappingStore()
     @State private var touchLayouts = TouchLayoutStore()
@@ -44,11 +43,9 @@ struct TexelApp: App {
                 .environment(status)
                 .environment(audio)
                 .environment(music)
-                .environment(pro)
                 .environment(skins)
                 .environment(mappings)
                 .environment(touchLayouts)
-                .task { pro.start() }
                 .task { if !ScreenshotMode.isOn { cloudSync.attach(library) } }
                 .onChange(of: scenePhase, initial: true) { _, phase in
                     cloudSync.foreground(phase == .active)

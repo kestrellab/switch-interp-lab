@@ -275,7 +275,7 @@ struct OnboardingView: View {
         case .extras:
             card {
                 row("light.max", "Ambient glow", "The game's colours glow around the picture. Switch it in the MENU.")
-                row("clock.arrow.circlepath", "Rewind", "Go back a few seconds, or pick a moment on the timeline (Kestrel Lab Pro).")
+                row("clock.arrow.circlepath", "Rewind", "Go back a few seconds, or pick a moment on the timeline.")
                 row("character.bubble", "Translate game text", "A game's text in your language, over the picture.")
                 row("tv", "Play on a TV", "By cable or AirPlay, with this device as the controller.")
                 row("icloud", "Cloud Sync", "Your saves on all your devices.")

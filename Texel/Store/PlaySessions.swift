@@ -1,21 +1,19 @@
 import StoreKit
 import UIKit
 
-/// How long people play, used for two gentle asks after a game closes: an App Store rating after a few good sessions,
-/// and one Texel Pro offer after a few hours of play. Neither ever interrupts a game.
+/// How long people play, used for one gentle ask after a game closes: an App Store rating after a few good sessions.
+/// It never interrupts a game.
 @MainActor
 final class PlaySessions {
     static let shared = PlaySessions()
 
     /// What to ask, if anything, once the game has closed.
-    enum Ask: Equatable { case none, rating, proOffer }
+    enum Ask: Equatable { case none, rating }
 
     /// A session counts as good from this many seconds of play, without an error card or a crash report.
     static let goodSessionSeconds: TimeInterval = 10 * 60
     /// The rating is asked after this many good sessions, at most once per app version.
     static let goodSessionsBeforeRating = 3
-    /// The Pro offer is shown once, after this much play in total.
-    static let proOfferSeconds: TimeInterval = 3 * 60 * 60
 
     private let defaults: UserDefaults
     private var startedAt: Date?
@@ -50,7 +48,7 @@ final class PlaySessions {
 
     /// Ends the session and says what to ask now. `reportCount` is the crash reporter's count after the game closed:
     /// a new report means the game stopped or crashed, so the session wasn't a good one.
-    func end(reportCount: Int, isPro: Bool, appVersion: String? = nil, now: Date = Date()) -> Ask {
+    func end(reportCount: Int, appVersion: String? = nil, now: Date = Date()) -> Ask {
         let appVersion = appVersion ?? Self.appVersion
         guard let startedAt else { return .none }
         self.startedAt = nil
@@ -59,10 +57,6 @@ final class PlaySessions {
         let good = seconds >= Self.goodSessionSeconds && reportCount == reportsAtStart
         if good { defaults.set(goodSessions + 1, forKey: Keys.good) }
 
-        if !isPro, totalSeconds >= Self.proOfferSeconds, !defaults.bool(forKey: Keys.proOfferShown) {
-            defaults.set(true, forKey: Keys.proOfferShown)
-            return .proOffer
-        }
         if good, goodSessions >= Self.goodSessionsBeforeRating, defaults.string(forKey: Keys.ratedVersion) != appVersion {
             defaults.set(appVersion, forKey: Keys.ratedVersion)
             return .rating
@@ -85,6 +79,5 @@ final class PlaySessions {
         static let total = "play.totalSeconds"
         static let good = "play.goodSessions"
         static let ratedVersion = "play.ratingAskedVersion"
-        static let proOfferShown = "play.proOfferShown"
     }
 }

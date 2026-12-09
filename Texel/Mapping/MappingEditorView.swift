@@ -3,15 +3,13 @@ import SwiftUI
 /// Settings > Controller mapping: every console's profiles, and which one the console uses.
 struct MappingListView: View {
     @Environment(MappingStore.self) private var mappings
-    @Environment(ProStore.self) private var pro
-    @Environment(AppModel.self) private var app
 
     private var systems: [GameSystem] { GameSystem.tabOrder.filter(\.supportsMapping) }
 
     var body: some View {
         List {
             Section {
-                Text("A profile changes what each controller button does on one console. The console uses the profile with the checkmark; with Kestrel Lab Pro a game can use its own.")
+                Text("A profile changes what each controller button does on one console. The console uses the profile with the checkmark; a game can also use its own.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }
@@ -31,10 +29,7 @@ struct MappingListView: View {
                         }
                     }
                     Button { addProfile(for: system) } label: {
-                        HStack {
-                            Label("New profile", systemImage: "plus")
-                            if needsPro(for: system) { Spacer(); ProBadge() }
-                        }
+                        Label("New profile", systemImage: "plus")
                     }
                 }
             }
@@ -43,12 +38,7 @@ struct MappingListView: View {
         .navigationBarTitleDisplayMode(.inline)
     }
 
-    private func needsPro(for system: GameSystem) -> Bool {
-        !pro.isPro && mappings.profiles(for: system).count >= MappingStore.freeProfilesPerSystem
-    }
-
     private func addProfile(for system: GameSystem) {
-        guard !needsPro(for: system) else { return app.showPaywall = true }
         let count = mappings.profiles(for: system).count
         mappings.add(name: count == 0 ? String(format: "My %@ layout".localized, system.name) : String(format: "Layout %lld".localized, count + 1), system: system)
     }
@@ -65,24 +55,12 @@ struct MappingListView: View {
     }
 }
 
-struct ProBadge: View {
-    var body: some View {
-        Text("PRO")
-            .font(Theme.mono(10, weight: .bold))
-            .foregroundStyle(.white)
-            .padding(.horizontal, 7).frame(height: 20)
-            .background(Theme.brand, in: Capsule())
-    }
-}
-
 /// Edits one profile, as a list or on 3D controllers.
 struct MappingEditorView: View {
     let profileID: UUID
     var startIn3D = false
 
     @Environment(MappingStore.self) private var mappings
-    @Environment(ProStore.self) private var pro
-    @Environment(AppModel.self) private var app
     @State private var mode = Mode.list
     @State private var selection: PadSource?
 
@@ -99,7 +77,7 @@ struct MappingEditorView: View {
 
     private func content(_ profile: MappingProfile) -> some View {
         VStack(spacing: 0) {
-            Color.clear.frame(height: 0).onAppear { if Self.offers3D, startIn3D, pro.isPro { mode = .model; selection = .south } }
+            Color.clear.frame(height: 0).onAppear { if Self.offers3D, startIn3D { mode = .model; selection = .south } }
             // The 3D view is held back until the controller guide is finished (Texel 1.1); profiles are edited as a list.
             if Self.offers3D {
                 Picker("View", selection: $mode) {
@@ -108,14 +86,6 @@ struct MappingEditorView: View {
                 .pickerStyle(.segmented)
                 .padding(.horizontal, 16)
                 .padding(.vertical, 10)
-            }
-            Color.clear.frame(height: 0)
-            .onChange(of: mode) { _, new in
-                // The 3D view is part of Pro.
-                if new == .model, !pro.isPro {
-                    mode = .list
-                    app.showPaywall = true
-                }
             }
 
             if mode == .model {

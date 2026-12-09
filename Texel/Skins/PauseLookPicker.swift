@@ -11,28 +11,25 @@ struct PauseLookPicker: View {
     /// Which part a game controller has selected, if any.
     var focus: Focus?
     @Environment(SkinStore.self) private var skins
-    @Environment(ProStore.self) private var pro
-    @State private var showPaywall = false
 
     struct Entry: Identifiable {
         let id: String
         let name: String
         let style: PadStyle?
-        let isPro: Bool
     }
 
     /// Every skin the console can wear: the built-in finishes, then the player's imported skins.
     static func entries(for system: GameSystem, skins: SkinStore, supportsImports: Bool) -> [Entry] {
-        var list = PadStyle.choices(for: system).map { Entry(id: "builtin:" + $0.id, name: $0.name, style: $0, isPro: $0.isPro) }
+        var list = PadStyle.choices(for: system).map { Entry(id: "builtin:" + $0.id, name: $0.name, style: $0) }
         if supportsImports {
-            list += skins.skins(for: system).map { Entry(id: "import:" + $0.id, name: $0.name, style: nil, isPro: false) }
+            list += skins.skins(for: system).map { Entry(id: "import:" + $0.id, name: $0.name, style: nil) }
         }
         return list
     }
 
-    /// Moves the skin by `step`, skipping finishes the player can't use yet.
-    static func step(_ step: Int, system: GameSystem, skins: SkinStore, isPro: Bool, supportsImports: Bool) {
-        let usable = entries(for: system, skins: skins, supportsImports: supportsImports).filter { isPro || !$0.isPro }
+    /// Moves the skin by `step`.
+    static func step(_ step: Int, system: GameSystem, skins: SkinStore, supportsImports: Bool) {
+        let usable = entries(for: system, skins: skins, supportsImports: supportsImports)
         guard !usable.isEmpty else { return }
         let current = usable.firstIndex { $0.id == skins.selection(for: system) } ?? 0
         withAnimation(.snappy) { skins.select(usable[(current + step + usable.count) % usable.count].id, for: system) }
@@ -57,7 +54,6 @@ struct PauseLookPicker: View {
                     .transition(.opacity.combined(with: .move(edge: .top)))
             }
         }
-        .sheet(isPresented: $showPaywall) { Group { PaywallView(highlight: .skins) }.texelEnvironment() }
     }
 
     private func choice(_ value: ControllerDisplay, _ title: String, _ symbol: String, selected: Bool) -> some View {
@@ -100,11 +96,10 @@ struct PauseLookPicker: View {
     }
 
     private func swatch(_ entry: Entry, selected: Bool) -> some View {
-        let locked = entry.isPro && !pro.isPro
         let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
         let ring = selected && focus == .skin ? Theme.v : selected ? Theme.v.opacity(0.9) : .white.opacity(0.1)
         return Button {
-            if locked { showPaywall = true } else { withAnimation(.snappy) { skins.select(entry.id, for: system) } }
+            withAnimation(.snappy) { skins.select(entry.id, for: system) }
         } label: {
             VStack(spacing: 5) {
                 ZStack {
@@ -122,11 +117,6 @@ struct PauseLookPicker: View {
                     } else {
                         Image(systemName: "photo.artframe").font(.system(size: 16, weight: .semibold)).foregroundStyle(.white.opacity(0.8))
                     }
-                    if locked {
-                        Image(systemName: "lock.fill").font(.system(size: 9, weight: .bold)).foregroundStyle(.white)
-                            .padding(4).background(.black.opacity(0.55), in: Circle())
-                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing).padding(3)
-                    }
                 }
                 .frame(width: 64, height: 40)
                 .overlay { shape.strokeBorder(ring, lineWidth: selected ? 2 : 1) }
@@ -140,7 +130,7 @@ struct PauseLookPicker: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(entry.name.localized + (locked ? " · Pro" : ""))
+        .accessibilityLabel(entry.name.localized)
         .accessibilityAddTraits(selected ? .isSelected : [])
         .accessibilityIdentifier("pause.skin.\(entry.id)")
     }

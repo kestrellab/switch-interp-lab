@@ -93,7 +93,6 @@ struct PlayerView: View {
     @Environment(MusicLink.self) private var music
     @Environment(ControllerManager.self) private var pad
     @Environment(SystemControls.self) private var controls
-    @Environment(ProStore.self) private var pro
     @Environment(SkinStore.self) private var skins
     @Environment(MappingStore.self) private var mappings
     @Environment(TouchLayoutStore.self) private var touchLayouts
@@ -147,9 +146,6 @@ struct PlayerView: View {
     @State private var inSplitView = false
     /// Test hook value: how many moments back quick rewind opens at.
     @State private var quickRewindStartBack = 0
-    @State private var paywallFeature: ProFeature?
-    /// 4× fast forward was offered this session (once is enough).
-    @State private var fastForwardOffered = false
     @State private var autoSaveTimer: Timer?
     @State private var secondsSinceAutoSave = 0
     /// Seconds between automatic saves for the rewind timeline. 0 turns them off.
@@ -211,7 +207,7 @@ struct PlayerView: View {
     }
 
     private var allowsTriggerRewind: Bool {
-        game.system.allowsTriggerRewind(using: mappings.active(for: game, isPro: pro.isPro))
+        game.system.allowsTriggerRewind(using: mappings.active(for: game))
     }
 
     var body: some View {
@@ -224,7 +220,7 @@ struct PlayerView: View {
             GeometryReader { geo in
                 let landscape = geo.size.width > geo.size.height
                 let duo = DuoSkinLayout(geometry: geo, hingeClosed: hingeClosed, partiallyOpen: hingePartiallyOpen)
-                let style = skins.builtIn(for: game.system, isPro: pro.isPro)
+                let style = skins.builtIn(for: game.system)
                 let overlay = skins.display(for: game.system) == .overlay
                 let dual = game.system == .nds || game.system == .n3ds
                 // A DS opened halfway uses its open layout below (top screen above the fold, the touch screen with the
@@ -332,8 +328,8 @@ struct PlayerView: View {
                 }
                 // The turned DS skin reports where its screens are in this space.
                 .coordinateSpace(.named("player"))
-                .disabled(showMenu || showQuickRewind || showRewind || paywallFeature != nil)
-                .accessibilityHidden(showMenu || showQuickRewind || showRewind || paywallFeature != nil)
+                .disabled(showMenu || showQuickRewind || showRewind)
+                .accessibilityHidden(showMenu || showQuickRewind || showRewind)
                 // Split for the TV, the 3DS draws its screens one above the other, each at full size, for cropping.
                 .onChange(of: displayWide && !splitDSScreens ? arrangement.azaharOption : "default", initial: true) { _, value in
                     if game.system == .n3ds { session.setThreeDSLayout(value) }
@@ -366,8 +362,7 @@ struct PlayerView: View {
 
             if showRewind {
                 RewindTimelineView(
-                    session: session, game: game, interval: $rewindInterval, isPro: pro.isPro,
-                    onUpgrade: { paywallFeature = .rewind }
+                    session: session, game: game, interval: $rewindInterval
                 ) { message in
                     showRewind = false
                     pad.suppressNavigation = true
@@ -379,7 +374,6 @@ struct PlayerView: View {
         }
         .environment(\.vitaUsesBothPanels, game.system == .vita && vitaTouchMode == .both)
         .modifier(InGameControls(game: game, presented: $showControlSettings))
-        .sheet(item: $paywallFeature) { presented in Group { PaywallView(highlight: presented) }.texelEnvironment() }
         .statusBarHidden(!KestrelLabs.statusBarWhilePlaying)
         .showsTouchesIfEnabled()
         .overlay(alignment: .top) { AchievementBanner() }
@@ -423,9 +417,6 @@ struct PlayerView: View {
             guard let message else { return }
             show(message, seconds: 3)
             session.clearRunAheadNotice()
-        }
-        .onChange(of: pro.isPro) { _, enabled in
-            session.setRewindEnabled(enabled && game.system.rewindAvailable)
         }
         .observeDuoHinge { closed, partial in
             hingeClosed = closed
@@ -676,7 +667,7 @@ struct PlayerView: View {
             }
             .environment(\.pauseTiles, true)
             if game.system.rewindAvailable {
-                menuRow(.quickRewind, pro.isPro ? "Rewind" : "Rewind · Pro", "gobackward")
+                menuRow(.quickRewind, "Rewind", "gobackward")
             }
             HStack(spacing: 6) {
                 menuRow(.save, "Save state", "square.and.arrow.down")
@@ -922,7 +913,7 @@ struct PlayerView: View {
         case .wiiController: changeWiiController(by: 1)
         case .controllerLook:
             PauseLookPicker.setDisplay(skins.display(for: game.system) == .skin ? .overlay : .skin, system: game.system, skins: skins)
-        case .skinChoice: PauseLookPicker.step(1, system: game.system, skins: skins, isPro: pro.isPro, supportsImports: true)
+        case .skinChoice: PauseLookPicker.step(1, system: game.system, skins: skins, supportsImports: true)
         case .motionPlus: motionPlus.wrappedValue.toggle()
         case .phoneMotion: phoneMotion.wrappedValue.toggle()
         case .stickSwing: stickSwing.wrappedValue.toggle()
@@ -931,11 +922,6 @@ struct PlayerView: View {
         case .sound:
             showPauseSound = true
         case .save:
-            // Free keeps a few slots per game; Pro has no limit.
-            if !pro.isPro && session.slots().count >= ProStore.freeSaveSlots {
-                paywallFeature = .saveStates
-                return
-            }
             // Each manual save is its own slot, so all of them appear on the rewind timeline.
             let next = (session.slots().map(\.index).max() ?? 0) + 1
             if let slot = session.saveSlot(next) {
@@ -962,16 +948,7 @@ struct PlayerView: View {
             session.setLynxRotation(next, for: game)
             show(String(format: "Screen rotation: %@".localized, LynxRotation.title(next)))
         case .fastForward:
-            // 2× is free. 4× is part of Pro: going past 2× offers it once a session, from the paused menu.
-            if pro.isPro {
-                session.speed = session.speed == 1 ? 2 : (session.speed == 2 ? 4 : 1)
-            } else {
-                if session.speed == 2 && !fastForwardOffered {
-                    fastForwardOffered = true
-                    paywallFeature = .fastForward
-                }
-                session.speed = session.speed == 1 ? 2 : 1
-            }
+            session.speed = session.speed == 1 ? 2 : (session.speed == 2 ? 4 : 1)
         case .screenshot:
             let image = session.currentImage.map { UIImage(cgImage: $0) }
             Task { screenshotStatus = await GameScreenshot.save(image) }
@@ -998,9 +975,7 @@ struct PlayerView: View {
         case .quickRewind: openQuickRewind()
         case .rewind: openRewind()
         case .saveState:
-            if !pro.isPro && session.slots().count >= ProStore.freeSaveSlots {
-                paywallFeature = .saveStates
-            } else if let slot = session.saveSlot((session.slots().map(\.index).max() ?? 0) + 1) {
+            if let slot = session.saveSlot((session.slots().map(\.index).max() ?? 0) + 1) {
                 latestSlot = slot
                 show("Saved")
             } else {
@@ -1009,15 +984,8 @@ struct PlayerView: View {
         case .loadState:
             if let slot = latestSlot { show(session.loadSlot(slot) ? "Loaded" : "Couldn't load") } else { show("No save yet") }
         case .fastForward:
-            let offersFourTimes = !pro.isPro && session.speed == 2 && !fastForwardOffered
-            session.speed = session.speed == 1 ? 2 : (session.speed == 2 && pro.isPro ? 4 : 1)
-            if offersFourTimes {
-                // During play a note is enough; the paywall would stop the game.
-                fastForwardOffered = true
-                show("Normal speed · 4× is part of Kestrel Lab Pro")
-            } else {
-                show(session.speed == 1 ? "Normal speed" : String(format: "%lld× speed".localized, session.speed))
-            }
+            session.speed = session.speed == 1 ? 2 : (session.speed == 2 ? 4 : 1)
+            show(session.speed == 1 ? "Normal speed" : String(format: "%lld× speed".localized, session.speed))
         case .controls: showControlSettings = true
         case .menu: toggleMenu()
         }
@@ -1032,9 +1000,7 @@ struct PlayerView: View {
             if pressed { openQuickRewind() }
         case .quickSave:
             guard pressed else { return }
-            if !pro.isPro && session.slots().count >= ProStore.freeSaveSlots {
-                paywallFeature = .saveStates
-            } else if let slot = session.saveSlot((session.slots().map(\.index).max() ?? 0) + 1) {
+            if let slot = session.saveSlot((session.slots().map(\.index).max() ?? 0) + 1) {
                 latestSlot = slot
                 show("Saved")
             }
@@ -1050,7 +1016,7 @@ struct PlayerView: View {
     // MARK: Moving the on-screen buttons
 
     private var currentLayout: TouchLayout {
-        layoutDraft ?? touchLayouts.layout(for: game, isPro: pro.isPro, overlay: skins.display(for: game.system) == .overlay)
+        layoutDraft ?? touchLayouts.layout(for: game, overlay: skins.display(for: game.system) == .overlay)
     }
 
     private var layoutEditor: PadLayoutEditor? {
@@ -1062,7 +1028,7 @@ struct PlayerView: View {
 
     /// Closes the menu and keeps the game paused while the pad is rearranged.
     private func beginLayoutEdit() {
-        layoutDraft = touchLayouts.layout(for: game, isPro: pro.isPro)
+        layoutDraft = touchLayouts.layout(for: game)
         layoutSelection = nil
         showMenu = false
         session.pause()
@@ -1100,15 +1066,8 @@ struct PlayerView: View {
             HStack(spacing: 10) {
                 Button("Save for \(game.system.tag)") { endLayoutEdit(save: true) }
                     .buttonStyle(.borderedProminent)
-                Button {
-                    if pro.isPro { endLayoutEdit(save: true, thisGameOnly: true) } else { paywallFeature = .touchLayout }
-                } label: {
-                    HStack(spacing: 6) {
-                        Text("Save for this game")
-                        if !pro.isPro { ProBadge() }
-                    }
-                }
-                .buttonStyle(.bordered)
+                Button("Save for this game") { endLayoutEdit(save: true, thisGameOnly: true) }
+                    .buttonStyle(.bordered)
             }
         }
         .font(.callout)
@@ -1131,12 +1090,7 @@ struct PlayerView: View {
 
     private func openQuickRewind() {
         guard game.system.rewindAvailable, !showQuickRewind, !showRewind, layoutDraft == nil,
-              paywallFeature == nil, session.phase == .running || showMenu else { return }
-        guard pro.isPro else {
-            if !showMenu { toggleMenu() }
-            paywallFeature = .rewind
-            return
-        }
+              session.phase == .running || showMenu else { return }
         showMenu = false
         session.pause()
         pad.suppressNavigation = false
@@ -1153,9 +1107,8 @@ struct PlayerView: View {
 
     /// Counts seconds of actual play and writes an automatic save each time the interval is reached.
     private func tickAutoSave() {
-        // Eligible systems use a fixed interval for Free and the selected interval for Pro.
-        let interval = pro.isPro ? rewindInterval : RewindTimelineView.freeInterval
-        let limit = pro.isPro ? RewindTimelineView.autoLimit : RewindTimelineView.freeAutoLimit
+        let interval = rewindInterval
+        let limit = RewindTimelineView.autoLimit
         guard game.system.supportsAutoSave, interval > 0, session.phase == .running, !showMenu, !showRewind else { return }
         secondsSinceAutoSave += 1
         guard secondsSinceAutoSave >= interval else { return }
@@ -1164,11 +1117,6 @@ struct PlayerView: View {
         session.saveSlot((autos.map(\.index).max() ?? 0) + 1, kind: .auto)
         // `slots` is newest first; drop whatever falls past the limit.
         autos.dropFirst(limit - 1).forEach(SaveStateStore.delete)
-        // The first time Free replaces its oldest automatic save, say once that Pro keeps more.
-        if !pro.isPro, autos.count >= limit, !UserDefaults.standard.bool(forKey: "pro.autoSaveNoteShown") {
-            UserDefaults.standard.set(true, forKey: "pro.autoSaveNoteShown")
-            show("Automatic save · Kestrel Lab Pro keeps up to 40")
-        }
     }
 
     /// From the slowdown notice: this game plays without its effect from now on.
@@ -1236,9 +1184,9 @@ struct PlayerView: View {
         keyboardFocus = true
         latestSlot = SaveStateStore.slots(for: game.id).first
         if game.system != .vita { library.markPlayed(game) }
-        session.input.mapping = mappings.active(for: game, isPro: pro.isPro)
-        // Quick rewind keeps the last half minute in memory while playing; only Pro uses it.
-        session.setRewindEnabled(pro.isPro && game.system.rewindAvailable)
+        session.input.mapping = mappings.active(for: game)
+        // Quick rewind keeps the last half minute in memory while playing.
+        session.setRewindEnabled(game.system.rewindAvailable)
         applyControllerPreference()
         session.setPhoneMotion(phoneMotion.wrappedValue && game.system == .wii)
         session.setSwing(stickSwing.wrappedValue && game.system == .wii)
@@ -1299,7 +1247,7 @@ struct PlayerView: View {
                 case .musicSource, .track, .save, .preferences, .restart, .translate, .ambientGlow: moveMenuSelection(1)
                 case .rearTouch: changeVitaTouchMode(by: 1)
                 case .controllerLook: PauseLookPicker.setDisplay(.overlay, system: game.system, skins: skins)
-                case .skinChoice: PauseLookPicker.step(1, system: game.system, skins: skins, isPro: pro.isPro, supportsImports: true)
+                case .skinChoice: PauseLookPicker.step(1, system: game.system, skins: skins, supportsImports: true)
                 case .wiiController: changeWiiController(by: 1)
                 case .sourceLanguage, .targetLanguage: changeLanguage(menuSelection, by: 1)
                 case .brightness: controls.nudgeBrightness(1.0 / 16)
@@ -1313,7 +1261,7 @@ struct PlayerView: View {
                 case .fastForward where game.system.supportsTextTranslation || game.system.supportsAmbientGlow: moveMenuSelection(-1)
                 case .rearTouch: changeVitaTouchMode(by: -1)
                 case .controllerLook: PauseLookPicker.setDisplay(.skin, system: game.system, skins: skins)
-                case .skinChoice: PauseLookPicker.step(-1, system: game.system, skins: skins, isPro: pro.isPro, supportsImports: true)
+                case .skinChoice: PauseLookPicker.step(-1, system: game.system, skins: skins, supportsImports: true)
                 case .wiiController: changeWiiController(by: -1)
                 case .sourceLanguage, .targetLanguage: changeLanguage(menuSelection, by: -1)
                 case .brightness: controls.nudgeBrightness(-1.0 / 16)
@@ -1322,7 +1270,7 @@ struct PlayerView: View {
                 }
             case .previousTab, .nextTab:
                 guard !showMusicProviders, !showPauseSound, !showControlSettings, !showPreferences,
-                      !confirmRestart, paywallFeature == nil, layoutDraft == nil else { return }
+                      !confirmRestart, layoutDraft == nil else { return }
                 controls.adjustPauseShoulder(command)
             // A controller's Exit asks first, so one stray press can't end the game.
             case .confirm where menuSelection == .exit: exitConfirmation.ask()

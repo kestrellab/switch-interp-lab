@@ -140,15 +140,12 @@ final class SkinStore {
     }
 
     /// Existing owners can still play with a previously selected legacy theme.
-    func builtIn(for system: GameSystem, isPro: Bool) -> PadStyle {
+    func builtIn(for system: GameSystem) -> PadStyle {
         let id = selection(for: system).replacingOccurrences(of: "builtin:", with: "")
         // Anything unknown, including an imported skin with no layout for this orientation, uses the original.
         let style = PadStyle.choices(for: system).first { $0.id == id }
             ?? PadStyle.legacy.first { $0.id == id }.map { PadStyle.themed($0, on: .original(for: system), system: system) }
-        guard let style, isPro || !style.isPro else {
-            return .original(for: system)
-        }
-        return style
+        return style ?? .original(for: system)
     }
 
     /// The imported skin layout for a system and orientation, when one is selected and has that orientation.
