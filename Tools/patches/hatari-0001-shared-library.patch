@@ -1,0 +1,13 @@
+diff --git a/src/CMakeLists.txt b/src/CMakeLists.txt
+index c6f7c5a..1c4f908 100644
+--- a/src/CMakeLists.txt
++++ b/src/CMakeLists.txt
+@@ -327,7 +327,7 @@ if(ENABLE_LIBRETRO)
+ 	elseif(NINTENDO_SWITCH2)
+ 		set(LIBRETRO_TYPE SHARED)
+ 	else()
+-		set(LIBRETRO_TYPE MODULE)
++		set(LIBRETRO_TYPE SHARED) # Kestrel Lab: a dylib, for an iOS framework
+ 	endif()
+ 
+ 	add_library(retro-hatari ${LIBRETRO_TYPE}

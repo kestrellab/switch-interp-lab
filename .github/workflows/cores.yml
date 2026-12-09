@@ -8,11 +8,11 @@ on:
       script:
         description: Build script in Tools/ (e.g. build_core_saturn.sh)
         required: true
-        default: build_core_extra.sh
+        default: build_core_computers2.sh
       target:
         description: Core to build, or all
         required: true
-        default: bluemsx
+        default: all
 
 jobs:
   build:
@@ -27,8 +27,8 @@ jobs:
           xcodebuild -version
       - name: Build
         env:
-          SCRIPT: ${{ inputs.script || 'build_core_extra.sh' }}
-          TARGET: ${{ inputs.target || 'computers' }}
+          SCRIPT: ${{ inputs.script || 'build_core_computers2.sh' }}
+          TARGET: ${{ inputs.target || 'all' }}
         run: |
           set -euo pipefail
           case "$SCRIPT" in *[!A-Za-z0-9_.-]*) echo "bad script name"; exit 1 ;; esac
