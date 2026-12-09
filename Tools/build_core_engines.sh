@@ -57,7 +57,7 @@ done
 
 extra_make_args=()
 # ScummVM draws in software (Kestrel Lab gives libretro cores no OpenGL context); stable engines only.
-if [[ $core == scummvm ]]; then extra_make_args=(FORCE_OPENGLNONE=1 NO_WIP=1 USE_CLOUD=0 USE_ENET=0); fi
+if [[ $core == scummvm ]]; then extra_make_args=(FORCE_OPENGLNONE=1 NO_WIP=1 USE_CLOUD=0); fi
 
 # EasyRPG's libraries, built with EasyRPG's own scripts into $prefix for one SDK.
 build_easyrpg_deps() {
@@ -71,7 +71,9 @@ build_easyrpg_deps() {
   fi
   mkdir -p "$deps"
   (
-    set -e
+    # EasyRPG's scripts are written for plain `set -e`: they read optional variables that may be unset.
+    set -e +u
+    set +o pipefail
     cd "$deps"
     export WORKSPACE=$PWD SCRIPT_DIR="$scripts/ios"
     source "$scripts/shared/import.sh"
