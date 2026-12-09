@@ -234,7 +234,7 @@ struct ConsoleSkinLayout {
         if openDS, let window = win {
             dsScreens = DualScreenLayout.openScreens(in: window.size, upright: upright).map { $0.offsetBy(dx: window.minX, dy: window.minY) }
         } else if let window = win, system == .nds || system == .n3ds, presentation != .controls, !keyboard {
-            if system == .nds && dsTouchScreenOnly {
+            if dsTouchScreenOnly {
                 dsScreens = [window]
             } else {
                 let arrangement = wide ? DualScreenLayout.matching(aspect: window.width / window.height, system: system) : .largeRight

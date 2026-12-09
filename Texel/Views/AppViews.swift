@@ -253,6 +253,13 @@ struct SettingsView: View {
                     DualScreenPicker(system: .n3ds)
                 }
                 Section {
+                    Toggle("TV mode", isOn: Binding(get: { ExternalGameDisplay.shared.enabled },
+                                                    set: { ExternalGameDisplay.shared.enabled = $0 }))
+                        .accessibilityIdentifier("settings.tvMode")
+                } footer: {
+                    Text("With a TV connected by cable or AirPlay, the game fills the TV at its own resolution and this device becomes the controller. DS and 3DS put the top screen on the TV and the touch screen here; the Wii U puts the GamePad screen here. Off, the TV mirrors this device's screen.")
+                }
+                Section {
                     Toggle("Show the time while playing", isOn: $showClockInGame)
                     Toggle("Show the frame rate while playing", isOn: $showFrameRate)
                 } footer: {
