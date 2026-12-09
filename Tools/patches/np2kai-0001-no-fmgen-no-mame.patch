@@ -1,3 +1,16 @@
+diff --git a/pccore.c b/pccore.c
+index c749e8e..06bc153 100644
+--- a/pccore.c
++++ b/pccore.c
+@@ -143,7 +143,7 @@ const OEMCHAR np2version[] = OEMTEXT(NP2KAI_GIT_TAG " " NP2KAI_GIT_HASH);
+ #if defined(SUPPORT_FMGEN)
+ 				3, {0x0c, 0x0c, 0x08, 0x06, 0x03, 0x0c}, 100, 64, 64, 64, 64, 64, 128,
+ #else	/* SUPPORT_FMGEN */
+-				3, {0x0c, 0x0c, 0x08, 0x06, 0x03, 0x0c}, 100, 64, 64, 64, 64, 64,
++				3, {0x0c, 0x0c, 0x08, 0x06, 0x03, 0x0c}, 100, 64, 64, 64, 64, 64, 128, /* Kestrel Lab: vol_midi is there without fmgen too */
+ #endif	/* SUPPORT_FMGEN */
+ 				1, 0x82, 0,
+ #if defined(SUPPORT_SMPU98)
 diff --git a/sdl/Makefile.common b/sdl/Makefile.common
 index aefbe13..a435426 100644
 --- a/sdl/Makefile.common
