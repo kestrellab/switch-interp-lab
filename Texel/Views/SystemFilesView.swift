@@ -14,6 +14,8 @@ enum SystemFile: String, CaseIterable, Identifiable {
     case intellivisionBIOS, colecoBIOS, atari5200BIOS, atari7800BIOS, pcfxBIOS, pokemonMiniBIOS
     // Home computers: both optional (C-BIOS and AROS start games without them).
     case msxBIOS, amigaKickstart
+    /// The Commodore 64's KERNAL, BASIC, character and 1541 ROMs: needed, as VICE is built without Commodore's.
+    case c64ROMs
 
     var id: String { rawValue }
 
@@ -43,6 +45,7 @@ enum SystemFile: String, CaseIterable, Identifiable {
         case .pokemonMiniBIOS: .pokemonMini
         case .msxBIOS: .msx
         case .amigaKickstart: .amiga
+        case .c64ROMs: .c64
         }
     }
 
@@ -75,6 +78,7 @@ enum SystemFile: String, CaseIterable, Identifiable {
         case .pokemonMiniBIOS: "BIOS (bios.min)"
         case .msxBIOS: "MSX2+ BIOS"
         case .amigaKickstart: "Kickstart"
+        case .c64ROMs: "C64 ROMs (KERNAL, BASIC, character, 1541)"
         }
     }
 
@@ -83,7 +87,7 @@ enum SystemFile: String, CaseIterable, Identifiable {
     var need: Need {
         switch self {
         case .switchKeys, .ps2BIOS, .neoGeoBIOS, .neoGeoCDBIOS: .required
-        case .intellivisionBIOS, .colecoBIOS, .pcfxBIOS: .required
+        case .intellivisionBIOS, .colecoBIOS, .pcfxBIOS, .c64ROMs: .required
         case .switchFirmware, .atari5200BIOS: .recommended
         default: .optional
         }
@@ -118,12 +122,13 @@ enum SystemFile: String, CaseIterable, Identifiable {
         case .pcfxBIOS: "Needed for PC-FX games: the 1 MB BIOS from your own PC-FX."
         case .pokemonMiniBIOS: "Not needed: Kestrel Lab's engine includes a free replacement. The 4 KB original from your own Pokémon Mini shows the console's own start-up."
         case .msxBIOS: "Only for disks and tapes: cartridges run on C-BIOS, a free MSX BIOS included with Kestrel Lab. Three files from your own MSX2+, with blueMSX's names: MSX2P.rom, MSX2PEXT.rom and PANASONICDISK.rom."
+        case .c64ROMs: "Needed for Commodore 64 games: the KERNAL (8 KB), BASIC (8 KB) and character (4 KB) ROMs from your own C64, and the 16 KB 1541 drive ROM for disks. Kestrel Lab doesn't include them. VICE's names (kernal-901227-03.bin and so on) or any name with kernal, basic or chargen in it work."
         case .amigaKickstart: "Not needed: games start on AROS, a free replacement. Some games only run on the real one, from your own Amiga: Kickstart 1.3 (kick34005.A500) for floppy games, 3.1 (kick40068.A1200) for WHDLoad and hard disk games."
         }
     }
 
     var allowsMultiple: Bool { self == .ps2BIOS || self == .dsBIOS || self == .ps1BIOS || self == .saturnBIOS || self == .pceSystemCard || self == .n3dsSeeds || self == .arcadeBIOS
-        || self == .neoGeoBIOS || self == .neoGeoCDBIOS || self == .intellivisionBIOS || self == .msxBIOS || self == .amigaKickstart }
+        || self == .neoGeoBIOS || self == .neoGeoCDBIOS || self == .intellivisionBIOS || self == .msxBIOS || self == .amigaKickstart || self == .c64ROMs }
     var contentTypes: [UTType] { self == .switchFirmware ? [.folder, .zip] : [.item] }
 
     // MARK: Where each file lives
@@ -186,6 +191,7 @@ enum SystemFile: String, CaseIterable, Identifiable {
         case .pokemonMiniBIOS: return file(Self.system.appending(path: "bios.min"))
         case .msxBIOS: return Computers.installedMSXBIOS
         case .amigaKickstart: return Computers.installedKickstarts
+        case .c64ROMs: return Computers.installedC64ROMs
         }
     }
 
@@ -370,6 +376,18 @@ enum SystemFile: String, CaseIterable, Identifiable {
                     throw ImportError.wrongFile(String(format: "%@ isn't a Kickstart ROM. Those dumps are 256 KB or 512 KB; encrypted Amiga Forever ROMs can't be used.".localized, url.lastPathComponent))
                 }
                 try Self.publish(Data(contentsOf: url), to: Self.system.appending(path: name))
+            case .c64ROMs:
+                // By name, then by size and contents (Computers.c64ROMName). VICE emulates a 1541-II for disks; a plain
+                // 1541 ROM stands in for it when that one isn't there.
+                guard let name = Computers.c64ROMName(for: url) else {
+                    throw ImportError.wrongFile(String(format: "%@ isn't a Commodore 64 ROM. The KERNAL and BASIC are 8 KB, the character ROM 4 KB and the 1541 drive ROM 16 KB.".localized, url.lastPathComponent))
+                }
+                let data = try Data(contentsOf: url)
+                try Self.publish(data, to: Computers.c64ROMURL(name))
+                if name != Computers.drive1541II, Computers.c64ROMs.last?.file == name,
+                   !FileManager.default.fileExists(atPath: Computers.c64ROMURL(Computers.drive1541II).path) {
+                    try Self.publish(data, to: Computers.c64ROMURL(Computers.drive1541II))
+                }
             }
         }
         BIOSFolder.changed()
@@ -410,6 +428,7 @@ enum SystemFile: String, CaseIterable, Identifiable {
         case .pokemonMiniBIOS: try? fm.removeItem(at: Self.system.appending(path: "bios.min"))
         case .msxBIOS: for name in installed { try? fm.removeItem(at: Computers.msxROMFolder.appending(path: name)) }
         case .amigaKickstart: for name in installed { try? fm.removeItem(at: Self.system.appending(path: name)) }
+        case .c64ROMs: for name in installed { try? fm.removeItem(at: Computers.c64ROMURL(name)) }
         }
     }
 
@@ -539,7 +558,7 @@ struct SystemFilesView: View {
 
     private let leftSystems: [GameSystem] = [.nintendoSwitch, .wiiu, .ps2]
     private let rightSystems: [GameSystem] = [.n3ds, .nds, .ps1, .saturn, .gba, .masterSystem, .gameGear, .pcEngine, .lynx, .arcade, .neoGeo, .neoGeoCD,
-                                              .intellivision, .colecoVision, .atari5200, .atari7800, .pcfx, .pokemonMini, .msx, .amiga]
+                                              .intellivision, .colecoVision, .atari5200, .atari7800, .pcfx, .pokemonMini, .msx, .c64, .amiga]
 
     var body: some View {
         AdaptiveForm {

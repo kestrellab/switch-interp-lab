@@ -6,8 +6,9 @@ import zlib
 /// starts them with, the player's own BIOS and Kickstart files, and the disk a game boots from.
 ///
 /// Kestrel Lab ships no system ROM of any of these machines. MSX cartridges boot on C-BIOS (a free replacement BIOS,
-/// bundled), Amiga games on AROS (built into PUAE) and Commodore 64 games on the ROMs VICE compiles in; DOSBox Pure
-/// needs none. A real MSX2+ BIOS or Kickstart is optional, added in Settings › System files.
+/// bundled), Amiga games on AROS (built into PUAE); DOSBox Pure needs none. A real MSX2+ BIOS or Kickstart is optional, added in
+/// Settings › System files. The Commodore 64 needs the player's own KERNAL, BASIC, character and 1541 ROMs (VICE is
+/// built without Commodore's).
 enum Computers {
     static var support: URL { FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0] }
     static var systemFolder: URL { support.appendingPathComponent("System", isDirectory: true) }
@@ -111,6 +112,64 @@ enum Computers {
     // MARK: Commodore 64
 
     static let c64DiskExtensions: Set<String> = ["d64", "d71", "d81", "g64", "x64"]
+
+    /// VICE is built with no Commodore ROMs inside (Tools/patches/vice-0002 on the cores/c64-norom branch): it loads
+    /// the player's own from its folder in the system directory, the machine's ROMs from vice/C64 and the drive's from
+    /// vice/DRIVES, by VICE's own names.
+    static var viceFolder: URL { systemFolder.appendingPathComponent("vice", isDirectory: true) }
+    /// The ROMs a C64 game needs, by VICE's names: the KERNAL, BASIC and character ROMs for every game, and a 1541
+    /// drive ROM for disks. For disks VICE emulates a 1541-II (`drive1541II`); a plain 1541 ROM is copied to that name
+    /// too, as the two drives run the same DOS.
+    static let c64ROMs: [(file: String, folder: String, size: Int, title: String)] = [
+        ("kernal-901227-03.bin", "C64", 8192, "KERNAL"),
+        ("basic-901226-01.bin", "C64", 8192, "BASIC"),
+        ("chargen-901225-01.bin", "C64", 4096, "Character ROM"),
+        ("dos1541ii-251968-03.bin", "DRIVES", 16384, "1541-II drive"),
+        ("dos1541-325302-01+901229-05.bin", "DRIVES", 16384, "1541 drive"),
+    ]
+    static let drive1541II = "dos1541ii-251968-03.bin"
+
+    static func c64ROMURL(_ file: String) -> URL {
+        let folder = c64ROMs.first { $0.file == file }?.folder ?? "C64"
+        return viceFolder.appendingPathComponent(folder, isDirectory: true).appendingPathComponent(file)
+    }
+
+    static var installedC64ROMs: [String] {
+        c64ROMs.map(\.file).filter { FileManager.default.fileExists(atPath: c64ROMURL($0).path) }
+    }
+
+    /// The ROMs still missing before this game can start: KERNAL, BASIC and character ROM always, a 1541-II drive ROM
+    /// for disk games. Empty when the game can start.
+    static func missingC64ROMs(for file: URL) -> [String] {
+        let fm = FileManager.default
+        var needed = c64ROMs.prefix(3).map(\.file)
+        let ext = file.pathExtension.lowercased()
+        if c64DiskExtensions.contains(ext) || ext == "m3u" { needed.append(drive1541II) }
+        return needed.filter { !fm.fileExists(atPath: c64ROMURL($0).path) }
+    }
+
+    /// Which C64 ROM a player's file is: by its name, then by size and contents. Nil when it isn't one.
+    static func c64ROMName(for url: URL) -> String? {
+        guard let data = try? Data(contentsOf: url, options: .mappedIfSafe) else { return nil }
+        let name = url.lastPathComponent.lowercased()
+        switch data.count {
+        case 8192:
+            if name.contains("kernal") || name.contains("901227") { return c64ROMs[0].file }
+            if name.contains("basic") || name.contains("901226") { return c64ROMs[1].file }
+            // BASIC V2 carries its name after the two start vectors; the KERNAL ends with the 6502's NMI, reset and
+            // IRQ vectors, which point into it ($E000-$FFFF).
+            if data.count > 12, data[4..<12].elementsEqual("CBMBASIC".utf8) { return c64ROMs[1].file }
+            let reset = Int(data[data.count - 4]) | Int(data[data.count - 3]) << 8
+            return reset >= 0xE000 ? c64ROMs[0].file : nil
+        case 4096:
+            return c64ROMs[2].file
+        case 16384:
+            return name.contains("1541ii") || name.contains("1541-ii") || name.contains("1541_ii") || name.contains("251968")
+                ? c64ROMs[3].file : c64ROMs[4].file
+        default:
+            return nil
+        }
+    }
 
     /// The disk a C64 game boots from. VICE writes saves and high scores to the disk itself, so each game plays a copy
     /// of its disks kept in its save folder (copied on first start, kept after); tapes, cartridges and programs are

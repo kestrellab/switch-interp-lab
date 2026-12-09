@@ -165,7 +165,7 @@ struct OpenSourceComponent: Identifiable, Hashable {
               (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF
               THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
               """),
-        .init(id: "vice", name: "VICE (x64sc)", role: "Commodore 64 core", license: "GPL-2.0-or-later",
+        .init(id: "vice", name: "VICE (x64sc)", role: "Commodore 64 core, built without Commodore's ROMs (it runs on the player's own)", license: "GPL-2.0-or-later",
               sourceURL: "https://github.com/libretro/vice-libretro", frameworkName: "vice_x64sc_libretro"),
         .init(id: "puae", name: "PUAE", role: "Amiga core, with AROS as its built-in Kickstart replacement", license: "GPL-2.0 (AROS: AROS Public License)",
               sourceURL: "https://github.com/libretro/libretro-uae", frameworkName: "puae_libretro"),

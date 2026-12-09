@@ -85,6 +85,11 @@ repositories (240p-test-mini at tag v0.23; 240pTestSuite on GitHub), and the GPL
   and then never returns from its first `retro_run` (also with the LLE RSP, so it is not libdragon's own RSP
   microcode). Not yet known whether it is the harness, libdragon's boot code (mupen reports an unknown CIC and
   falls back to 6102 seeds) or GLideN64 on the simulator. If N64 games start on the phone, look at the harness first.
+- **Commodore 64 (VICE x64sc)**: the test is `allow_fail`. VICE is built without Commodore's KERNAL, BASIC, character
+  and 1541 ROMs (patch `Tools/patches/vice-0002-no-embedded-roms.patch` on the `cores/c64-norom` branch), which may not be committed, so in CI the core
+  finds no ROMs and the machine doesn't start. To make it a real test, use free replacement ROMs whose licence allows
+  committing them (for example the MEGA65 Open ROMs, GPL-3, if `stripes-c64.prg` runs on them), put them in
+  `system/vice/C64` under VICE's names, record the source and licence above, and drop `allow_fail`.
 - **State repeats** is not required for Dolphin: after loading a state the next pictures differ (GPU timing), which
   is expected; the state still has to save and load.
 

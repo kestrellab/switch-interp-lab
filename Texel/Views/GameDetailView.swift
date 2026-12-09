@@ -477,13 +477,16 @@ struct GameDetailView: View {
                 }
             }
         } else if let bios = missingConsoleBIOS(game) {
-            // The Intellivision, ColecoVision and PC-FX cores start every game through the console's own BIOS.
+            // The Intellivision, ColecoVision and PC-FX cores start every game through the console's own BIOS, and the
+            // C64 through the player's own ROMs.
             VStack(alignment: .leading, spacing: 10) {
-                Label(String(format: "%@ games need the BIOS from your own console.".localized, game.system.name), systemImage: "cpu")
+                Label(bios == .c64ROMs ? "Commodore 64 games need the ROMs from your own C64.".localized
+                                       : String(format: "%@ games need the BIOS from your own console.".localized, game.system.name),
+                      systemImage: "cpu")
                     .font(.callout.weight(.semibold))
                 Text(consoleBIOSMessage ?? bios.detail.localized + " " + "Add it here or in Settings → System files.".localized)
                     .font(.footnote).foregroundStyle(.secondary)
-                Button { pickingConsoleBIOS = true } label: { Label("Add BIOS…", systemImage: "plus") }
+                Button { pickingConsoleBIOS = true } label: { Label(bios == .c64ROMs ? "Add C64 ROMs…" : "Add BIOS…", systemImage: "plus") }
                     .buttonStyle(.bordered)
             }
             .padding(14)
@@ -693,6 +696,9 @@ struct GameDetailView: View {
         case .intellivision: return SystemFile.intellivisionBIOS.installed.count < 2 ? .intellivisionBIOS : nil
         case .colecoVision: return SystemFile.colecoBIOS.installed.isEmpty ? .colecoBIOS : nil
         case .pcfx: return SystemFile.pcfxBIOS.installed.isEmpty ? .pcfxBIOS : nil
+        // VICE is built without Commodore's ROMs: every game needs the player's KERNAL, BASIC and character ROMs, disk
+        // games the 1541 drive ROM too.
+        case .c64: return Computers.missingC64ROMs(for: library.fileURL(for: game)).isEmpty ? nil : .c64ROMs
         default: return nil
         }
     }
@@ -733,7 +739,10 @@ struct GameDetailView: View {
             return
         }
         if let bios = missingConsoleBIOS(game) {
-            consoleBIOSMessage = String(format: "Add your %@ BIOS to play this game. ".localized, game.system.name) + bios.detail.localized
+            consoleBIOSMessage = bios == .c64ROMs
+                ? "Add your C64 ROMs to play this game. ".localized + bios.detail.localized
+                    + " " + String(format: "Still missing: %@.".localized, Computers.missingC64ROMs(for: library.fileURL(for: game)).map { file in Computers.c64ROMs.first { $0.file == file }?.title ?? file }.joined(separator: ", "))
+                : String(format: "Add your %@ BIOS to play this game. ".localized, game.system.name) + bios.detail.localized
             return
         }
         // Texel's 3DS engine can't open encrypted games: with the player's keys Texel decrypts the game here, once, then
