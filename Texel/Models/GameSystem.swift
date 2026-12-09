@@ -173,6 +173,9 @@ enum GameSystem: String, Codable, CaseIterable, Identifiable {
         case .atari2600, .lynx, .ngp, .wonderSwan: true
         // Beetle VB's state is about 200 KB (64 KB of RAM, 128 KB of video memory).
         case .virtualBoy: true
+        // Geolith's cartridge states are a few hundred KB (64 KB of RAM, video and palette memory, backup and cartridge
+        // RAM). Not the Neo Geo CD: its states also carry the CD's 7 MB of program, sprite and sound RAM.
+        case .neoGeo: true
         // Not the Sega CD: it runs on the Genesis core, whose states then also carry the Mega CD's 768 KB of RAM and its
         // second 68000, so continuous capture would cost far more there than on the cartridge consoles.
         default: false
