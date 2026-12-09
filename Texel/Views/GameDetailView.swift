@@ -41,6 +41,10 @@ struct GameDetailView: View {
     /// Set when an Intellivision, ColecoVision or PC-FX game is started without its BIOS, or adding it failed.
     @State private var consoleBIOSMessage: String?
     @State private var encrypted3DS = false
+    /// Arcade disc images (ArcadeDisks): the file picker, a copy in progress, and why the last one wasn't added.
+    @State private var pickingArcadeDisk = false
+    @State private var copyingArcadeDisk = false
+    @State private var arcadeDiskMessage: String?
     @State private var vitaFormatAlert = false
     /// The one-time Texel Pro offer after a few hours of play (PlaySessions).
     @State private var showProOffer = false
@@ -502,6 +506,51 @@ struct GameDetailView: View {
                     consoleBIOSMessage = error.localizedDescription
                 }
             }
+        } else if let arcade = arcadeNotice(game) {
+            // Arcade games that need a disc image (CPS3 CDs, laserdiscs) or are played with a light gun.
+            VStack(alignment: .leading, spacing: 10) {
+                if !arcade.disks.isEmpty {
+                    Label(String(format: "Needs %@".localized, arcade.disks.map { $0 + ".chd" }.joined(separator: ", ")), systemImage: "opticaldisc")
+                        .font(.callout.weight(.semibold))
+                    Text(arcadeDiskMessage ?? String(format: "This game plays from its disc. Add your own disc image, a CHD file named %@.chd, here or with your games.".localized,
+                                                      arcade.disks[0]))
+                        .font(.footnote).foregroundStyle(.secondary)
+                    Button { pickingArcadeDisk = true } label: {
+                        Label(copyingArcadeDisk ? "Adding CHD…" : "Add CHD…", systemImage: "plus")
+                    }
+                    .buttonStyle(.bordered)
+                    .disabled(copyingArcadeDisk)
+                    .accessibilityIdentifier("detail.addArcadeCHD")
+                }
+                if arcade.lightgun {
+                    Label("Light gun: tap the picture to shoot there. Tap with two fingers to reload.", systemImage: "scope")
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
+                if arcade.preliminary {
+                    Text("MAME lists this game as not fully working yet.")
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
+            }
+            .padding(14)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .glassCard(cornerRadius: 18)
+            .fileImporter(isPresented: $pickingArcadeDisk, allowedContentTypes: [.item], allowsMultipleSelection: false) { result in
+                guard case .success(let urls) = result, let url = urls.first else { return }
+                let set = arcade.set
+                copyingArcadeDisk = true
+                Task {
+                    // Disc images are large (a laserdisc is several GB): copy off the main thread.
+                    let failure: String? = await Task.detached {
+                        let access = url.startAccessingSecurityScopedResource()
+                        defer { if access { url.stopAccessingSecurityScopedResource() } }
+                        do { try ArcadeSets.installDisk(url, forSet: set); return nil } catch { return error.localizedDescription }
+                    }.value
+                    copyingArcadeDisk = false
+                    arcadeDiskMessage = failure
+                    BIOSFolder.changed()
+                    biosRevision += 1
+                }
+            }
         } else if showCoreNotice {
             Text(game.system == .dreamcast
                  ? "Dreamcast support is coming in a Kestrel Lab update. \(game.title) stays in your library and will play once it arrives."
@@ -704,6 +753,17 @@ struct GameDetailView: View {
     }
 
     /// A PC Engine CD-ROM² game (a disc image, not a HuCard) with no System Card installed.
+    /// For an arcade game: the disc images it still needs and whether it is a light-gun game. Nil when neither.
+    private func arcadeNotice(_ game: Game) -> (set: String, disks: [String], lightgun: Bool, preliminary: Bool)? {
+        _ = biosRevision
+        guard game.system == .arcade else { return nil }
+        let file = library.fileURL(for: game)
+        let name = file.deletingPathExtension().lastPathComponent.lowercased()
+        guard let set = ArcadeSets.set(named: name) else { return nil }
+        let disks = ArcadeSets.missingDisks(for: name, gameFolder: file.deletingLastPathComponent())
+        return disks.isEmpty && !set.usesLightgun ? nil : (name, disks, set.usesLightgun, set.s == "p")
+    }
+
     private func needsSystemCard(_ game: Game) -> Bool {
         guard game.system == .pcEngine,
               ["cue", "chd", "ccd", "img", "iso", "m3u"].contains(library.fileURL(for: game).pathExtension.lowercased()) else { return false }

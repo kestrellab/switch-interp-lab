@@ -80,6 +80,9 @@ enum ArcadeSets {
 
     static func set(named name: String) -> ArcadeSet? { table.sets[name.lowercased()] }
 
+    /// Every set in the game list, by name (ArcadeDisks looks up which sets need a disc).
+    static var listedSets: [String: ArcadeSet] { table.sets }
+
     static func set(for url: URL) -> ArcadeSet? { name(of: url).flatMap { table.sets[$0] } }
 
     /// A Neo Geo game: it, or the parent set it is a clone of, runs on the Neo Geo BIOS. Its buttons are A to D.
@@ -234,7 +237,9 @@ enum ArcadeSets {
             }
             for entry in archive where entry.type == .file { available.insert(entry.checksum) }
         }
-        let required = Set(game.crcs + devices.flatMap { table.sets[$0]?.crcs ?? [] })
+        // A BIOS set's own ROMs count too (alg_bios is one Kickstart ROM): a game zip never holds them.
+        let biosROMs = chain.compactMap { table.sets[$0] }.filter { $0.x == "bios" }.flatMap(\.crcs)
+        let required = Set(game.crcs + devices.flatMap { table.sets[$0]?.crcs ?? [] } + biosROMs)
         let missing = required.subtracting(available)
         var lines: [String] = []
         if !absent.isEmpty, !missing.isEmpty {
@@ -248,10 +253,11 @@ enum ArcadeSets {
             lines.append(String(format: "%lld of its %lld ROM files are missing or don't match MAME %@.".localized,
                                 missing.count, required.count, mameVersion))
         }
-        let disks = game.disks
+        // Disc images (CPS3 CDs, laserdiscs): added with the games or from the game's page (ArcadeDisks).
+        let disks = missingDisks(for: name, gameFolder: file.deletingLastPathComponent())
         if !disks.isEmpty {
-            lines.append(String(format: "It also needs its disc image (%@.chd) in a folder named %@, which Kestrel Lab can't add yet.".localized,
-                                disks.joined(separator: ".chd, "), name))
+            lines.append(String(format: "It also needs its disc image, %@.chd. Add it with Add CHD on the game's page, or with your games.".localized,
+                                disks.joined(separator: ".chd, ")))
         }
         return lines.isEmpty ? nil : lines.joined(separator: " ")
     }

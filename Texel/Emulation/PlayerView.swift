@@ -20,7 +20,7 @@ struct GameScreenView: View {
                           hardwareLayer: hostsHardware ? session.hardwareLayer : nil,
                           smoothPixels: session.gamePreferences.smoothPixels,
                           screenEffect: session.screenEffect,
-                          acceptsTouch: acceptsTouch ?? session.usesPointer,
+                          acceptsTouch: acceptsTouch ?? (session.usesPointer || session.usesLightgun),
                           screenName: screenName ?? (session.input.system == .vita ? "Vita touch screen" : nil))
             .overlay {
                 if !session.translatedLines.isEmpty, session.hardwareLayer == nil || hostsHardware {
@@ -74,6 +74,7 @@ private struct GameScreenSurface: UIViewRepresentable {
         }
 
         view.tracksBothPanels = vitaUsesBothPanels && session.input.system == .vita
+        view.aimsLightgun = session.usesLightgun
         view.pointerInput = acceptsTouch && (session.input.system != .vita || session.phase == .running) ? session.input : nil
     }
 }

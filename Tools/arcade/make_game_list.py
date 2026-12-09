@@ -8,7 +8,8 @@ are kept, plus the BIOS and device sets they need. Per set:
   t title, y year, m maker, p parent (clone of), b BIOS set, r screen rotation (90/270 = vertical),
   k buttons, n players, s driver status (g good, i imperfect, p preliminary), v 1 when save states work,
   x "bios" or "device" for sets that are not games, d device sets with their own ROMs (qsound...),
-  c CRC32s of the ROMs the set needs (not the selectable BIOS ROMs, not undumped ones), h CHD disk names.
+  c CRC32s of the ROMs the set needs (not the selectable BIOS ROMs, not undumped ones), h CHD disk names,
+  i controls other than a joystick ("lightgun" marks a light-gun game).
 The listxml is data from MAME's release (github.com/mamedev/mame/releases); no ROMs are involved.
 """
 import json
@@ -35,6 +36,10 @@ def open_xml():
         return archive.open(next(n for n in archive.namelist() if n.endswith(".xml")))
     return open(source, "rb")
 
+
+# Drivers whose discs MAME lists as undumped (no checksum) but still opens by name: American Laser Games' laserdiscs,
+# which players capture themselves. The core loads such a CHD without checking it, so the game list names it.
+listed_undumped = {"amiga/alg.cpp"}
 
 version = None
 machines = {}
@@ -85,9 +90,13 @@ with open_xml() as stream:
             if driver.get("savestate") == "supported":
                 entry["v"] = 1
         crcs = sorted({r.get("crc") for r in roms if not r.get("bios")})
+        # A BIOS set made only of selectable BIOS ROMs (alg_bios: one Kickstart) is still recognised by them.
+        if not crcs and element.get("isbios") == "yes":
+            crcs = sorted({r.get("crc") for r in roms})
         if crcs:
             entry["c"] = " ".join(crcs)
-        disks = [d.get("name") for d in element.findall("disk") if d.get("status") != "nodump" and d.get("optional") != "yes"]
+        disks = [d.get("name") for d in element.findall("disk") if d.get("optional") != "yes"
+                 and (d.get("status") != "nodump" or element.get("sourcefile") in listed_undumped)]
         if disks:
             entry["h"] = " ".join(disks)
         entry["_refs"] = refs

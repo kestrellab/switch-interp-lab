@@ -188,6 +188,8 @@ private let inputStateCallback: RetroInputState = { port, device, index, id in
     // other console) nothing is down.
     if device == RetroDevice.keyboard { return session.computer?.key(id) ?? input.keypadKey(id) }
     if device == RetroDevice.mouse { return port == 0 ? session.computer?.mouse(id) ?? 0 : 0 }
+    // Arcade light-gun games: player 1's gun is the finger on the picture.
+    if device == RetroDevice.lightgun { return session.usesLightgun && port == 0 ? input.lightgunValue(id: id) : 0 }
     // Device 1 is the standard joypad.
     guard device == RetroDevice.joypad else { return 0 }
     if id == RetroDevice.joypadMask { return Int16(truncatingIfNeeded: input.current) }
@@ -365,6 +367,8 @@ final class EmulatorSession {
     }
     /// True while the running core takes touches on the game picture (a console with a touch screen).
     @ObservationIgnored private(set) var usesPointer = false
+    /// An arcade light-gun game: touches on the picture aim and fire (`GameSurfaceView.aimsLightgun`).
+    @ObservationIgnored private(set) var usesLightgun = false
     @ObservationIgnored private var hardwareFrameSize = CGSize.zero
     /// Set when the core asked for an OpenGL ES context. Its context lives on the emulation thread.
     @ObservationIgnored fileprivate var openGLHooks: OpenGLRenderContext.Hooks?
@@ -617,6 +621,7 @@ final class EmulatorSession {
             input.system = game.system
             usesReportedAspect = kind.usesReportedAspect || stillPicture
             usesPointer = kind.usesPointer
+            usesLightgun = kind == .mame && ArcadeSets.set(for: fileURL)?.usesLightgun == true
             runsCoreWorkOnThread = kind == .dolphin
             input.pointerCalibration = kind.pointerCalibration
             input.stickDrivesPointer = kind == .dolphin && game.system == .wii && wiiController != .classic
