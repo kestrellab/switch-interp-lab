@@ -84,7 +84,7 @@ Ideas to add over time, in the order agreed. Checked items are done; the rest ar
 ## Combined builds
 - [x] Build 95: build 85 + HD textures, small gaps, Picture in Picture, library, teal tint
 - [x] Build 99 (= app ca397e9): build 95 + more RetroAchievements + TV mode
-- [ ] In progress: game engines (ScummVM, Doom, Quake, Wolf3D, Cave Story, EasyRPG), 20 more consoles, 13 more home computers, MK8 longer fusion, CPS3 NVRAM
+- [x] Build 134 (= app b8d4cc9): build 99 + CPS3 install kept (MAME NVRAM saved on pause) + 29 consoles/fantasy consoles (incl. CD-i, NAOMI, CD32, PICO-8, TIC-80) + 13 home computers + 6 game engines (ScummVM, Doom, Quake, Wolf3D, Cave Story, RPG Maker) + MK8 16-byte pair fusion (results screen +40%). 91 systems.
 
 ## Next
 - [ ] Switch speed, next steps: longer fused blocks, return-address misses, native timer reads, GPU thread, pipeline cache budget
@@ -93,4 +93,4 @@ Ideas to add over time, in the order agreed. Checked items are done; the rest ar
   - Remote: invite link / room code for playing over the internet (netplay for libretro cores with rollback where supported).
 - [ ] American Laser Games: test the new laserdisc wiring with a player's own disc image
 - [x] Settings icons sometimes turned system blue instead of teal (build 95)
-- [ ] CPS3 asks to install every launch (NVRAM not kept; fix/mame-nvram in progress)
+- [x] CPS3 asked to install every launch (build 134)
