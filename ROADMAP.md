@@ -17,7 +17,7 @@ Ideas to add over time, in the order agreed. Checked items are done; the rest ar
 - [x] ColecoVision and Intellivision
 - [ ] 3DO: no usable emulator (Opera carries FreeDO's non-commercial licence)
 - [x] PC-FX and Pokémon Mini
-- [ ] Home computers: MSX, Commodore 64, Amiga, DOS (DOSBox Pure) — in progress
+- [ ] Home computers: MSX, Commodore 64, Amiga, DOS (DOSBox Pure) — built (build 72), merging; C64 uses the player's own ROMs
 
 ## Arcade
 - [ ] CPS3 games (Street Fighter III): disc image (.chd) support
