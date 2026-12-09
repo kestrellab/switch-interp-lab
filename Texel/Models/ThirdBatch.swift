@@ -430,8 +430,9 @@ extension LibretroCore.Kind {
 
     /// Each game keeps the files its core writes beside it (Vircon32's memory card, fake-08's cart data, Lutro's saves,
     /// Uzebox EEPROM) in a folder of its own.
-    static let thirdBatchSaveFolder: Set<Self> = [.vircon32, .fake08, .lutro, .uzem, .tic80, .wasm4, .emuscv, .sameduck, .o2em, .freechaf,
-                                                  .zcdi, .vemulator, .uw8, .gametank, .uxn, .hyperscanemu, .playdiaemu]
+    static let thirdBatchSaveFolder: Set<Self> = Set<Self>([.vircon32, .fake08, .lutro, .uzem, .tic80, .wasm4, .emuscv, .sameduck, .o2em, .freechaf,
+                                                  .zcdi, .vemulator, .uw8, .gametank, .uxn, .hyperscanemu, .playdiaemu])
+        .union(extrasSaveFolder)
 }
 
 /// What the engines of the third batch need from System files: the console's BIOS from the player's own machine, where

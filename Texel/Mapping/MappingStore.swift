@@ -250,6 +250,9 @@ extension GameSystem {
         // The third batch and the fantasy consoles (ThirdBatch.swift).
         case .channelF, .odyssey2, .gameAndWatch, .vectrex, .superCassetteVision, .superGrafx, .supervision, .megaDuck, .cd32, .naomi, .atomiswave, .pico8, .tic80, .wasm4, .lowResNX, .arduboy, .uzebox, .vircon32, .lutro, .chip8, .cdi, .creatiVision, .myVision, .vmu, .hyperScan, .playdia, .microW8, .gameTank, .uxn:
             thirdBatchPadButtons
+        // The extras batch (ExtrasBatch.swift).
+        case .fmTowns, .bbcMicro, .commanderX16, .pcXT, .p2000t, .bk, .enterprise, .cassetteVision, .ti83, .dice, .doom3, .quake2, .freeGames, .gameMusic:
+            extrasPadButtons
         }
     }
 

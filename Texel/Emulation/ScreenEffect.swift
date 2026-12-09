@@ -42,7 +42,8 @@ enum ScreenEffect: String, Codable, CaseIterable, Identifiable {
                                               .msx, .c64, .amiga, .dos,
                                               .pet, .appleII, .atari8bit, .vic20, .zx81, .zxSpectrum, .x1, .pc98, .amstradCPC, .plus4, .mac, .c128, .atariST,
                                               .channelF, .odyssey2, .superCassetteVision, .superGrafx, .cd32, .naomi, .atomiswave, .uzebox,
-                                              .cdi, .creatiVision, .myVision, .hyperScan, .playdia]
+                                              .cdi, .creatiVision, .myVision, .hyperScan, .playdia,
+                                              .fmTowns, .bbcMicro, .commanderX16, .pcXT, .p2000t, .bk, .enterprise, .cassetteVision]
 
     /// Where Settings keeps the default for each group of consoles.
     static let handheldPreferenceKey = "screenEffect.handheld"

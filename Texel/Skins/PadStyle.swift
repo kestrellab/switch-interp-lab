@@ -354,6 +354,41 @@ struct PadStyle: Identifiable, Equatable {
             return make(shell: [0x3A6B3A, 0x22431F], corner: 24, dpad: 0x1C1C1F, face: 0xE8C547, faceText: 0x1C1C1F, key: 0x1C1C1F, label: 0xF2EFE6)
         case .uxn:
             return make(shell: [0x101010, 0x000000], corner: 30, dpad: 0x333333, face: 0x77DDCC, faceText: 0x000000, key: 0x333333, label: 0xFFFFFF)
+        // MARK: The extras batch (ExtrasBatch.swift)
+        case .fmTowns:
+            // The FM Towns' grey, its pad's red Run button.
+            return make(shell: [0x6A6C73, 0x45474D], corner: 36, dpad: 0x2A2B2F, face: 0x2A2B2F, faceText: 0xEDEDF0, key: 0xC8312B, keyText: 0xFFFFFF,
+                        label: 0xEDEDF0)
+        case .bbcMicro:
+            // Acorn's beige case, black keys, red function keys.
+            return make(shell: [0xE6DDC6, 0xCBBF9F], corner: 26, dpad: 0x2A2A2E, face: 0xC8312B, faceText: 0xFFFFFF, key: 0x2A2A2E, keyText: 0xF2EFE6,
+                        label: 0x3E3F45)
+        case .commanderX16:
+            return make(shell: [0x3B2A5C, 0x1E1533], corner: 50, dpad: 0x5A4785, face: 0x8E7CC3, faceText: 0x1E1533, key: 0x5A4785, label: 0xEDEDF0)
+        case .pcXT:
+            // IBM's beige and grey keys.
+            return make(shell: [0xE3DDCB, 0xC6BEA6], corner: 30, dpad: 0x55565C, face: 0x55565C, faceText: 0xFFFFFF, key: 0x8E8F95, keyText: 0xFFFFFF,
+                        label: 0x3E3F45)
+        case .p2000t:
+            return make(shell: [0xC9C9C6, 0xA6A6A2], corner: 26, dpad: 0x2A2A2E, face: 0x2F6FDE, faceText: 0xFFFFFF, key: 0x55565C, label: 0x2A2A2E)
+        case .bk:
+            return make(shell: [0x2A2A2E, 0x111113], corner: 24, dpad: 0x3A3B40, face: 0xC8312B, faceText: 0xFFFFFF, key: 0x55565C, label: 0xE9E9EC)
+        case .enterprise:
+            // The Enterprise's black case and its built-in joystick's red.
+            return make(shell: [0x26262A, 0x0E0E10], corner: 30, dpad: 0x3A3B40, face: 0xD8343A, faceText: 0xFFFFFF, key: 0x4A4B52, label: 0x35B8D8)
+        case .cassetteVision:
+            // Epoch's red with the console's yellow knobs.
+            return make(shell: [0xB8262A, 0x7A1518], corner: 20, dpad: 0x1C1C1F, face: 0xF2C230, faceText: 0x1C1C1F, key: 0x2A2A2E, label: 0xFFFFFF)
+        case .ti83:
+            // The TI-83's grey with its blue 2nd and green Alpha keys.
+            return make(shell: [0x4A4C54, 0x2A2B30], corner: 22, dpad: 0x8E9096, face: 0x2F6FDE, faceText: 0xFFFFFF, key: 0x2FA35A, keyText: 0xFFFFFF,
+                        label: 0xE9E9EC)
+        case .dice:
+            return make(shell: [0x26262B, 0x0E0E10], corner: 40, dpad: 0x1C1C20, face: 0xD8343A, key: 0xE9E9EC, keyText: 0x1E1E22, label: 0xC9CACF)
+        case .doom3, .quake2, .freeGames, .gameMusic:
+            // As the other engines: a plain black twin-stick pad.
+            return make(shell: [0x2C2D31, 0x141416], corner: 40, dpad: 0x3A3B40, face: 0x3A3B40, faceText: 0xEDEDF0, key: 0x3A3B40,
+                        keyText: 0xEDEDF0, label: 0xD9DADF)
         }
     }
 
@@ -400,6 +435,7 @@ struct PadStyle: Identifiable, Equatable {
         case .x1, .pc98: "PC Pad"
         case .appleII: "Apple Beige"
         case .channelF, .odyssey2, .gameAndWatch, .vectrex, .superCassetteVision, .superGrafx, .supervision, .megaDuck, .cd32, .naomi, .atomiswave, .pico8, .tic80, .wasm4, .lowResNX, .arduboy, .uzebox, .vircon32, .lutro, .chip8, .cdi, .creatiVision, .myVision, .vmu, .hyperScan, .playdia, .microW8, .gameTank, .uxn: system.thirdBatchOriginalName
+        case .fmTowns, .bbcMicro, .commanderX16, .pcXT, .p2000t, .bk, .enterprise, .cassetteVision, .ti83, .dice, .doom3, .quake2, .freeGames, .gameMusic: system.extrasOriginalName
         }
     }
 
@@ -1023,6 +1059,59 @@ struct PadSpec {
         // MARK: The third batch and the fantasy consoles (ThirdBatch.swift)
         case .channelF, .odyssey2, .gameAndWatch, .vectrex, .superCassetteVision, .superGrafx, .supervision, .megaDuck, .cd32, .naomi, .atomiswave, .pico8, .tic80, .wasm4, .lowResNX, .arduboy, .uzebox, .vircon32, .lutro, .chip8, .cdi, .creatiVision, .myVision, .vmu, .hyperScan, .playdia, .microW8, .gameTank, .uxn:
             return thirdBatchSpec(for: system)
+        // MARK: The extras batch (ExtrasBatch.swift)
+        case .fmTowns:
+            return PadSpec(
+                faces: [Face(label: "B", pad: .b, x: -40, y: 26, size: 64), Face(label: "A", pad: .a, x: 40, y: -26, size: 64)],
+                keys: [Key(label: "Select", pad: .select), Key(label: "Run", pad: .start)])
+        case .bbcMicro:
+            // Fire and Space; Return, and Shift-Break, which boots a disc.
+            return PadSpec(
+                faces: [Face(label: "Fire", pad: .b, x: -30, y: 22, size: 72), Face(label: "Space", pad: .a, x: 50, y: -22, size: 50)],
+                keys: [Key(label: "Boot", pad: .select), Key(label: "Return", pad: .start)])
+        case .commanderX16, .freeGames:
+            return PadSpec(
+                faces: diamond(top: ("X", .x), right: ("A", .a), bottom: ("B", .b), left: ("Y", .y), size: 48, spread: 44),
+                leftShoulders: lr.0, rightShoulders: lr.1, keys: selectStart)
+        case .pcXT, .bk:
+            return PadSpec(
+                faces: [Face(label: "1", pad: .b, x: -30, y: 22, size: 64), Face(label: "2", pad: .a, x: 50, y: -22, size: 56)],
+                keys: [])
+        case .p2000t:
+            return PadSpec(faces: [Face(label: "Space", pad: .b, x: -10, y: 10, size: 72)], keys: [Key(label: "Return", pad: .start)])
+        case .enterprise:
+            return PadSpec(
+                faces: [Face(label: "Fire", pad: .b, x: -30, y: 22, size: 72), Face(label: "Space", pad: .a, x: 50, y: -22, size: 50)],
+                keys: [Key(label: "Return", pad: .start)])
+        case .cassetteVision:
+            return PadSpec(
+                faces: [Face(label: "1", pad: .b, x: -38, y: 0, size: 60), Face(label: "2", pad: .a, x: 38, y: 0, size: 60)],
+                keys: [Key(label: "Game", pad: .select), Key(label: "Start", pad: .start)])
+        case .ti83:
+            // The keys most programs use; the rest are tapped on the calculator's picture.
+            return PadSpec(
+                faces: diamond(top: ("Enter", .x), right: ("2nd", .a), bottom: ("Alpha", .b), left: ("Mode", .y), size: 46, spread: 44),
+                keys: [Key(label: "Clear", pad: .select), Key(label: "On", pad: .start)])
+        case .dice:
+            return PadSpec(
+                faces: [Face(label: "1", pad: .b, x: -38, y: 0, size: 60), Face(label: "2", pad: .a, x: 38, y: 0, size: 60)],
+                keys: [Key(label: "Coin", pad: .select), Key(label: "Start", pad: .start)])
+        case .doom3:
+            return PadSpec(
+                faces: diamond(top: ("Light", .y), right: ("Use", .a), bottom: ("Crouch", .b), left: ("Reload", .x), size: 44, spread: 42),
+                leftShoulders: [Key(label: "Jump", pad: .l2), Key(label: "Prev", pad: .l)],
+                rightShoulders: [Key(label: "Fire", pad: .r2), Key(label: "Next", pad: .r)],
+                keys: [Key(label: "PDA", pad: .select), Key(label: "Menu", pad: .start)], leftStick: true, rightStick: true)
+        case .quake2:
+            return PadSpec(
+                faces: diamond(top: ("Y", .y), right: ("Item", .a), bottom: ("Crouch", .b), left: ("X", .x), size: 44, spread: 42),
+                leftShoulders: [Key(label: "Jump", pad: .l2), Key(label: "Prev", pad: .l)],
+                rightShoulders: [Key(label: "Fire", pad: .r2), Key(label: "Next", pad: .r)],
+                keys: [Key(label: "Items", pad: .select), Key(label: "Menu", pad: .start)], leftStick: true, rightStick: true)
+        case .gameMusic:
+            return PadSpec(
+                faces: [Face(label: "Play", pad: .a, x: 0, y: 0, size: 64)],
+                leftShoulders: [Key(label: "Previous", pad: .l)], rightShoulders: [Key(label: "Next", pad: .r)], keys: [])
         }
     }
 

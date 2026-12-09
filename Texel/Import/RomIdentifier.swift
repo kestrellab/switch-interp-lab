@@ -26,7 +26,7 @@ enum RomIdentifier {
         // Game engines taken as single files: Doom's WADs (by their header, `EngineGames.wadKind`) and Quake's packs. The
         // other engines' games are folders (`EngineGames`).
         "iwad", "pwad", "pak",
-    ]).union(computerExtensions).union(thirdBatchExtensions)
+    ]).union(computerExtensions).union(thirdBatchExtensions).union(extrasExtensions)
 
     // MARK: The third batch
     /// Vectrex (.vec), Game & Watch (.mgw), SuperGrafx (.sgx), Channel F (.chf), Supervision (.sv), Mega Duck (.duck),
@@ -145,6 +145,12 @@ enum RomIdentifier {
         // The fourth batch.
         .cdi: ["chd", "cue", "bin", "iso", "m3u"], .creatiVision: ["rom", "bin"], .myVision: ["myv"], .vmu: ["vms", "dci", "bin"],
         .hyperScan: ["bin", "cue", "zip"], .playdia: ["cue", "iso", "bin", "zip"], .microW8: ["uw8"], .gameTank: ["gtr"], .uxn: ["rom"],
+        // The extras batch (each core's valid_extensions, less archives and the hard disk files the importer can't tell apart).
+        .fmTowns: ["cue", "chd", "iso", "d77", "d88", "hdm", "xdf", "img", "mfm", "m3u"], .bbcMicro: ["ssd", "dsd"],
+        .commanderX16: ["img", "prg", "crt"], .pcXT: ["img"], .p2000t: ["cas"], .bk: ["bin", "img", "dsk", "bkd"],
+        .enterprise: ["img", "dsk", "tap", "dtf", "trn", "128"], .cassetteVision: ["bin777", "ptn777"], .ti83: ["8xp", "8xk", "8xg"],
+        .dice: ["dmy", "zip"], .doom3: ["pk4"], .quake2: ["pak"], .freeGames: ["mrboom", "jnb", "craft", "2048"],
+        .gameMusic: ["ay", "gbs", "gym", "hes", "kss", "nsf", "nsfe", "sap", "spc", "vgm", "vgz"],
     ]
 
     /// The consoles whose engines open this kind of file, in library order.
@@ -350,6 +356,10 @@ enum RomIdentifier {
         "kick40060.cd32", "kick40060.cd32.ext", "dmg_boot.bin", "cgb_boot.bin", "sgb_boot.bin", "disksys.rom",
         // The fourth batch.
         "cdi200.rom", "cdi220b.rom", "vmpega.rom", "bioscv.rom",
+        // The extras batch (Computers.extrasROMs, TI83ROM).
+        "fmt_sys.rom", "fmt_dos.rom", "fmt_fnt.rom", "fmt_dic.rom", "fmt_f20.rom", "os12.rom", "basic2.rom", "dfs226.rom", "bpmos.rom",
+        "mos320.rom", "p2000rom.bin", "monit10.rom", "focal10.rom", "basic10.rom", "disk_327.rom", "b11m_bos.rom", "b11m_ext.rom",
+        "bas11m_0.rom", "bas11m_1.rom", "exos21.rom", "basic21.rom", "exdos13.rom", "ti83.rom", "ti83plus.rom", "ti83se.rom",
     ]
 
     private static func isSystemFile(_ url: URL) -> Bool {
@@ -416,6 +426,10 @@ enum RomIdentifier {
         case "col", "cv", "ddp": return (.colecoVision, true)
         case "int": return (.intellivision, true)
         case "min": return (.pokemonMini, true)
+        // The extras batch's own extensions (ExtrasBatch.swift), before the computers' shared ones.
+        case let ext where extrasExtensions.contains(ext):
+            guard let system = extrasSystem(forExtension: ext) else { return nil }
+            return (system, true)
         case let ext where computerExtensions.contains(ext): return computer(for: url)
         case "zip", "7z":
             if ArcadeSets.isArcadeFile(url) { return ArcadeSets.set(for: url)?.isGame == true ? (GameSystem.arcade, true) : nil }
@@ -505,7 +519,9 @@ enum RomIdentifier {
         // Doom's WADs open with "IWAD" or "PWAD"; the Wii's WAD packages don't.
         case "wad": return EngineGames.wadKind(url) == nil ? (GameSystem.wii, true) : (GameSystem.doom, true)
         case "iwad", "pwad": return (.doom, true)
-        case "pak": return EngineGames.isQuakePak(url) ? (GameSystem.quake, true) : nil
+        case "pak":
+            guard EngineGames.isQuakePak(url) else { return nil }
+            return Quake2.isQuake2Pak(url) ? (GameSystem.quake2, true) : (GameSystem.quake, true)
         // A GameCube or Wii program; homebrew is mostly for the Wii.
         case "dol": return (.wii, false)
         case "rvz", "wia": return (sniffWIA(url) ?? .wii, true)

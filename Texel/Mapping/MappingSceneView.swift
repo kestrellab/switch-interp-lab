@@ -201,6 +201,11 @@ struct MappingSceneView: UIViewRepresentable {
             case .vmu, .gameTank, .microW8, .uxn: .handheld
             case .cdi, .creatiVision, .myVision, .playdia: .nintendo
             case .hyperScan: .playStation
+            // The extras batch: joysticks as the simplest pad, the shooters as twin sticks.
+            case .fmTowns, .bbcMicro, .pcXT, .p2000t, .bk, .enterprise, .cassetteVision, .dice: .nintendo
+            case .commanderX16, .freeGames: .superNintendo
+            case .ti83, .gameMusic: .handheld
+            case .doom3, .quake2: .playStation
             }
         }
 

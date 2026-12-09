@@ -28,7 +28,7 @@ extension Computers {
         case .xmil: "X1"
         case .np2kai: "PC98"
         case .applewin: "AppleII"
-        default: nil
+        default: extrasSaveName(kind)
         }
     }
 
@@ -170,7 +170,8 @@ extension Computers {
                     models: ["Apple II Plus"]),
             ]
         default:
-            return []
+            // The extras batch (ExtrasBatch.swift).
+            return extrasROMs(for: system)
         }
     }
 
@@ -259,7 +260,7 @@ extension Computers {
         case .appleII:
             return ("applewin_machine", [("Apple //e (enhanced)", "Apple IIe Enhanced"), ("Apple //e (original)", "Apple IIe"), ("Apple II Plus", "Apple II Plus")])
         default:
-            return nil
+            return extrasModelChoices(for: system)
         }
     }
 
@@ -287,7 +288,7 @@ extension Computers {
         case .np2kai: return ["d88", "88d", "d98", "98d", "fdi", "xdf", "hdm", "dup", "2hd", "nfd", "fdd", "hdi", "nhd", "thd", "hdd"]
         case .cap32: return ["dsk"]
         case .applewin: return ["dsk", "do", "po", "nib", "woz", "2mg", "2img", "hdv"]
-        default: return []
+        default: return extrasWrittenDisks(kind)
         }
     }
 
@@ -402,7 +403,7 @@ extension Computers {
         case .applewin:
             return ["applewin_machine": "Apple //e (enhanced)"]
         default:
-            return [:]
+            return extrasOptionDefaults(for: kind)
         }
     }
 
