@@ -23,6 +23,9 @@ static kra_core_memory_size_fn core_size;
 static uint32_t loaded_console;
 static unsigned frames_without_memory;
 static char *loaded_path;
+static char *alias_path;
+/// The core sent a new memory map after kra_load_game (Dolphin does on its first frame): find the memory again.
+static int map_changed;
 
 typedef struct {
     rc_client_server_callback_t callback;
@@ -174,6 +177,7 @@ void kra_set_memory_map(const struct retro_memory_map *map) {
         for (unsigned i = 0; i < map->num_descriptors; i++) map_copy[i].addrspace = NULL;
         map_count = map->num_descriptors;
     }
+    map_changed = map_count != 0;
     pthread_mutex_unlock(&memory_lock);
 }
 
@@ -187,6 +191,7 @@ static void init_regions(void) {
     pthread_mutex_lock(&memory_lock);
     if (regions_ready) rc_libretro_memory_destroy(&regions);
     struct retro_memory_map map = { map_copy, map_count };
+    map_changed = 0;
     regions_ready = rc_libretro_memory_init(&regions, map_count ? &map : NULL, core_memory_info, loaded_console);
     if (regions_ready && regions.total_size == 0) {
         rc_libretro_memory_destroy(&regions);
@@ -210,6 +215,14 @@ void kra_load_game(uint32_t console_id, const char *path, kra_core_memory_data_f
     rc_client_begin_identify_and_load_game(client, console_id, loaded_path, NULL, 0, on_result, result_for(done, context));
 }
 
+void kra_identify_again(uint32_t console_id, const char *path, kra_result_fn done, void *context) {
+    if (!client) return;
+    // The memory found by kra_load_game stays; only the game is looked up again, under another name.
+    free(alias_path);
+    alias_path = strdup(path);
+    rc_client_begin_identify_and_load_game(client, console_id, alias_path, NULL, 0, on_result, result_for(done, context));
+}
+
 void kra_unload_game(void) {
     if (!client) return;
     rc_client_unload_game(client);
@@ -226,6 +239,7 @@ void kra_do_frame(void) {
     if (!client) return;
     // Some cores only expose their memory once the game is running: look again every second or so.
     if (!regions_ready && core_data && ++frames_without_memory % 60 == 0) init_regions();
+    else if (map_changed && core_data) init_regions();
     if (regions_ready) rc_client_do_frame(client);
     else rc_client_idle(client);
 }

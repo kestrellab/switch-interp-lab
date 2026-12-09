@@ -50,6 +50,16 @@ final class GameAudio {
         try? engine.start()
     }
 
+    /// Picture in Picture (GamePictureInPicture): with the playback category, a running engine keeps the app awake in
+    /// the background even when it only plays silence, so it is paused while the app is away without the window.
+    func suspendOutput() {
+        if engine.isRunning { engine.pause() }
+    }
+
+    func resumeOutput() {
+        if node != nil, !engine.isRunning { try? engine.start() }
+    }
+
     func stop() {
         engine.stop()
         if let node { engine.detach(node) }

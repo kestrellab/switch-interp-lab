@@ -57,6 +57,8 @@ struct GameDetailView: View {
     /// A Genesis .bin without the Mega Drive header whose checksum is in another console's list (an older build filed
     /// headerless Atari 7800 and 2600 dumps under the Genesis by size).
     @State private var misfiled: (id: UUID, system: GameSystem, name: String)?
+    @State private var editingFacts = false
+    @State private var naming: CollectionNameRequest?
 
     private var game: Game? { library.games.first { $0.id == gameID } }
 
@@ -126,6 +128,10 @@ struct GameDetailView: View {
             .onDisappear { menuAudio.setGamePlaying(false) }
         }.texelEnvironment() }
         .sheet(isPresented: $showProOffer) { Group { PaywallView() }.texelEnvironment() }
+        .sheet(isPresented: $editingFacts) { Group {
+            if let game { GameFactsEditor(game: game) }
+        }.texelEnvironment() }
+        .collectionNamePrompt($naming)
         .alert("This Vita game is encrypted", isPresented: $vitaFormatAlert) {
             Button("OK", role: .cancel) {}
         } message: {
@@ -361,15 +367,44 @@ struct GameDetailView: View {
             if game.system.supportsSaveStates {
                 chip("square.and.arrow.down", saveCount == 0 ? "No saves" : saveCount == 1 ? "1 save" : String(format: "%lld saves".localized, saveCount))
             }
+            if game.totalPlaySeconds > 0 {
+                chip("hourglass", String(format: "%@ played".localized, Game.playtimeText(game.totalPlaySeconds)))
+            }
             chip("internaldrive", game.sizeText)
             chip("calendar", String(format: "Added %@".localized, game.addedAt.formatted(.dateTime.month(.abbreviated).day().year())))
+            // Year, genre and players: tap any of them (or "Add details") to change them.
+            Button { editingFacts = true } label: {
+                HStack(spacing: 6) {
+                    if let year = game.releaseYear { factChip("calendar.badge.clock", String(year)) }
+                    if let genre = game.genre { factChip("theatermasks", genre) }
+                    if let players = game.players {
+                        factChip(players == 1 ? "person" : "person.2", players == 1 ? "1 player".localized : String(format: "%lld players".localized, players))
+                    }
+                    if game.releaseYear == nil && game.genre == nil && game.players == nil {
+                        factChip("square.and.pencil", "Add details".localized)
+                    }
+                }
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint("Edits the release year, genre and number of players")
         }
         .lineLimit(1)
+        .task(id: game.id) { library.fillMissingFacts() }
         .task(id: game.id) {
             let slots = SaveStateStore.slots(for: game.id)
             saveCount = slots.count
             latestSave = slots.first?.date
         }
+    }
+
+    private func factChip(_ symbol: String, _ text: String) -> some View {
+        Label(text, systemImage: symbol)
+            .font(.caption.weight(.medium))
+            .foregroundStyle(.white.opacity(0.85))
+            .padding(.horizontal, 10).padding(.vertical, 6)
+            .background(.white.opacity(0.1), in: Capsule())
+            .overlay { Capsule().strokeBorder(.white.opacity(0.18), lineWidth: 0.5) }
+            .fixedSize()
     }
 
     private func chip(_ symbol: String, _ text: String) -> some View {
@@ -798,6 +833,9 @@ struct GameDetailView: View {
             secondary(game.isFavorite ? "Favorited" : "Favorite", game.isFavorite ? "star.fill" : "star") {
                 library.toggleFavorite(game)
             }
+            CollectionMenu(game: game) { naming = .create(adding: game.id) }
+                .labelStyle(SecondaryTileLabel())
+                .buttonStyle(.plain)
             secondary("Home Screen", "plus.app") { showShortcutHelp = true }
             secondary("Delete", "trash") { confirmDelete = true }
         }
@@ -961,6 +999,19 @@ struct GameDetailView: View {
             .glassCard(cornerRadius: 18)
         }
         .buttonStyle(.plain)
+    }
+}
+
+/// A Menu drawn like the secondary buttons beside it (icon over a caption, glass card).
+private struct SecondaryTileLabel: LabelStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        VStack(spacing: 6) {
+            configuration.icon.font(.system(size: 18, weight: .semibold))
+            configuration.title.font(.caption).lineLimit(1).minimumScaleFactor(0.8)
+        }
+        .foregroundStyle(.white)
+        .frame(maxWidth: .infinity, minHeight: 64)
+        .glassCard(cornerRadius: 18)
     }
 }
 

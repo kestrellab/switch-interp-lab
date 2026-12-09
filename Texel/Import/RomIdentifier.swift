@@ -308,7 +308,8 @@ enum RomIdentifier {
             let tracks = chdTrackTypes(url)
             // A Jaguar CD is all audio tracks (see the cue rule).
             if isJaguarCD(tracks) { return (.jaguar, true) }
-            if startsWithAudioThenData(tracks) { return (.pcEngine, true) }
+            // PC-FX discs open, like PC Engine CDs, with an audio track; their first data track carries the PC-FX mark.
+            if startsWithAudioThenData(tracks) { return (isPCFXCHD(url) ? GameSystem.pcfx : GameSystem.pcEngine, true) }
             guard tracks.first?.hasPrefix("MODE1") == true else { return (.ps1, true) }
             // Saturn and Sega CD discs both open with a Mode 1 track; the boot header in the first sector tells them
             // apart. When that sector can't be read (an unusual codec) the game goes to the Saturn, and the player can
@@ -597,6 +598,26 @@ enum RomIdentifier {
         return false
     }
 
+    /// The same for a CHD: the first sector of its first Mode 1 track. chdman stores every track padded to a multiple of
+    /// four frames, and a track's pregap ahead of it when the pregap's type starts with V (libchdr's cdrom.c), so both
+    /// the start of the stored track and the point after its pregap are tried.
+    private static func isPCFXCHD(_ url: URL) -> Bool {
+        var frame = 0
+        for track in chdTracks(url) {
+            guard track.type.hasPrefix("MODE1") else {
+                frame += (track.frames + 3) / 4 * 4
+                continue
+            }
+            let skip = track.type == "MODE1" ? 0 : 16
+            var starts = [frame]
+            if track.pregapStored, track.pregap > 0 { starts.insert(frame + track.pregap, at: 0) }
+            return starts.contains { start in
+                CHDFirstSector.sector(of: url, frame: start, count: skip + pcfxMark.count).map { Array($0.dropFirst(skip)) } == pcfxMark
+            }
+        }
+        return false
+    }
+
     /// The same for a CloneCD sheet: its first Mode 1 track's INDEX 1 is a sector number in the raw (2352-byte) .img.
     private static func isPCFXCloneCD(_ url: URL) -> Bool {
         guard let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize, size < 1 << 20,
@@ -636,7 +657,17 @@ enum RomIdentifier {
     /// The sectors of a CHD are compressed, but its track list is plain text in the metadata chain ("TRACK:1 TYPE:MODE1_RAW
     /// ..."), one record per track. Every Saturn and Sega CD disc starts with a Mode 1 data track; PlayStation discs
     /// start with a Mode 2 one. Returns the types in track order ("MODE1_RAW", "AUDIO", ...).
-    private static func chdTrackTypes(_ url: URL) -> [String] {
+    private static func chdTrackTypes(_ url: URL) -> [String] { chdTracks(url).map(\.type) }
+
+    /// A CHD track record: its type, its length in frames and its pregap, and whether the pregap's sectors are stored
+    /// in the CHD (PGTYPE starting with V).
+    private struct CHDTrack {
+        var type: String
+        var frames = 0, pregap = 0
+        var pregapStored = false
+    }
+
+    private static func chdTracks(_ url: URL) -> [CHDTrack] {
         guard let file = try? FileHandle(forReadingFrom: url) else { return [] }
         defer { try? file.close() }
         guard let header = try? file.read(upToCount: 56), header.count == 56,
@@ -646,7 +677,7 @@ enum RomIdentifier {
         let field = version == 5 ? 48 : 36
         var offset = header[field..<(field + 8)].reduce(UInt64(0)) { ($0 << 8) | UInt64($1) }
         var visited = Set<UInt64>()
-        var tracks: [Int: String] = [:]
+        var tracks: [Int: CHDTrack] = [:]
         while offset != 0, visited.count < 128, visited.insert(offset).inserted {
             guard (try? file.seek(toOffset: offset)) != nil,
                   let record = try? file.read(upToCount: 16), record.count == 16 else { break }
@@ -654,12 +685,15 @@ enum RomIdentifier {
                 let length = record[5..<8].reduce(0) { ($0 << 8) | Int($1) }
                 guard let data = try? file.read(upToCount: min(length, 256)) else { break }
                 let text = String(decoding: data.prefix { $0 != 0 }, as: UTF8.self)
-                var number: Int?, type: String?
+                var number: Int?, type: String?, frames = 0, pregap = 0, pregapStored = false
                 for word in text.split(separator: " ") {
                     if word.hasPrefix("TRACK:") { number = Int(word.dropFirst(6)) }
                     if word.hasPrefix("TYPE:") { type = String(word.dropFirst(5)) }
+                    if word.hasPrefix("FRAMES:") { frames = max(0, Int(word.dropFirst(7)) ?? 0) }
+                    if word.hasPrefix("PREGAP:") { pregap = max(0, Int(word.dropFirst(7)) ?? 0) }
+                    if word.hasPrefix("PGTYPE:") { pregapStored = word.dropFirst(7).hasPrefix("V") }
                 }
-                if let number, let type { tracks[number] = type }
+                if let number, let type { tracks[number] = CHDTrack(type: type, frames: frames, pregap: pregap, pregapStored: pregapStored) }
             }
             offset = record[8..<16].reduce(UInt64(0)) { ($0 << 8) | UInt64($1) }
         }

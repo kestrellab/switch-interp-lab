@@ -26,10 +26,13 @@ extension GameSystem {
     /// 2.5 MB (the Jaguar's 2 MB of RAM and its chips).
     var labsRewind: Bool { [.n64, .psp, .dreamcast, .saturn, .segaCD, .jaguar, .gamecube].contains(self) || self == .amiga }
     /// Rewind for this console, counting the Kestrel Labs switch. Arcade rewinds by default, with the same checks as the
-    /// Labs consoles, because MAME's state size depends on the game's board.
-    var rewindAvailable: Bool { supportsRewind || self == .arcade || (labsRewind && KestrelLabs.heavyRewind) }
+    /// Labs consoles, because MAME's state size depends on the game's board. So does the Neo Geo CD: Geolith's disc
+    /// states are about 7 MB (the CD system's program, sprite and sound RAM), so it captures at the large-state pace
+    /// (every half second at first, backing off when a capture is slow) and within the history's 160 MB limit, which
+    /// keeps a few dozen compressed captures.
+    var rewindAvailable: Bool { supportsRewind || self == .arcade || self == .neoGeoCD || (labsRewind && KestrelLabs.heavyRewind) }
     /// Rewind that measures each capture and backs off (and finally turns off) when capturing slows the game.
-    var adaptiveRewind: Bool { labsRewind || self == .arcade }
+    var adaptiveRewind: Bool { labsRewind || self == .arcade || self == .neoGeoCD }
     /// Frames between captures at the start, the most it backs off to before turning rewind off, and how long one
     /// capture may take, in frames, before it counts as slow.
     var rewindPlan: (start: Int, most: Int, budget: Double) {
@@ -49,6 +52,7 @@ struct KestrelLabsView: View {
     @AppStorage(KestrelLabs.screenshotAlbumKey) private var screenshotAlbum = false
     @AppStorage(KestrelLabs.statusBarKey) private var statusBar = false
     @AppStorage(KestrelLabs.heavyRewindKey) private var heavyRewind = false
+    @AppStorage(GamePictureInPicture.gpuGamesKey) private var pipGPUGames = false
 
     var body: some View {
         Form {
@@ -72,6 +76,9 @@ struct KestrelLabsView: View {
                 row("Rewind on N64, PSP, Dreamcast, Saturn, Sega CD, Jaguar and GameCube", symbol: "gobackward",
                     detail: "Keeps rewind history on these consoles too. Their save states are large, so rewind saves less often (every two seconds on the GameCube), and it turns itself off in a game if saving slows the game down. Starts with the next game you open.",
                     isOn: $heavyRewind)
+                row("Picture in Picture for GPU games", symbol: "pip",
+                    detail: "Lets games drawn by the GPU (PSP, 3DS, GameCube, Wii, N64, PS2 and others) keep playing in Picture in Picture too. iOS may refuse GPU work from an app in the background, so the game may freeze, stop or close. A test, to see which consoles manage.",
+                    isOn: $pipGPUGames)
             } header: {
                 Text("Features")
             } footer: {

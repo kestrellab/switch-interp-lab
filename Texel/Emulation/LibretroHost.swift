@@ -312,6 +312,15 @@ final class CoreOptions {
     private var threeDSLayout: String?
     private var layoutChanged = false
     private var swingEnabled: Bool?
+    private var lynxRotation: String?
+
+    /// The Lynx picture's turn (Handy's handy_rot), changed from the in-game menu. The core reads it again when told
+    /// options changed, and turns the picture from the next frame.
+    func setLynxRotation(_ value: String) {
+        layoutLock.withLock {
+            if lynxRotation != value { lynxRotation = value; layoutChanged = true }
+        }
+    }
 
     func setSwing(_ value: Bool) {
         layoutLock.withLock { swingEnabled = value; layoutChanged = true }
@@ -351,6 +360,7 @@ final class CoreOptions {
     /// The player's choice (also settable as a launch argument, `-coreOption.<key> <value>`), then
     /// Texel's preset, then the core's default.
     func value(for key: String) -> String? {
+        if key == "handy_rot", let value = layoutLock.withLock({ lynxRotation }) { return value }
         if key == "dolphin_swing_modifier", let enabled = layoutLock.withLock({ swingEnabled }) { return enabled ? "None" : "Disabled" }
         if key == "citra_layout_option", let value = layoutLock.withLock({ threeDSLayout }) {
             // The top-right arrangement is the core's Large Screen layout with its small screen moved up.
@@ -558,6 +568,9 @@ final class GameSurfaceView: UIView {
         }
     }
 
+    /// The part of the picture touches map to, when not the part shown (`layer.contentsRect`).
+    var pointerCrop: CGRect?
+
     var tracksBothPanels = false {
         didSet {
             guard oldValue != tracksBothPanels else { return }
@@ -595,7 +608,7 @@ final class GameSurfaceView: UIView {
     private func update(_ touch: UITouch, pressed: Bool) {
         guard let pointerInput, bounds.width > 0, bounds.height > 0 else { return }
         let point = touch.location(in: self)
-        let crop = layer.contentsRect
+        let crop = pointerCrop ?? layer.contentsRect
         let x = Float(crop.minX + point.x / bounds.width * crop.width)
         let y = Float(crop.minY + point.y / bounds.height * crop.height)
         if aimsLightgun {
@@ -731,6 +744,13 @@ final class GameSurfaceView: UIView {
         let pixels = CGSize(width: (bounds.width * scale).rounded(), height: (bounds.height * scale).rounded())
         metal.drawableSize = metal is PS2MetalLayer ? PS2MetalLayer.outputSize(for: pixels) : pixels
         CATransaction.commit()
-        texel_hw_set_drawable_size(UInt32(metal.drawableSize.width), UInt32(metal.drawableSize.height))
+        if metal is SecondaryMetalLayer {
+            texel_hw_set_second_drawable_size(UInt32(metal.drawableSize.width), UInt32(metal.drawableSize.height))
+        } else {
+            texel_hw_set_drawable_size(UInt32(metal.drawableSize.width), UInt32(metal.drawableSize.height))
+        }
     }
 }
+
+/// TV mode's second hardware picture (a split 3DS): sized through `texel_hw_set_second_drawable_size`.
+final class SecondaryMetalLayer: CAMetalLayer {}

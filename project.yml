@@ -375,6 +375,8 @@ targets:
         LSSupportsGameMode: true
         GCSupportedGameControllers:
           - ProfileName: ExtendedGamepad
+        # Picture in Picture (GamePictureInPicture.swift): a game keeps playing, with its sound, in the floating window.
+        UIBackgroundModes: [audio]
         UIFileSharingEnabled: true
         LSSupportsOpeningDocumentsInPlace: true
         TexelPrivacyPolicyURL: $(TEXEL_PRIVACY_POLICY_URL)

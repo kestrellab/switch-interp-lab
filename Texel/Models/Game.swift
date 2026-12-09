@@ -23,6 +23,30 @@ struct Game: Identifiable, Codable, Hashable {
     var customArt: Set<String>?
     /// True for placeholder entries created by the `-seedDemoLibrary` launch argument.
     var isDemo = false
+    /// Seconds played on this device, counted only while the game runs in front and isn't paused (PlaytimeRecorder).
+    var playSeconds: Double?
+    /// Seconds played on the player's other devices, from Cloud Sync (SyncPlayCatalog). Replaced on every sync.
+    var otherDevicesPlaySeconds: Double?
+    /// Release year, genre and number of players: filled in once from the libretro database (GameFactsDatabase), and
+    /// the player can change them on the game page. All optional, so libraries from earlier builds still load.
+    var releaseYear: Int?
+    var genre: String?
+    var players: Int?
+    /// Set once the database was asked about this game (found or not), so it isn't asked again and a value the player
+    /// cleared stays cleared.
+    var factsChecked: Bool?
+
+    /// Time played on every device.
+    var totalPlaySeconds: Double { (playSeconds ?? 0) + (otherDevicesPlaySeconds ?? 0) }
+
+    /// "3 h 5 min", "12 min" or "Under a minute".
+    static func playtimeText(_ seconds: Double) -> String {
+        guard seconds >= 60 else { return "Under a minute".localized }
+        let formatter = DateComponentsFormatter()
+        formatter.allowedUnits = seconds >= 3600 ? [.hour, .minute] : [.minute]
+        formatter.unitsStyle = .abbreviated
+        return formatter.string(from: seconds) ?? "\(Int(seconds / 60)) min"
+    }
 
     /// The WebAssembly build of Play! for PS2 disc images without a BIOS. Off: on iOS 27 WebKit rejects its module
     /// ("WebAssembly.Module doesn't validate", 28 Nov 2026, iPhone 18 Pro), leaving a black screen. Without a BIOS,

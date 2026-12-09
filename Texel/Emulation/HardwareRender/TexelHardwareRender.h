@@ -39,6 +39,18 @@ bool texel_hw_context_create(void *metal_layer, uint32_t width, uint32_t height)
 /// The layer's drawable size changed. The swapchain is rebuilt before the next frame.
 void texel_hw_set_drawable_size(uint32_t width, uint32_t height);
 
+/// TV mode: a second CAMetalLayer that shows the same picture, or part of it (the 3DS touch screen on the phone while
+/// the TV shows the top screen). NULL removes it. Any thread; applied before the next frame on the emulation thread.
+/// The caller keeps the layer alive until the context is destroyed.
+void texel_hw_set_second_layer(void *metal_layer);
+
+/// The second layer's drawable size changed.
+void texel_hw_set_second_drawable_size(uint32_t width, uint32_t height);
+
+/// The part of the core's picture each output shows: x, y, width, height in 0...1, top-left origin. NULL for an
+/// output shows all of it; both NULL turns cropping off. Any thread.
+void texel_hw_set_crops(const float *main_crop, const float *second_crop);
+
 /// Draws the image the core last passed to set_image. Call from the video refresh callback when it reports
 /// RETRO_HW_FRAME_BUFFER_VALID.
 void texel_hw_present(void);
