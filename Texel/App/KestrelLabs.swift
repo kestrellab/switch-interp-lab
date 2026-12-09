@@ -49,6 +49,7 @@ struct KestrelLabsView: View {
     @AppStorage(KestrelLabs.screenshotAlbumKey) private var screenshotAlbum = false
     @AppStorage(KestrelLabs.statusBarKey) private var statusBar = false
     @AppStorage(KestrelLabs.heavyRewindKey) private var heavyRewind = false
+    @AppStorage(GamePictureInPicture.gpuGamesKey) private var pipGPUGames = false
 
     var body: some View {
         Form {
@@ -72,6 +73,9 @@ struct KestrelLabsView: View {
                 row("Rewind on N64, PSP, Dreamcast, Saturn, Sega CD, Jaguar and GameCube", symbol: "gobackward",
                     detail: "Keeps rewind history on these consoles too. Their save states are large, so rewind saves less often (every two seconds on the GameCube), and it turns itself off in a game if saving slows the game down. Starts with the next game you open.",
                     isOn: $heavyRewind)
+                row("Picture in Picture for GPU games", symbol: "pip",
+                    detail: "Lets games drawn by the GPU (PSP, 3DS, GameCube, Wii, N64, PS2 and others) keep playing in Picture in Picture too. iOS may refuse GPU work from an app in the background, so the game may freeze, stop or close. A test, to see which consoles manage.",
+                    isOn: $pipGPUGames)
             } header: {
                 Text("Features")
             } footer: {
