@@ -22,7 +22,7 @@ Ideas to add over time, in the order agreed. Checked items are done; the rest ar
 ## Arcade
 - [x] Arcade CHD support (CPS3 / Street Fighter III, Gottlieb laserdiscs); American Laser Games driver added (alg; MAME has no good laserdisc dumps yet, patch wiring the LDP-1450 untested); touch light gun
 - [ ] RetroAchievements for arcade games
-- [ ] Check .7z sets' checksums like .zip sets
+- [x] Check .7z sets' checksums like .zip sets (build 87)
 
 ## Play on the big screen and with controllers
 - [ ] AirPlay / HDMI TV mode, with the phone as controller or second screen (DS, 3DS, Wii U)
@@ -40,7 +40,7 @@ Ideas to add over time, in the order agreed. Checked items are done; the rest ar
 ## Rewind everywhere
 - [x] Arcade rewind (on by default) and GameCube slow rewind (Labs, every 2 s)
 - [x] Neo Geo rewind (cartridges)
-- [ ] Neo Geo CD rewind (states about 7 MB)
+- [x] Neo Geo CD rewind (build 87) (states about 7 MB)
 - [ ] RetroAchievements for Neo Geo cartridges (RA matches MAME zips, not converted .neo files)
 - [ ] Maybe later: Wii and PS2 slow rewind as Labs experiments (states near 100 MB; expect hitches)
 - [ ] Not now: 3DS (states over 100 MB). Switch, Wii U and Vita first need save states at all (a big project each)
@@ -51,11 +51,11 @@ Ideas to add over time, in the order agreed. Checked items are done; the rest ar
 
 ## Smaller follow-ups
 - [ ] RetroAchievements for Intellivision and Atari 5200
-- [ ] PC-FX CHD files recognised (now filed as PC Engine)
+- [x] PC-FX CHD files recognised (build 87) (now filed as PC Engine)
 - [ ] RetroAchievements for PC Engine CD games
 - [x] Atari 2600/7800 games named `.bin` recognised automatically (checksum lists, build 79)
-- [ ] Sega CD CHD files compressed with zstd recognised (now filed as Saturn)
-- [ ] Lynx screen-rotate button
+- [x] Sega CD CHD files compressed with zstd (build 87) recognised (now filed as Saturn)
+- [x] Lynx screen-rotate button (build 87)
 - [ ] Hogwarts Legacy black sky (Switch graphics bug, shelved by owner 2026-12-09)
 
 ## Not possible on iPhone
