@@ -195,6 +195,7 @@ struct GamePreferencesView: View {
         // Home computers.
         case c64JoystickPort, computerModel, computerJoystick
         case gameBoyEngine
+        case online
         var id: Self { self }
         var title: String {
             switch self {
@@ -228,6 +229,7 @@ struct GamePreferencesView: View {
             case .computerModel: "Model"
             case .computerJoystick: "Joystick"
             case .gameBoyEngine: "Use SameBoy"
+            case .online: "Online"
             }
         }
     }
@@ -255,6 +257,8 @@ struct GamePreferencesView: View {
     @AppStorage("wiiu.padOnly") private var padOnly = false
     @State private var importingPack = false
     @State private var installedPacks: [String] = []
+    /// Bumped when a controller presses confirm on the Online row (`OnlineGameRow` turns it on or off).
+    @State private var onlineSignal = 0
     /// Adds packs in the background; keeps going (and keeps its result) if Game settings closes.
     private var packs: TexturePackInstaller { TexturePackInstaller.shared }
 
@@ -318,7 +322,12 @@ struct GamePreferencesView: View {
         game.system.supportsRunAhead ? [.runAhead] : []
     }
 
-    private var allRows: [Row] { displayRows + responseRows + languageRows + enhancementRows + ps2Rows + controllerRows }
+    /// Online play, on the consoles whose cores have it (`OnlinePlay`).
+    private var onlineRows: [Row] {
+        OnlinePlay.Console(game.system) != nil && !game.usesWebPS2Core ? [.online] : []
+    }
+
+    private var allRows: [Row] { displayRows + responseRows + languageRows + enhancementRows + onlineRows + ps2Rows + controllerRows }
 
     var body: some View {
         NavigationStack {
@@ -358,6 +367,15 @@ struct GamePreferencesView: View {
                             Text("Enhancements")
                         } footer: {
                             Text(enhancementFooter.localized)
+                        }
+                    }
+                    if !onlineRows.isEmpty {
+                        Section {
+                            ForEach(onlineRows) { row($0) }
+                        } header: {
+                            Text("Online")
+                        } footer: {
+                            Text("Servers, names and passphrases are in Settings › Online. While online, cheats, save-state loading, rewind and fast-forward are off.")
                         }
                     }
                     if !ps2Rows.isEmpty {
@@ -489,6 +507,8 @@ struct GamePreferencesView: View {
                 }
             case .controls:
                 Button(item.title.localized) { showTouchControls = true }
+            case .online:
+                OnlineGameRow(game: game, toggleSignal: onlineSignal)
             case .gameBoyEngine:
                 Toggle(isOn: Binding(get: { preferences.gameBoySameBoy == true }, set: { preferences.gameBoySameBoy = $0 ? true : nil })) {
                     Text(item.title.localized)
@@ -805,6 +825,7 @@ struct GamePreferencesView: View {
             case .texturePack: importingPack = true
             case .c64JoystickPort: preferences.c64JoystickPortOne = preferences.c64JoystickPortOne == true ? nil : true
             case .gameBoyEngine: preferences.gameBoySameBoy = preferences.gameBoySameBoy == true ? nil : true
+            case .online: onlineSignal += 1
             }
         case .left, .right:
             let forward = command == .right
@@ -819,7 +840,7 @@ struct GamePreferencesView: View {
             case .tv: tvExpanded = forward
             case .dsTopScreenOnTV: preferences.dsTopScreenOnTV = forward
             case .touchPlayerOne: preferences.touchPlayerOne = forward
-            case .controls, .texturePack: break
+            case .controls, .texturePack, .online: break
             case .widescreen: preferences.widescreen = forward ? true : nil
             case .noInterlacing: preferences.noInterlacing = forward ? true : nil
             case .hdTextures: preferences.hdTextures = forward ? true : nil

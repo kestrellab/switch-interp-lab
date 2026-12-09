@@ -391,6 +391,17 @@
           }
         }
       }
+    },
+    "NSLocalNetworkUsageDescription": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Online play can reach devices on your own network, such as a computer running XLink Kai for GameCube LAN games. Kestrel Lab only connects when you turn online play on for a game."
+          }
+        }
+      }
     }
   }
 }

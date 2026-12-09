@@ -175,6 +175,8 @@ struct SwitchPlayerView: View {
     /// Starts the game once the surface has a size, on this device or on the TV, whichever lays it out first.
     private func startGame(_ layer: CAMetalLayer) {
         let preferences = GamePreferences.read(game.id)
+        // Local wireless over internet (OnlinePlay): the engine reads the server and passphrase once, at startup.
+        OnlinePlay.Launch(system: .nintendoSwitch, kind: nil, game: game.id).apply(kind: nil)
         session.start(game: library.fileURL(for: game), layer: layer, imageLayer: surface.imageLayer,
                       renderScale: preferences.profile().switchRenderScale,
                       language: GameLanguage.environment(for: .nintendoSwitch,

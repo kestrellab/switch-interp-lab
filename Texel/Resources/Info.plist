@@ -111,6 +111,8 @@
 	<string>Texel uses Bluetooth to connect game controllers.</string>
 	<key>NSCameraUsageDescription</key>
 	<string>Some games use a console camera. Texel only uses it while you play a game that asks for it.</string>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Online play can reach devices on your own network, such as a computer running XLink Kai for GameCube LAN games. Kestrel Lab only connects when you turn online play on for a game.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Some games use a console microphone. Texel only listens while you play a game that asks for it.</string>
 	<key>NSMotionUsageDescription</key>
