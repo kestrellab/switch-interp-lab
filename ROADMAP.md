@@ -5,7 +5,7 @@ Ideas to add over time, in the order agreed. Checked items are done; the rest ar
 ## In progress (agreed order)
 1. [x] **Run-ahead** for the retro consoles: cuts input lag by running a frame or two ahead (Off / 1 / 2 frames).
 2. [ ] **Start-up tests in CI**: every emulator boots a free homebrew test game on each update, so breakages are caught before TestFlight.
-3. [ ] **Neo Geo with Geolith**: AES/MVS cartridges and Neo Geo CD, with MAME `.zip` sets converted to `.neo` at import.
+3. [x] **Neo Geo with Geolith**: AES/MVS cartridges and Neo Geo CD, with MAME `.zip` sets converted to `.neo` at import.
 4. [ ] **Switch speed**: next targets are graphics-side memory translation (about 16–19% of time) and .NET memory clean-up (about 8–13%). Guided by Mario Kart numbers from the latest build.
 5. [ ] **Online play**: netplay for retro consoles (later with rollback), and Switch local-wireless play over an internet relay.
 
@@ -37,8 +37,10 @@ Ideas to add over time, in the order agreed. Checked items are done; the rest ar
 - [ ] Link cable play between two phones: Game Boy, GBA, DS
 
 ## Rewind everywhere
-- [ ] Arcade rewind (on by default) and GameCube slow rewind (Labs, every 2 s) — building
-- [ ] Neo Geo rewind (with the Neo Geo work)
+- [x] Arcade rewind (on by default) and GameCube slow rewind (Labs, every 2 s)
+- [x] Neo Geo rewind (cartridges)
+- [ ] Neo Geo CD rewind (states about 7 MB)
+- [ ] RetroAchievements for Neo Geo cartridges (RA matches MAME zips, not converted .neo files)
 - [ ] Maybe later: Wii and PS2 slow rewind as Labs experiments (states near 100 MB; expect hitches)
 - [ ] Not now: 3DS (states over 100 MB). Switch, Wii U and Vita first need save states at all (a big project each)
 
