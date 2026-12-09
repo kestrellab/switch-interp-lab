@@ -57,7 +57,9 @@ done
 
 extra_make_args=()
 # ScummVM draws in software (Kestrel Lab gives libretro cores no OpenGL context); stable engines only.
-if [[ $core == scummvm ]]; then extra_make_args=(FORCE_OPENGLNONE=1 NO_WIP=1 USE_CLOUD=0); fi
+# LITE=1 is ScummVM's own list of the classic adventure engines (SCUMM, SCI, AGI, Kyra, Sky, Queen, Lure,
+# Broken Sword, Simon, Discworld, Gobliins and more). Every engine at once is a 120 MB core, over GitHub's file limit.
+if [[ $core == scummvm ]]; then extra_make_args=(FORCE_OPENGLNONE=1 NO_WIP=1 USE_CLOUD=0 LITE=1); fi
 
 # EasyRPG's libraries, built with EasyRPG's own scripts into $prefix for one SDK.
 build_easyrpg_deps() {
@@ -237,6 +239,12 @@ case $core in
     mkdir -p "$work/scummvm-data" "$root/Cores/scummvm_assets"
     unzip -q "$work/iphoneos/source/$dir/scummvm.zip" -d "$work/scummvm-data"
     rsync -a "$work/scummvm-data/scummvm/" "$root/Cores/scummvm_assets/"
+    # Data for engines the LITE core leaves out.
+    ( cd "$root/Cores/scummvm_assets/extra"
+      rm -rf shaders access.dat bagel.dat cryo.dat cryomni3d.dat darkseed.dat eem.dat freescape.dat got.aud got.gfx \
+        grim-patch.lab hadesch_translations.dat hugo.dat macs2_translation.dat macventure.dat mm.dat monkey4-patch.m4b \
+        myst3.dat nancy.dat neverhood.dat prince_translation.dat supernova.dat titanic.dat tony.dat toon.dat \
+        ultima.dat ultima8.dat wintermute.zip )
     cp "$src/COPYING" "$root/Cores/scummvm_assets/LICENSE-ScummVM.txt"
     du -sh "$root/Cores/scummvm_assets" ;;
 esac
