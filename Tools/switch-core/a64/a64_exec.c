@@ -1253,8 +1253,9 @@ A64_INLINE bool a64_tlb_hit(const A64State *s, uint64_t va, uint64_t size, bool 
 // guest register is known, while the TLB entry is compared with the guess beside it. A wrong guess (another page, a
 // stale slot) only costs the branch: the data is used only when the TLB entry confirms the offset, and the empty asm
 // keeps the compiler from swapping the guess for the TLB's value, which is equal on that path.
-A64_INLINE bool a64_pred_read_hit_in(A64State *s, uintptr_t *slot, uint64_t va, uint64_t size, const uint8_t **p) {
-    uintptr_t guess = *slot;
+A64_INLINE bool a64_pred_read_hit_in(A64State *s, int32_t *slot, uint64_t va, uint64_t size, const uint8_t **p) {
+    int32_t g = *slot;
+    uintptr_t guess = (uintptr_t)((intptr_t)g << 10);
     uintptr_t addr = (uintptr_t)va + guess;
     __asm__("" : "+r"(addr));
     const A64TlbEntry *e = &s->tlb_r[(va >> 12) & A64_TLB_MASK];
@@ -1263,18 +1264,23 @@ A64_INLINE bool a64_pred_read_hit_in(A64State *s, uintptr_t *slot, uint64_t va, 
     *p = (const uint8_t *)addr;
     if (__builtin_expect((unsigned)tag_ok & (unsigned)(host == guess), 1)) return true;
     if (!tag_ok) return false;
-    // The page is cached at another offset, or the slot is backing off. The low two bits of a slot count down from 3
-    // after a wrong guess (host offsets are page aligned, so those bits are free; were they not, the slot would only
-    // never hit). A slot hits only at 0, so a load whose pages keep changing (a hash table spread over many pages)
-    // stops guessing and its branch above settles on "no" instead of mispredicting; three right guesses in a row
-    // bring it back.
-    uintptr_t count = guess & 3u;
-    *slot = ((guess & ~(uintptr_t)3u) == host && count) ? guess - 1u : (host | 3u);
+    // The page is cached at another offset, or the slot is backing off. The low two bits of a slot (bits 10 and 11 of
+    // the guess, always 0 in a page-aligned offset) count down from 3 after a wrong guess. A slot hits only at 0, so a
+    // load whose pages keep changing (a hash table spread over many pages) stops guessing and its branch above settles
+    // on "no" instead of mispredicting; three right guesses in a row bring it back. An offset too far from 0 for a
+    // slot (beyond 2 TiB either way) is stored as 3, which never hits.
+    intptr_t hs = (intptr_t)host >> 10;
+    int32_t base = (int32_t)hs;
+    if ((intptr_t)base != hs) base = 0;
+    int32_t count = g & 3;
+    *slot = (base != 0 && (g & ~3) == base && count) ? g - 1 : (base | 3);
     *p = (const uint8_t *)(uintptr_t)(va + host);
     return true;
 }
+// The slot of a load record: one per 16 bytes of the op arena.
+#define A64_PRED_SLOT(s, op) (&(s)->pred[((uintptr_t)(op) >> 4) & A64_PRED_MASK])
 A64_INLINE bool a64_pred_read_hit(A64State *s, const A64Op *op, uint64_t va, uint64_t size, const uint8_t **p) {
-    return a64_pred_read_hit_in(s, &s->pred[((uintptr_t)op >> 5) & A64_PRED_MASK], va, size, p);
+    return a64_pred_read_hit_in(s, A64_PRED_SLOT(s, op), va, size, p);
 }
 
 // An import stub, the four instructions a module runs to call a function of another module through its GOT:
@@ -2979,7 +2985,7 @@ A64_NOINLINE static uint64_t a64_c16_pc(A64State *s, const A64Op *op) {
     return a64_cache_page_of(s->cache, s->cache_epoch, op) | ((uint64_t)(op->aux >> 16) << 2);
 }
 A64_INLINE bool a64_c16_read_hit(A64State *s, const A64Op *op, uint64_t va, uint64_t size, const uint8_t **p) {
-    return a64_pred_read_hit_in(s, &s->pred[((uintptr_t)op >> 4) & A64_PRED_MASK], va, size, p);
+    return a64_pred_read_hit_in(s, A64_PRED_SLOT(s, op), va, size, p);
 }
 #define A64_C16_LOAD(NAME, TYPE, EXPR) \
 A64_NOINLINE static A64_CC void a64_slow_c16_##NAME(A64State *s, const A64Op *op) { \
