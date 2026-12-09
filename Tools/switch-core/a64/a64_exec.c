@@ -3137,6 +3137,15 @@ A64_CC void a64_op_c16_stp64(A64State *s, const A64Op *op) {
 #define A64_P16_sbfm64 { s->x[op->rd] = (uint64_t)((int64_t)(s->x[op->rn] << op->rm) >> op->ra); }
 #define A64_P16_ubfm32 { uint32_t _v = (uint32_t)s->x[op->rn]; s->x[op->rd] = (uint32_t)(_v << op->rm) >> op->ra; }
 
+#define A64_P16_ldrh_uimm A64_P16_LOAD(ldrh_uimm, uint16_t, (uint64_t)v)
+#define A64_P16_and64_imm { s->x[op->rd] = s->x[op->rn] & A64_C16_IMMV; }
+#define A64_P16_orr32_imm { s->x[op->rd] = (uint32_t)s->x[op->rn] | op->aux; }
+#define A64_P16_subs32_imm { s->x[op->rd] = a64_subs32((uint32_t)s->x[op->rn], op->aux, &s->nzcv); }
+#define A64_P16_csel64_plain { uint64_t _a = s->x[op->rn], _b = s->x[op->rm]; s->x[op->rd] = a64_cond_ok(s->nzcv, op->aux) ? _a : _b; }
+#define A64_P16_ubfm64 { s->x[op->rd] = (s->x[op->rn] << op->rm) >> op->ra; }
+#define A64_P16_sub64_rr { uint64_t _a = s->x[op->rn], _b = s->x[op->rm]; s->x[op->rd] = _a - _b; }
+#define A64_P16_add32_rr { uint32_t _a = (uint32_t)s->x[op->rn], _b = (uint32_t)s->x[op->rm]; s->x[op->rd] = (uint32_t)(_a + _b); }
+
 #define A64_P16_FIRST_AS_SECOND(name) A64_P16_##name A64_NEXT16();
 #define A64_P16T_ldr64_uimm A64_P16_FIRST_AS_SECOND(ldr64_uimm)
 #define A64_P16T_ldr32_uimm A64_P16_FIRST_AS_SECOND(ldr32_uimm)
@@ -3161,6 +3170,15 @@ A64_CC void a64_op_c16_stp64(A64State *s, const A64Op *op) {
 #define A64_P16T_madd64 A64_P16_FIRST_AS_SECOND(madd64)
 #define A64_P16T_sbfm64 A64_P16_FIRST_AS_SECOND(sbfm64)
 #define A64_P16T_ubfm32 A64_P16_FIRST_AS_SECOND(ubfm32)
+#define A64_P16T_ldrh_uimm A64_P16_FIRST_AS_SECOND(ldrh_uimm)
+#define A64_P16T_and64_imm A64_P16_FIRST_AS_SECOND(and64_imm)
+#define A64_P16T_orr32_imm A64_P16_FIRST_AS_SECOND(orr32_imm)
+#define A64_P16T_subs32_imm A64_P16_FIRST_AS_SECOND(subs32_imm)
+#define A64_P16T_csel64_plain A64_P16_FIRST_AS_SECOND(csel64_plain)
+#define A64_P16T_ubfm64 A64_P16_FIRST_AS_SECOND(ubfm64)
+#define A64_P16T_sub64_rr A64_P16_FIRST_AS_SECOND(sub64_rr)
+#define A64_P16T_add32_rr A64_P16_FIRST_AS_SECOND(add32_rr)
+#define A64_P16T_b_cond { A64_BRANCH_OUT_IF(a64_cond_ok(s->nzcv, op->ra)); A64_NEXT(); }
 // Block ends in 16 bytes (A64_C16_SAME).
 #define A64_P16T_ret { A64_JUMP_NEXT(s->x[op->rn]); }
 #define A64_P16T_br { A64_JUMP_NEXT(s->x[op->rn]); }
@@ -3205,10 +3223,19 @@ A64_P16_FIRST(A64_DEFINE_P16_1)
 #define A64_W16_cbnz64 { A64_BRANCH_OUT_IF(s->x[op->rn] != 0u); }
 #define A64_W16_tbz { A64_BRANCH_OUT_IF(((s->x[op->rn] >> (op->aux & 63u)) & 1u) == 0u); }
 #define A64_W16_tbnz { A64_BRANCH_OUT_IF(((s->x[op->rn] >> (op->aux & 63u)) & 1u) != 0u); }
-#define A64_W16_cmp32_imm_bcond {     (void)a64_subs32((uint32_t)s->x[op->rn], op->aux & 0xFFFFFFu, &s->nzcv);     A64_BRANCH_OUT_IF(a64_cond_ok(s->nzcv, op->rd)); }
-#define A64_W16_cmp32_rr_bcond {     (void)a64_subs32((uint32_t)s->x[op->rn], (uint32_t)s->x[op->rm], &s->nzcv);     A64_BRANCH_OUT_IF(a64_cond_ok(s->nzcv, op->rd)); }
-#define A64_W16_cmp64_rr_bcond {     (void)a64_subs64(s->x[op->rn], s->x[op->rm], &s->nzcv);     A64_BRANCH_OUT_IF(a64_cond_ok(s->nzcv, op->rd)); }
-#define A64_DEFINE_W16_2(a, b) A64_CC void a64_op_w16_##a##__##b(A64State *s, const A64Op *op) {     A64_W16_##a     op++;     A64_P16T_##b }
+#define A64_W16_cmp32_imm_bcond { \
+    (void)a64_subs32((uint32_t)s->x[op->rn], op->aux & 0xFFFFFFu, &s->nzcv); \
+    A64_BRANCH_OUT_IF(a64_cond_ok(s->nzcv, op->rd)); }
+#define A64_W16_cmp32_rr_bcond { \
+    (void)a64_subs32((uint32_t)s->x[op->rn], (uint32_t)s->x[op->rm], &s->nzcv); \
+    A64_BRANCH_OUT_IF(a64_cond_ok(s->nzcv, op->rd)); }
+#define A64_W16_cmp64_rr_bcond { \
+    (void)a64_subs64(s->x[op->rn], s->x[op->rm], &s->nzcv); \
+    A64_BRANCH_OUT_IF(a64_cond_ok(s->nzcv, op->rd)); }
+#define A64_DEFINE_W16_2(a, b) A64_CC void a64_op_w16_##a##__##b(A64State *s, const A64Op *op) { \
+    A64_W16_##a \
+    op++; \
+    A64_P16T_##b }
 #define A64_DEFINE_W16_1(a) A64_W16_SECOND(A64_DEFINE_W16_2, a)
 A64_W16_FIRST(A64_DEFINE_W16_1)
 #endif // A64_COMPACT
