@@ -1254,6 +1254,9 @@ A64_INLINE bool a64_tlb_hit(const A64State *s, uint64_t va, uint64_t size, bool 
 // stale slot) only costs the branch: the data is used only when the TLB entry confirms the offset, and the empty asm
 // keeps the compiler from swapping the guess for the TLB's value, which is equal on that path.
 A64_INLINE bool a64_pred_read_hit_in(A64State *s, uintptr_t *slot, uint64_t va, uint64_t size, const uint8_t **p) {
+    // Experiment: no guessing, loads go straight through the TLB.
+    (void)slot;
+    return a64_tlb_hit(s, va, size, false, (uint8_t **)p);
     uintptr_t guess = *slot;
     uintptr_t addr = (uintptr_t)va + guess;
     __asm__("" : "+r"(addr));
