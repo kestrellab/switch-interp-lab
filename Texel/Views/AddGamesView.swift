@@ -283,7 +283,7 @@ private struct StagedRow: View {
                 }
                 .font(.caption)
                 Menu {
-                    ForEach(GameSystem.allCases) { system in
+                    ForEach(GameSystem.tabOrder) { system in
                         Button(system.name) { session.setSystem(system, for: game.id) }
                     }
                 } label: {

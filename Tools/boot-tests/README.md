@@ -72,6 +72,7 @@ python3 Tools/boot-tests/run.py --runner build/boot_runner --udid "$udid" --only
 | `ps1-animated-triangle.exe.gz` | PS1 | `gpu/animated-triangle` from ps1-tests build-158 by Jakub Czekański | https://github.com/JaCzekanski/ps1-tests/releases/tag/build-158 (`tests.zip`) | MIT |
 | `jaguar-jag_ball.j64.gz` | Atari Jaguar | `jag_ball` from JaguarDemos by Bastian Schick (42Bastian), the demo Virtual Jaguar's own CI boots under its HLE BIOS | https://codeberg.org/42Bastian/JaguarDemos at commit 36afa5572757471470b7a12ff1d856648d47591f (`jag_ball/jag_ball.j64`, source `jag_ball_68k.S` beside it) | Unlicense (public domain; asks for credit), in `content/LICENSE-JaguarDemos-Unlicense.txt` |
 | `stripes.a26`, `stripes.sms`, `stripes.nds.gz` | Atari 2600, Master System, Nintendo DS | colour stripes (and a tone on 2600 and Master System), written for these tests | `content/make_homebrew.py` (the source) | CC0-1.0 |
+| `stripes.a78.gz`, `stripes.a52.gz`, `blank.min.gz` | Atari 7800, Atari 5200, Pokémon Mini | colour stripes and a tone (7800, 5200); an empty cartridge on which PokeMini's free BIOS shows its logo (Pokémon Mini), written for these tests | `content/make_homebrew.py` (the source) | CC0-1.0 |
 
 The GPL programs are unchanged binaries from their authors' releases; their complete source is at the linked
 repositories (240p-test-mini at tag v0.23; 240pTestSuite on GitHub), and the GPL text is in
@@ -94,6 +95,9 @@ repositories (240p-test-mini at tag v0.23; 240pTestSuite on GitHub), and the GPL
   licensed Saturn disc image / PS2 ELF is found (e.g. built from libyaul or ps2sdk samples).
 - **PPSSPP (PSP)**: the Vulkan path is in place; it needs a freely licensed PSP homebrew `EBOOT.PBP`/ELF and the
   `ppsspp_assets` folder (`"assets": {"from": "ppsspp_assets", "to": "PPSSPP"}`).
+- **ColecoVision (Gearcoleco), Intellivision (FreeIntv), PC-FX (Beetle PC-FX)**: every game starts through the console's
+  own BIOS (colecovision.rom; exec.bin and grom.bin; pcfx.rom), which may not be committed, so there is no test. FreeIntv's
+  sources carry a GPL homebrew game (open-content/4-Tris), usable once a free Executive replacement exists.
 - **Lynx, Neo Geo Pocket, Virtual Boy**: the cores are in place; no freely licensed test program was found yet. A
   small hand-written program like `make_homebrew.py`'s would do (Handy boots `.lnx`/BS93 files without a BIOS).
 - **Switch (TexelSwitch), Wii U (Cemu)**: not libretro cores. Switch has its own lab tests (`lab.yml`).

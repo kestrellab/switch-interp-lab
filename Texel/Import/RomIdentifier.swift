@@ -8,6 +8,9 @@ enum RomIdentifier {
         "md", "gen", "smd", "cue", "ccd", "pbp", "chd", "m3u", "cso", "cdi", "gdi", "gcm", "gcz", "wbfs", "wad",
         "rvz", "wia", "wud", "wux", "wua", "rpx", "iso", "ciso", "bin", "3ds", "cci", "cia", "cxi", "3dsx", "elf", "pkg", "nsp", "nro", "xci",
         "sms", "gg", "sg", "pce", "a26", "lnx", "lyx", "ngp", "ngc", "ngpc", "npc", "ws", "wsc", "pc2", "vb", "vboy", "neo", "j64", "jag",
+        // The second batch: Atari 7800 and 5200, ColecoVision, Intellivision, Pokémon Mini. PC-FX discs come as .cue, .ccd
+        // or .chd, recognised by their boot sector.
+        "a78", "a52", "col", "cv", "int", "min",
     ]
 
     static func isRom(_ url: URL) -> Bool {
@@ -42,12 +45,19 @@ enum RomIdentifier {
         case "j64", "jag": return .jaguar
         // TerraOnion's Neo Geo cartridge format. A MAME Neo Geo zip stays an Arcade game unless the player moves it.
         case "neo": return .neoGeo
+        // The second batch. Their cores also open .bin and .rom, which other consoles share; such a file can be moved
+        // with Change system.
+        case "a78": return .atari7800
+        case "a52": return .atari5200
+        case "col", "cv": return .colecoVision
+        case "int": return .intellivision
+        case "min": return .pokemonMini
         case "zip", "7z": return ArcadeSets.isArcadeFile(url) && ArcadeSets.set(for: url)?.isGame == true ? .arcade : nil
         case "m3u":
             guard let discs = try? DiscFiles.companions(of: url), let first = discs.first else { return nil }
             // Only follow disc images here. A playlist can name itself or another playlist.
             if ["gcm", "gcz", "rvz", "wia", "iso", "ciso", "gdi", "cdi", "chd", "cue", "ccd"].contains(first.pathExtension.lowercased()),
-               let console = system(for: first), [.gamecube, .dreamcast, .saturn, .segaCD, .pcEngine, .neoGeoCD].contains(console) { return console }
+               let console = system(for: first), [.gamecube, .dreamcast, .saturn, .segaCD, .pcEngine, .neoGeoCD, .pcfx].contains(console) { return console }
             return .ps1
         case "chd":
             if isGDROM(url) { return .dreamcast }
@@ -70,13 +80,16 @@ enum RomIdentifier {
             if let tracks = try? DiscFiles.companions(of: url), let first = tracks.first,
                let console = read(first, at: 0, count: 48).flatMap(segaDiscSystem) { return console }
             if let tracks = try? DiscFiles.companions(of: url), tracks.contains(where: isSaturnDisc) { return .saturn }
+            // PC-FX discs open, like PC Engine CDs, with an audio track; their first data track carries the PC-FX mark.
+            if isPCFXCue(url) { return .pcfx }
             if startsWithAudioThenData(cueTrackTypes(url)) { return .pcEngine }
             if let type = cueTrackTypes(url).first, type.hasPrefix("MODE1"), let first = (try? DiscFiles.companions(of: url))?.first,
                hasNeoGeoBootFile(first, sectorBytes: type.hasSuffix("2048") ? 2048 : 2352) { return .neoGeoCD }
             return .ps1
         case "ccd":
-            // CloneCD images are only taken for the Saturn and the PC Engine CD, whose cores open them.
+            // CloneCD images are only taken for the Saturn, the PC Engine CD and the PC-FX, whose cores open them.
             if let image = (try? DiscFiles.companions(of: url))?.first, isSaturnDisc(image) { return .saturn }
+            if isPCFXCloneCD(url) { return .pcfx }
             if let text = try? String(contentsOf: url, encoding: .ascii),
                text.range(of: #"(?i)\[TRACK 1\]\s*MODE=0"#, options: .regularExpression) != nil { return .pcEngine }
             return nil
@@ -215,6 +228,57 @@ enum RomIdentifier {
 
     /// A PC Engine CD opens with an audio track (the warning that plays in a CD player) and keeps its program on a Mode 1
     /// data track after it. Sega's CD consoles and the PlayStation open with their data track.
+    /// A PC-FX disc's first data sector opens with "PC-FX:Hu_CD-ROM" (mednafen's pcfx.cpp looks for the same mark).
+    private static let pcfxMark = Array("PC-FX:Hu_CD-ROM".utf8)
+
+    /// Reads the first sector of a cue sheet's first Mode 1 track (FILE, TRACK and INDEX 01 lines) and looks for the PC-FX
+    /// mark. The track's offset in its file is its INDEX 01 time, in sectors of the track's own size.
+    private static func isPCFXCue(_ url: URL) -> Bool {
+        guard let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize, size < 1 << 20,
+              let text = try? String(contentsOf: url, encoding: .isoLatin1) else { return false }
+        var file: String?, sectorBytes: Int?
+        for line in text.split(whereSeparator: \.isNewline) {
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
+            let words = trimmed.split(separator: " ", omittingEmptySubsequences: true)
+            guard let keyword = words.first?.uppercased() else { continue }
+            if keyword == "FILE" {
+                // FILE "name with spaces.bin" BINARY
+                if let quote = trimmed.firstIndex(of: "\""), let close = trimmed[trimmed.index(after: quote)...].firstIndex(of: "\"") {
+                    file = String(trimmed[trimmed.index(after: quote)..<close])
+                } else if words.count >= 2 { file = String(words[1]) }
+                sectorBytes = nil
+            } else if keyword == "TRACK", words.count >= 3 {
+                let type = words[2].uppercased()
+                sectorBytes = type.hasPrefix("MODE1") ? (type.hasSuffix("2048") ? 2048 : 2352) : nil
+            } else if keyword == "INDEX", words.count >= 3, words[1] == "01", let bytes = sectorBytes, let name = file {
+                let parts = words[2].split(separator: ":").compactMap { Int($0) }
+                guard parts.count == 3, !name.contains("/"), !name.contains("\\") else { return false }
+                let sector = (parts[0] * 60 + parts[1]) * 75 + parts[2]
+                let track = url.deletingLastPathComponent().appendingPathComponent(name)
+                let skip = bytes == 2352 ? 16 : 0
+                return read(track, at: UInt64(sector * bytes + skip), count: pcfxMark.count) == pcfxMark
+            }
+        }
+        return false
+    }
+
+    /// The same for a CloneCD sheet: its first Mode 1 track's INDEX 1 is a sector number in the raw (2352-byte) .img.
+    private static func isPCFXCloneCD(_ url: URL) -> Bool {
+        guard let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize, size < 1 << 20,
+              let text = try? String(contentsOf: url, encoding: .isoLatin1),
+              let image = (try? DiscFiles.companions(of: url))?.first else { return false }
+        var inDataTrack = false
+        for line in text.split(whereSeparator: \.isNewline) {
+            let trimmed = line.trimmingCharacters(in: .whitespaces).uppercased()
+            if trimmed.hasPrefix("[") { inDataTrack = false; continue }
+            if trimmed == "MODE=1" { inDataTrack = true; continue }
+            if inDataTrack, trimmed.hasPrefix("INDEX 1="), let sector = Int(trimmed.dropFirst(8).trimmingCharacters(in: .whitespaces)) {
+                return read(image, at: UInt64(sector * 2352 + 16), count: pcfxMark.count) == pcfxMark
+            }
+        }
+        return false
+    }
+
     private static func startsWithAudioThenData(_ types: [String]) -> Bool {
         types.first == "AUDIO" && types.dropFirst().contains { $0.hasPrefix("MODE1") }
     }

@@ -6,7 +6,7 @@ struct MappingListView: View {
     @Environment(ProStore.self) private var pro
     @Environment(AppModel.self) private var app
 
-    private var systems: [GameSystem] { GameSystem.allCases.filter(\.supportsMapping) }
+    private var systems: [GameSystem] { GameSystem.tabOrder.filter(\.supportsMapping) }
 
     var body: some View {
         List {

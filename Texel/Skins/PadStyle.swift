@@ -199,6 +199,29 @@ struct PadStyle: Identifiable, Equatable {
                              keyText: 0xD5D6DA, label: 0x1C1D20, stick: 0x26272B)
             style.rightShell = [Color(hex: 0xFF5849), Color(hex: 0xE53B2C)]
             return style
+        case .intellivision:
+            // The Intellivision hand controller: dark brown with gold print, a gold disc, black side action buttons.
+            return make(shell: [0x3A2E24, 0x1C150F], corner: 18, dpad: 0xB8923F, face: 0x1C1C1F, faceText: 0xE0C27A,
+                        key: 0x2A2A2E, keyText: 0xE0C27A, label: 0xE0C27A)
+        case .colecoVision:
+            // The ColecoVision controller: black, a black stick, red side buttons, a grey keypad.
+            return make(shell: [0x2A2A2E, 0x111113], corner: 18, dpad: 0x1C1C1F, face: 0xC8312B, key: 0x8E8F95, keyText: 0x1E1E22,
+                        label: 0xD9DADF)
+        case .atari5200:
+            // The 5200 controller: black, with red fire buttons and a silver keypad and keys.
+            return make(shell: [0x2A2A2E, 0x0F0F11], corner: 20, dpad: 0x1C1C1F, face: 0xC8312B, key: 0x9C9DA3, keyText: 0x1E1E22,
+                        label: 0xC9CACF)
+        case .atari7800:
+            // The ProLine joystick and the 7800's switches: black, red buttons, silver print.
+            return make(shell: [0x2A2A2E, 0x101012], corner: 24, dpad: 0x1C1C1F, face: 0xC8312B, key: 0x55565C, label: 0xC9CACF)
+        case .pcfx:
+            // The PC-FX pad: pale grey, dark buttons, dark SELECT and RUN.
+            return make(shell: [0xE3E3E0, 0xC4C4C0], corner: 40, dpad: 0x2A2A2E, face: 0x2A2A2E, faceText: 0xEDEDF0,
+                        key: 0x55565C, label: 0x2A2A2E)
+        case .pokemonMini:
+            // The blue Pokémon Mini: grey A, B and C, a dark grey d-pad.
+            return make(shell: [0x4C7FD0, 0x2C5AA6], corner: 30, dpad: 0x3A3C44, face: 0xB9BBC2, faceText: 0x24252A,
+                        key: 0x3A3C44, label: 0xFFFFFF)
         }
     }
 
@@ -227,6 +250,10 @@ struct PadStyle: Identifiable, Equatable {
         case .n3ds: "Aqua Blue"
         case .wiiu: "Piano Black"
         case .nintendoSwitch: "Neon Blue and Red"
+        case .intellivision: "Classic Gold"
+        case .colecoVision, .atari5200, .atari7800: "Carbon Black"
+        case .pcfx: "Classic White"
+        case .pokemonMini: "Blue"
         }
     }
 
@@ -514,6 +541,50 @@ struct PadSpec {
     static func spec(for system: GameSystem, wii: WiiController = .nunchuk) -> PadSpec {
         if system == .wii && wii != .nunchuk { return wiiSpec(wii) }
         switch system {
+        case .intellivision:
+            // The three side action buttons; the keypad is the keypad button at the top of the screen (JaguarKeypad).
+            return PadSpec(
+                faces: [
+                    Face(label: "Top", pad: .y, x: 0, y: -40, size: 52), Face(label: "Left", pad: .a, x: -40, y: 22, size: 52),
+                    Face(label: "Right", pad: .b, x: 40, y: 22, size: 52),
+                ],
+                keys: [Key(label: "Pause", pad: .start)])
+        case .colecoVision:
+            // The two side buttons; * and # between the grips, the whole keypad on the keypad button.
+            return PadSpec(
+                faces: [Face(label: "L", pad: .b, x: -38, y: 0, size: 60), Face(label: "R", pad: .a, x: 38, y: 0, size: 60)],
+                keys: [Key(label: "*", pad: .start), Key(label: "#", pad: .select)])
+        case .atari5200:
+            // The two fire buttons; START and PAUSE between the grips, the whole keypad on the keypad button.
+            return PadSpec(
+                faces: [Face(label: "2", pad: .b, x: -38, y: 14, size: 58), Face(label: "1", pad: .a, x: 38, y: -14, size: 58)],
+                keys: [Key(label: "Pause", pad: .select), Key(label: "Start", pad: .start)])
+        case .atari7800:
+            // The ProLine stick's two buttons; the console's switches between the grips, its difficulty switches on the shoulders.
+            return PadSpec(
+                faces: [Face(label: "1", pad: .b, x: -38, y: 0, size: 60), Face(label: "2", pad: .a, x: 38, y: 0, size: 60)],
+                leftShoulders: [Key(label: "Diff L", pad: .l)], rightShoulders: [Key(label: "Diff R", pad: .r)],
+                keys: [Key(label: "Reset", pad: .x), Key(label: "Select", pad: .select), Key(label: "Pause", pad: .start)])
+        case .pcfx:
+            // Two rows of three: III II I along the bottom, IV V VI above; the mode switches on the shoulders.
+            return PadSpec(
+                faces: [
+                    Face(label: "III", pad: .x, x: -54, y: 28, size: 46), Face(label: "II", pad: .b, x: 0, y: 16, size: 46),
+                    Face(label: "I", pad: .a, x: 54, y: 4, size: 46),
+                    Face(label: "IV", pad: .y, x: -54, y: -28, size: 40), Face(label: "V", pad: .l, x: 0, y: -40, size: 40),
+                    Face(label: "VI", pad: .r, x: 54, y: -52, size: 40),
+                ],
+                leftShoulders: [Key(label: "Mode 1", pad: .l2)], rightShoulders: [Key(label: "Mode 2", pad: .r2)],
+                keys: [Key(label: "Select", pad: .select), Key(label: "Run", pad: .start)])
+        case .pokemonMini:
+            // B and A as on the handheld, C beside them; the shake sensor on a shoulder, the power button between the grips.
+            return PadSpec(
+                faces: [
+                    Face(label: "B", pad: .b, x: -44, y: 24, size: 54), Face(label: "A", pad: .a, x: 20, y: -4, size: 54),
+                    Face(label: "C", pad: .r, x: 66, y: -48, size: 40),
+                ],
+                leftShoulders: [Key(label: "Shake", pad: .l)],
+                keys: [Key(label: "Power", pad: .select)])
         case .neoGeo, .neoGeoCD:
             return PadSpec(faces: neoGeoFaces, keys: [Key(label: neoGeoCoin && system == .neoGeo ? "Coin" : "Select", pad: .select),
                                                        Key(label: "Start", pad: .start)])

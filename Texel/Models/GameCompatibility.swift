@@ -72,6 +72,8 @@ struct GameCompatibility: Decodable, Equatable {
         switch system {
         case .nes, .snes, .genesis, .gb, .gbc, .gba, .n64, .nds, .sg1000, .masterSystem, .gameGear, .pcEngine, .atari2600, .lynx, .jaguar, .ngp, .wonderSwan, .virtualBoy:
             return GameIdentifier.checksums(of: file, system: system)
+        case .intellivision, .colecoVision, .atari5200, .atari7800, .pokemonMini:
+            return GameIdentifier.checksums(of: file, system: system)
         case .ps1, .ps2, .psp, .dreamcast, .saturn, .segaCD:
             return GameIdentifier.serial(primary: file, extras: [], system: system).map { [GameIdentifier.normalizedSerial($0)] } ?? []
         case .gamecube, .wii:
@@ -83,7 +85,7 @@ struct GameCompatibility: Decodable, Equatable {
             return SwitchPackage.titleID(of: file).map { [String(format: "%016llX", $0)] } ?? []
         case .vita:
             return VitaContent.at(file).map { [$0.titleID] } ?? []
-        case .wiiu, .arcade, .neoGeo, .neoGeoCD:
+        case .wiiu, .arcade, .neoGeo, .neoGeoCD, .pcfx:
             return []
         }
     }

@@ -9,6 +9,10 @@ enum GameSystem: String, Codable, CaseIterable, Identifiable {
     /// SNK's Neo Geo: the AES and MVS cartridges, and the Neo Geo CD, both on Geolith. After Arcade, whose Neo Geo games
     /// they share.
     case neoGeo, neoGeoCD
+    /// The second batch of consoles: the Intellivision, ColecoVision, Atari 5200 and 7800, PC-FX and Pokémon Mini. Kept in
+    /// a block of their own (so additions elsewhere merge cleanly); the library shows them in release order through
+    /// `tabOrder`, and their colours are placed by hand in `hueIndex`.
+    case intellivision, colecoVision, atari5200, atari7800, pcfx, pokemonMini
 
     var id: String { rawValue }
 
@@ -19,6 +23,7 @@ enum GameSystem: String, Codable, CaseIterable, Identifiable {
         case .wiiu: 5 // One Wii U GamePad and up to four Pro Controllers.
         case .dreamcast, .gamecube, .wii, .n64: 4
         case .atari2600, .nes, .sg1000, .masterSystem, .snes, .pcEngine, .genesis, .segaCD, .jaguar, .saturn, .ps1, .ps2, .arcade, .neoGeo, .neoGeoCD: 2
+        case .intellivision, .colecoVision, .atari5200, .atari7800, .pcfx: 2
         default: 1
         }
     }
@@ -60,6 +65,12 @@ enum GameSystem: String, Codable, CaseIterable, Identifiable {
         case .arcade: "Arcade"
         case .neoGeo: "Neo Geo"
         case .neoGeoCD: "Neo Geo CD"
+        case .intellivision: "Intellivision"
+        case .colecoVision: "ColecoVision"
+        case .atari5200: "Atari 5200"
+        case .atari7800: "Atari 7800"
+        case .pcfx: "PC-FX"
+        case .pokemonMini: "Pokémon Mini"
         }
     }
 
@@ -99,6 +110,12 @@ enum GameSystem: String, Codable, CaseIterable, Identifiable {
         case .arcade: "ARCADE"
         case .neoGeo: "NEO GEO"
         case .neoGeoCD: "NGCD"
+        case .intellivision: "INTV"
+        case .colecoVision: "CV"
+        case .atari5200: "5200"
+        case .atari7800: "7800"
+        case .pcfx: "PC-FX"
+        case .pokemonMini: "PM"
         }
     }
 
@@ -133,7 +150,7 @@ enum GameSystem: String, Codable, CaseIterable, Identifiable {
         }
         for system in GameSystem.allCases {
             // Placed by hand below, so adding it moved no other console's colour.
-            if system == .jaguar { continue }
+            if system == .jaguar || GameSystem.secondBatch.contains(system) { continue }
             guard let index = GameSystem.firstConsoles.firstIndex(of: system) else { waiting.append(system); continue }
             spread(upTo: Double(index))
             result[system] = Double(index)
@@ -144,6 +161,10 @@ enum GameSystem: String, Codable, CaseIterable, Identifiable {
         for (offset, system) in waiting.enumerated() { result[system] = previous + 0.5 * Double(offset + 1) }
         // The Jaguar sits in its tab place, between the Lynx and the Game Gear (between the Game Boy and Game Boy Color).
         if let lynx = result[.lynx], let gameGear = result[.gameGear] { result[.jaguar] = (lynx + gameGear) / 2 }
+        // The second batch, each between the two consoles it sits between in the tabs, so no other colour moves.
+        for (system, after, before, place) in GameSystem.secondBatchPlaces {
+            if let low = result[after], let high = result[before] { result[system] = low + (high - low) * place }
+        }
         return result
     }()
 
@@ -161,6 +182,10 @@ enum GameSystem: String, Codable, CaseIterable, Identifiable {
         // AES cartridge boxes are upright; Neo Geo CD games came in CD cases.
         case .neoGeo: 0.71
         case .neoGeoCD: 1.0
+        case .intellivision, .colecoVision, .atari5200, .atari7800: 0.71
+        // PC-FX games came in CD cases; Pokémon Mini cartridges in small upright boxes.
+        case .pcfx: 1.0
+        case .pokemonMini: 0.78
         }
     }
 
@@ -182,6 +207,9 @@ enum GameSystem: String, Codable, CaseIterable, Identifiable {
         // Geolith's cartridge states are a few hundred KB (64 KB of RAM, video and palette memory, backup and cartridge
         // RAM). Not the Neo Geo CD: its states also carry the CD's 7 MB of program, sprite and sound RAM.
         case .neoGeo: true
+        // ProSystem, a5200, Gearcoleco, FreeIntv and PokeMini keep states of a few to a few hundred kilobytes. Not the
+        // PC-FX: Beetle PC-FX's states carry its 2 MB of RAM and the video chips' memory (Kestrel Labs can rewind it).
+        case .atari7800, .atari5200, .colecoVision, .intellivision, .pokemonMini: true
         // Not the Sega CD: it runs on the Genesis core, whose states then also carry the Mega CD's 768 KB of RAM and its
         // second 68000, so continuous capture would cost far more there than on the cartridge consoles.
         default: false
@@ -191,4 +219,35 @@ enum GameSystem: String, Codable, CaseIterable, Identifiable {
     var gradient: LinearGradient {
         LinearGradient(colors: colors, startPoint: .topLeading, endPoint: .bottomTrailing)
     }
+}
+
+// MARK: The second batch of consoles
+
+extension GameSystem {
+    static let secondBatch: Set<GameSystem> = [.intellivision, .colecoVision, .atari5200, .atari7800, .pcfx, .pokemonMini]
+
+    /// Where each console of the second batch sits on the colour arc: a fraction of the way from the console before it in
+    /// the tabs to the one after it.
+    fileprivate static let secondBatchPlaces: [(GameSystem, after: GameSystem, before: GameSystem, place: Double)] = [
+        (.intellivision, .atari2600, .nes, 0.25), (.colecoVision, .atari2600, .nes, 0.5), (.atari5200, .atari2600, .nes, 0.75),
+        (.atari7800, .masterSystem, .snes, 0.5), (.pcfx, .saturn, .ps1, 0.5), (.pokemonMini, .gba, .ps2, 0.5),
+    ]
+
+    /// The console each one of the second batch follows in the tabs, by release: the Intellivision (1979), ColecoVision
+    /// and Atari 5200 (1982) after the Atari 2600, the Atari 7800 (1986) after the Master System, the PC-FX (1994) after
+    /// the Saturn and the Pokémon Mini (2001) after the Game Boy Advance.
+    private static let secondBatchFollows: [(GameSystem, follows: GameSystem)] = [
+        (.intellivision, .atari2600), (.colecoVision, .intellivision), (.atari5200, .colecoVision),
+        (.atari7800, .masterSystem), (.pcfx, .saturn), (.pokemonMini, .gba),
+    ]
+
+    /// Every system in tab order: `allCases` with each later addition moved to its place in release order.
+    static let tabOrder: [GameSystem] = {
+        var order = allCases.filter { !secondBatch.contains($0) }
+        for (system, follows) in secondBatchFollows {
+            let index = order.firstIndex(of: follows).map { $0 + 1 } ?? order.count
+            order.insert(system, at: index)
+        }
+        return order
+    }()
 }

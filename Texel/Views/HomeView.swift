@@ -353,7 +353,7 @@ struct HomeView: View {
                         Label(game.isFavorite ? "Remove favorite" : "Favorite", systemImage: "star")
                     }
                     Menu("Change system") {
-                        ForEach(GameSystem.allCases) { item in
+                        ForEach(GameSystem.tabOrder) { item in
                             Button(item.name) { library.setSystem(item, for: game) }
                         }
                     }

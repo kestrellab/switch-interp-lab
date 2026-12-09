@@ -213,7 +213,7 @@ struct OnboardingView: View {
                 // Smaller on the Duo, where the heading shares half the screen with it.
                 WelcomeLogo(size: fold != nil ? 150 : (big ? 250 : 180))
                     .frame(maxWidth: .infinity)
-                heading("Welcome to Kestrel Lab", "Play the games you own from 32 consoles, from the Atari 2600 to the Nintendo Switch, with touch controls shaped like each console or any controller you have.")
+                heading("Welcome to Kestrel Lab", "Play the games you own from 38 consoles, from the Atari 2600 to the Nintendo Switch, with touch controls shaped like each console or any controller you have.")
                     .modifier(RiseIn(delay: 0.75))
             }
         case .yourGames:

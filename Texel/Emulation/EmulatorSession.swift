@@ -550,6 +550,10 @@ final class EmulatorSession {
                 // gets its own folder, as on the Saturn.
                 gameSaveDirectory = try CoreSaveDirectory(support.appendingPathComponent("MemoryCards/NeoGeo/" + game.id.uuidString))
                 PadSpec.neoGeoCoin = !NeoGeo.isDisc(fileURL) && NeoGeo.runsAsArcade
+            } else if kind == .pokemini {
+                // PokeMini writes the console's EEPROM (.eep) to the save directory under the game's name when the game
+                // closes, so each game gets its own folder.
+                gameSaveDirectory = try CoreSaveDirectory(support.appendingPathComponent("MemoryCards/PokemonMini/" + game.id.uuidString))
             } else { gameSaveDirectory = nil }
             if kind == .mame {
                 // MAME finds a clone's parent set, BIOS and device ROMs by name in its ROM folders, while each library game

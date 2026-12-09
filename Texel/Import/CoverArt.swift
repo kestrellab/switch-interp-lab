@@ -180,6 +180,12 @@ actor CoverArt {
         // Also named after MAME's titles ("Metal Slug - Super Vehicle-001").
         case .neoGeo: "SNK_-_Neo_Geo"
         case .neoGeoCD: "SNK_-_Neo_Geo_CD"
+        case .intellivision: "Mattel_-_Intellivision"
+        case .colecoVision: "Coleco_-_ColecoVision"
+        case .atari5200: "Atari_-_5200"
+        case .atari7800: "Atari_-_7800"
+        case .pcfx: "NEC_-_PC-FX"
+        case .pokemonMini: "Nintendo_-_Pokemon_Mini"
         case .gb: "Nintendo_-_Game_Boy"
         case .gbc: "Nintendo_-_Game_Boy_Color"
         case .n64: "Nintendo_-_Nintendo_64"

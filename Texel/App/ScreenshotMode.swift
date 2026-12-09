@@ -94,6 +94,12 @@ extension ScreenshotMode {
         case .psp: (480, 272, 480.0 / 272, 0, 890)
         case .vita: (960, 544, 960.0 / 544, 0, 2100)
         case .wiiu, .nintendoSwitch: (1280, 720, 16.0 / 9, 0, 6800)
+        case .intellivision: (352, 224, 4.0 / 3, 16, 0.02)
+        case .colecoVision: (256, 192, 4.0 / 3, 16, 0.03)
+        case .atari5200: (336, 240, 4.0 / 3, 0, 0.03)
+        case .atari7800: (320, 223, 4.0 / 3, 0, 0.05)
+        case .pcfx: (256, 240, 4.0 / 3, 0, 500)
+        case .pokemonMini: (96, 64, 3.0 / 2, 4, 0.5)
         }
     }
 

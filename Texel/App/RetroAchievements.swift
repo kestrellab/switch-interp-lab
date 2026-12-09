@@ -118,11 +118,18 @@ final class RetroAchievements {
         // Neo Geo cartridges are hashed as arcade sets by their file name on RetroAchievements, which a converted .neo
         // doesn't match, so only the Neo Geo CD is recognised.
         case .neoGeoCD: 56
+        // The second batch. ProSystem, Gearcoleco, Beetle PC-FX and PokeMini give rcheevos the console's RAM. Not the
+        // Intellivision (FreeIntv keeps its memory as 32-bit words, not the layout rcheevos reads) or the 5200 (a5200
+        // gives no memory, and this rcheevos has no 5200 hash).
+        case .atari7800: 51
+        case .colecoVision: 44
+        case .pcfx: 49
+        case .pokemonMini: 24
         default: nil
         }
     }
 
-    static let supportedSystems: [GameSystem] = [.atari2600, .nes, .sg1000, .masterSystem, .snes, .pcEngine, .gb, .lynx, .jaguar, .gameGear, .virtualBoy, .gbc, .ngp, .wonderSwan, .gba, .genesis, .segaCD, .saturn, .n64, .ps1, .nds, .psp, .dreamcast, .neoGeoCD]
+    static let supportedSystems: [GameSystem] = [.atari2600, .colecoVision, .nes, .sg1000, .masterSystem, .atari7800, .snes, .pcEngine, .gb, .lynx, .jaguar, .gameGear, .virtualBoy, .gbc, .ngp, .wonderSwan, .gba, .genesis, .segaCD, .saturn, .pcfx, .n64, .ps1, .nds, .psp, .dreamcast, .neoGeoCD, .pokemonMini]
 
     private init() {
         kra_init(Self.send, Self.event)

@@ -32,6 +32,8 @@ extension GameSystem {
         case .nes, .snes, .genesis, .gb, .gbc, .gba, .ps1, .nds: true
         case .sg1000, .masterSystem, .gameGear, .pcEngine: true
         case .atari2600, .lynx, .ngp, .wonderSwan, .virtualBoy: true
+        // The second batch whose states the boot tests show load back exactly (Tools/boot-tests: state_same).
+        case .atari7800, .atari5200, .pokemonMini: true
         default: false
         }
     }
@@ -44,6 +46,7 @@ extension LibretroCore.Kind {
     var supportsRunAhead: Bool {
         switch self {
         case .mesen, .mesens, .clownmdemu, .mgba, .pcsx, .melonds, .gearsystem, .pceFast, .stella, .handy, .ngp, .wswan, .vb: true
+        case .prosystem, .a5200, .pokemini: true
         default: false
         }
     }

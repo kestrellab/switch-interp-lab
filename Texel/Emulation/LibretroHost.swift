@@ -38,7 +38,7 @@ extension LibretroCore.Kind {
 
     /// Cores that open the game file themselves. Their content is too large to load into memory first.
     var needsFullPath: Bool { self == .flycast || self == .vita || self == .mesen || self == .clownmdemu || self == .pceFast || self == .ngp || self == .pcsx || self == .armsx2 || self == .ppsspp || self == .play || self == .dolphin || self == .azahar
-        || self == .beetleSaturn || self == .yabause || self == .mame || self == .geolith }
+        || self == .beetleSaturn || self == .yabause || self == .mame || self == .geolith || self == .freeintv || self == .pcfx }
 
     /// Cores whose console has a touch screen inside the game picture: touches on the picture reach the
     /// core as the libretro pointer device.
@@ -54,7 +54,8 @@ extension LibretroCore.Kind {
 
     /// Cores whose picture is not square-pixelled: the frame is shown at the aspect ratio the core
     /// reports (4:3 or 16:9 for a 640 x 528 Wii frame) instead of at its pixel size.
-    var usesReportedAspect: Bool { [.flycast, .dolphin, .mesen, .mesens, .pcsx, .clownmdemu, .mupen, .beetleSaturn, .yabause, .gearsystem, .pceFast, .ngp, .wswan, .handy, .stella, .vb, .mame, .geolith, .virtualJaguar].contains(self) }
+    var usesReportedAspect: Bool { [.flycast, .dolphin, .mesen, .mesens, .pcsx, .clownmdemu, .mupen, .beetleSaturn, .yabause, .gearsystem, .pceFast, .ngp, .wswan, .handy, .stella, .vb, .mame, .geolith, .virtualJaguar,
+                                                .prosystem, .a5200, .gearcoleco, .pcfx].contains(self) }
 
     /// The device to plug into port 1 with `retro_set_controller_port_device`, for cores that start with
     /// nothing connected. Nil leaves the core's own default.
@@ -116,6 +117,13 @@ extension LibretroCore.Kind {
             // Yabause only runs when System has no Saturn BIOS, and then it starts its built-in stand-in BIOS by itself
             // (libretro.c). Forcing that BIOS is left off, the core's default.
             return ["yabause_force_hle_bios": "disabled"]
+        case .gearcoleco:
+            // A TV picture is 4:3 (the core's default is square pixels).
+            return ["gearcoleco_aspect_ratio": "4:3 DAR"]
+        case .pokemini:
+            // The bare 96 x 64 picture: Kestrel Lab's own screen effects draw the LCD, so the core's dot-matrix filter (and
+            // the 4x picture it needs) is left off.
+            return ["pokemini_video_scale": "1x"]
         case .melonds:
             return ["melonds_console_mode": "DS", "melonds_touch_mode": "Touch",
                     "melonds_screen_layout": "Top/Bottom", "melonds_use_fw_settings": "disabled"]
@@ -217,6 +225,12 @@ extension LibretroCore.Kind {
         case .geolith:
             // AES when the player added aes.zip, otherwise the arcade MVS; the Neo Geo CDZ for discs (NeoGeo).
             return NeoGeo.coreOptions(for: file)
+        case .a5200:
+            // The player's own 5200 BIOS when it is in System files, otherwise the core's built-in Altirra 5200 OS
+            // (open source, runs most games). The core's default asks for the real one and shows an error without it.
+            let folder = URL.applicationSupportDirectory.appending(path: "System", directoryHint: .isDirectory)
+            let official = FileManager.default.fileExists(atPath: folder.appending(path: "5200.rom").path)
+            return ["a5200_bios": official ? "official" : "internal"]
         case .vb:
             // One picture, not two: the left eye's, flat, in the console's own red on black. Beetle VB's default is
             // side-by-side for a headset; its "anaglyph" mode with no colour preset gives the single eye.

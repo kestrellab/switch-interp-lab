@@ -68,6 +68,8 @@ struct ConsoleSave {
             Self(id: "lynx-save", title: "Lynx save", root: "MemoryCards/Lynx/" + id, path: [.extensionOf(["eeprom"])], singleFile: true),
             // Geolith's MVS backup RAM (.nv), cartridge RAM (.srm), memory card (.mcr) and Neo Geo CD backup RAM (.brm).
             Self(id: "neogeo-save", title: "Neo Geo save", root: "MemoryCards/NeoGeo/" + id, path: [.extensionOf(["nv", "srm", "mcr", "brm"])], singleFile: true),
+            // PokeMini's copy of the console's EEPROM.
+            Self(id: "pokemini-save", title: "Pokémon Mini save", root: "MemoryCards/PokemonMini/" + id, path: [.extensionOf(["eep"])], singleFile: true),
         ]
     }
 
