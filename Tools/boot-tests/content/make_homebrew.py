@@ -8,7 +8,7 @@
                every line (moving stripes) and a TIA tone. Starts without the 7800 BIOS.
   stripes.a52  Atari 5200, 32 KB: ANTIC's display off, the background colour rewritten on every line (moving stripes)
                and a POKEY tone. Starts through the cartridge's start address (the "skip title" flag is set).
-  blank.min    Pokemon Mini, 8 KB of $FF: no cartridge header, so the core's free BIOS shows its logo and "no
+  blank.min    Pokemon Mini, 16 KB of $FF (PokeMini refuses files of $2100 bytes or less): no cartridge header, so the core's free BIOS shows its logo and "no
                cartridge" sign in a loop (a check that the core and its BIOS start and draw).
 
 Run it from anywhere: python Tools/boot-tests/content/make_homebrew.py. The files are committed; this is their source.
@@ -243,7 +243,7 @@ def atari5200():
 
 
 def pokemon_mini():
-    return b"\xFF" * 8192
+    return b"\xFF" * 16384
 
 
 def main():
