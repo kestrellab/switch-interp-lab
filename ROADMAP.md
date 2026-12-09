@@ -20,7 +20,7 @@ Ideas to add over time, in the order agreed. Checked items are done; the rest ar
 - [ ] Home computers: MSX, Commodore 64, Amiga, DOS (DOSBox Pure) — built (build 72), merging; C64 uses the player's own ROMs
 
 ## Arcade
-- [ ] CPS3 games (Street Fighter III): disc image (.chd) support
+- [x] Arcade CHD support (CPS3 / Street Fighter III, Gottlieb laserdiscs); American Laser Games driver added (alg; MAME has no good laserdisc dumps yet, patch wiring the LDP-1450 untested); touch light gun
 - [ ] RetroAchievements for arcade games
 - [ ] Smaller MAME core (now 77 MB): drop CPS3 and/or the Midway T/W/Y boards if not wanted
 - [ ] Check .7z sets' checksums like .zip sets
