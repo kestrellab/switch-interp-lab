@@ -149,7 +149,7 @@ extension SystemFile {
         case .n3dsKeys: return existing([Self.n3dsKeysFile])
         case .n3dsSeeds: return existing([Self.n3dsSeedsFile])
         case .vitaKeys: return existing([Self.vitaKeysFile])
-        case .arcadeBIOS: return existing(installed.map { ArcadeSets.biosFolder.appending(path: $0) })
+        case .arcadeBIOS: return existing(ArcadeSets.installedSupportFiles.map { ArcadeSets.biosFolder.appending(path: $0) }) + ArcadeSets.installedDisks
         case .neoGeoBIOS, .neoGeoCDBIOS: return existing(installed.map { NeoGeo.systemFolder.appending(path: $0) })
         // blueMSX reads its BIOS from its own Machines/Shared Roms folder, not the shared System folder.
         case .msxBIOS: return existing(installed.map { Computers.msxROMFolder.appending(path: $0) })

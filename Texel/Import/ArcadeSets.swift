@@ -31,6 +31,9 @@ struct ArcadeSet: Decodable, Sendable {
     let h: String?
     /// Controls other than a joystick (dial, paddle, pedal, trackball, lightgun...).
     let i: String?
+    /// Discs (from `h`) MAME has no dump of, and ones whose only dump is marked bad.
+    let u: String?
+    let q: String?
 
     var title: String { t }
     var isGame: Bool { x == nil }
@@ -75,7 +78,9 @@ enum ArcadeSets {
     /// A ZIP renamed after its game ("Robotron 2084.zip") is found by its ROMs' checksums instead (`setByContents`).
     static func name(of url: URL) -> String? {
         guard extensions.contains(url.pathExtension.lowercased()) else { return nil }
-        let name = url.deletingPathExtension().lastPathComponent.lowercased()
+        var name = url.deletingPathExtension().lastPathComponent.lowercased()
+        // Other names a set is often found under (the American Laser Games BIOS as algbios.zip); it is saved under MAME's.
+        name = aliases[name] ?? name
         return table.sets[name] == nil ? setByContents(url) : name
     }
 
@@ -148,7 +153,12 @@ enum ArcadeSets {
         return missing == 0 ? nil : (missing, set.crcs.count)
     }
 
+    private static let aliases = ["algbios": "alg_bios"]
+
     static func set(named name: String) -> ArcadeSet? { table.sets[name.lowercased()] }
+
+    /// Every set in the game list, by name (ArcadeDisks looks up which sets need a disc).
+    static var listedSets: [String: ArcadeSet] { table.sets }
 
     static func set(for url: URL) -> ArcadeSet? { name(of: url).flatMap { table.sets[$0] } }
 
@@ -370,7 +380,9 @@ enum ArcadeSets {
             }
             for entry in archive where entry.type == .file { available.insert(entry.checksum) }
         }
-        let required = Set(game.crcs + devices.flatMap { table.sets[$0]?.crcs ?? [] })
+        // A BIOS set's own ROMs count too (alg_bios is one Kickstart ROM): a game zip never holds them.
+        let biosROMs = chain.compactMap { table.sets[$0] }.filter { $0.x == "bios" }.flatMap(\.crcs)
+        let required = Set(game.crcs + devices.flatMap { table.sets[$0]?.crcs ?? [] } + biosROMs)
         let missing = required.subtracting(available)
         var lines: [String] = []
         if !absent.isEmpty, !missing.isEmpty {
@@ -384,10 +396,13 @@ enum ArcadeSets {
             lines.append(String(format: "%lld of its %lld ROM files are missing or don't match MAME %@.".localized,
                                 missing.count, required.count, mameVersion))
         }
-        let disks = game.disks
-        if !disks.isEmpty {
-            lines.append(String(format: "It also needs its disc image (%@.chd) in a folder named %@, which Kestrel Lab can't add yet.".localized,
-                                disks.joined(separator: ".chd, "), name))
+        // Disc images (CPS3 CDs, laserdiscs): added with the games or from the game's page (ArcadeDisks).
+        let disks = missingDisks(for: name, gameFolder: file.deletingLastPathComponent())
+        if !disks.isEmpty, disks.allSatisfy({ game.undumpedDisks.contains($0) }) {
+            lines.append("MAME has no good dump of this game's laserdisc yet, so it can't run.".localized)
+        } else if !disks.isEmpty {
+            lines.append(String(format: "It also needs its disc image, %@.chd. Add it with Add CHD on the game's page, or with your games.".localized,
+                                disks.joined(separator: ".chd, ")))
         }
         return lines.isEmpty ? nil : lines.joined(separator: " ")
     }

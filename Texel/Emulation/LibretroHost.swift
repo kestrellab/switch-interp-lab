@@ -31,6 +31,8 @@ enum RetroDevice {
     static let keyboard: UInt32 = 3
     /// The mouse: relative movement and buttons. Only the computer cores read it (`ComputerInput`).
     static let mouse: UInt32 = 2
+    /// The light gun: only arcade gun games read it (`GameInput.lightgunValue`).
+    static let lightgun: UInt32 = 4
     static let joypadMask: UInt32 = 256
 }
 
@@ -244,6 +246,12 @@ extension LibretroCore.Kind {
         case .puae:
             // AROS without a Kickstart of the player's own (Computers).
             return Computers.optionDefaults(for: self, file: file)
+        case .mame:
+            // Light-gun games (American Laser Games, Laser Ghost...) read the libretro light gun, which a finger on the
+            // picture aims and fires (`GameInput.aimGun`). Reload shots go to the bottom right corner, off the picture
+            // (some games ignore a reload at the top left).
+            guard ArcadeSets.set(for: file)?.usesLightgun == true else { return [:] }
+            return ["mame_lightgun_mode": "lightgun", "mame_lightgun_offscreen_mode": "fixed (bottom right)"]
         default:
             return [:]
         }
@@ -535,7 +543,17 @@ final class GameSurfaceView: UIView {
         didSet {
             guard oldValue != tracksBothPanels else { return }
             releaseTouches(from: pointerInput)
-            isMultipleTouchEnabled = tracksBothPanels
+            isMultipleTouchEnabled = tracksBothPanels || aimsLightgun
+        }
+    }
+
+    /// Arcade light-gun games: a finger on the picture aims there and holds the trigger; a second finger (or two
+    /// fingers together) reloads, which is a shot off the picture.
+    var aimsLightgun = false {
+        didSet {
+            guard oldValue != aimsLightgun else { return }
+            releaseTouches(from: pointerInput)
+            isMultipleTouchEnabled = tracksBothPanels || aimsLightgun
         }
     }
 
@@ -543,7 +561,8 @@ final class GameSurfaceView: UIView {
     private var rearTouch: UITouch?
 
     private func releaseTouches(from input: GameInput?) {
-        if frontTouch != nil { input?.setPointer(x: 0.5, y: 0.5, pressed: false) }
+        if frontTouch != nil, aimsLightgun { input?.releaseGun() }
+        if frontTouch != nil, !aimsLightgun { input?.setPointer(x: 0.5, y: 0.5, pressed: false) }
         if rearTouch != nil { input?.setRearPointer(x: 0.5, y: 0.5, pressed: false) }
         frontTouch = nil
         rearTouch = nil
@@ -560,11 +579,25 @@ final class GameSurfaceView: UIView {
         let crop = layer.contentsRect
         let x = Float(crop.minX + point.x / bounds.width * crop.width)
         let y = Float(crop.minY + point.y / bounds.height * crop.height)
+        if aimsLightgun {
+            if touch === frontTouch { pointerInput.aimGun(x: x, y: y, trigger: pressed) }
+            return
+        }
         if touch === frontTouch { pointerInput.setPointer(x: x, y: y, pressed: pressed) }
         else if touch === rearTouch { pointerInput.setRearPointer(x: x, y: y, pressed: pressed) }
     }
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
+        if aimsLightgun {
+            // Two fingers landing together reload without firing; a finger added to a held one reloads too.
+            if frontTouch != nil || touches.count > 1 {
+                pointerInput?.reloadGun()
+                return
+            }
+            frontTouch = touches.first
+            if let touch = frontTouch { update(touch, pressed: true) }
+            return
+        }
         // For fingers landing together, give the leftmost the first slot. An existing
         // finger keeps its panel when the other lifts or crosses its position.
         let ordered = touches.sorted { lhs, rhs in

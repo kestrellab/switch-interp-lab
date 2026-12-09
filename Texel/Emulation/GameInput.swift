@@ -133,6 +133,7 @@ final class GameInput {
             bits |= pulseBits
             pulseFrames -= 1
         }
+        if gunHeld || gunShotFrames > 0 || gunReloadFrames > 0 || gunTrigger || gunReload { pollGun() }
         current = bits
     }
 
@@ -182,6 +183,50 @@ final class GameInput {
         }
     }
 
+    // MARK: Light gun (arcade gun games)
+
+    /// Where the gun points, in libretro's light gun range (-32767...32767 across the picture). Set from the main thread.
+    private(set) var gun: (x: Int16, y: Int16) = (0, 0)
+    /// A finger is on the picture: the trigger is held.
+    private var gunHeld = false
+    /// Frames the trigger (or reload) stays pulled after a touch, so a tap shorter than a frame still fires once.
+    private var gunShotFrames = 0
+    private var gunReloadFrames = 0
+    /// What the core reads this frame, refreshed by `pollGun()`.
+    private var gunTrigger = false
+    private var gunReload = false
+
+    /// `x` and `y` are 0...1 across the game picture, from its top left corner. A touch going down pulls the trigger.
+    func aimGun(x: Float, y: Float, trigger: Bool) {
+        gun = (Self.axisValue((x - 0.5) * 2), Self.axisValue((y - 0.5) * 2))
+        if trigger && !gunHeld { gunShotFrames = 4 }
+        gunHeld = trigger
+    }
+
+    func releaseGun() { gunHeld = false }
+
+    /// A shot off the picture, which reloads in light-gun games.
+    func reloadGun() { gunReloadFrames = 4 }
+
+    /// Called on the emulation thread once a frame (from `poll`).
+    private func pollGun() {
+        gunTrigger = gunHeld || gunShotFrames > 0
+        if gunShotFrames > 0 { gunShotFrames -= 1 }
+        gunReload = gunReloadFrames > 0
+        if gunReloadFrames > 0 { gunReloadFrames -= 1 }
+    }
+
+    /// One value of the libretro light gun device.
+    func lightgunValue(id: UInt32) -> Int16 {
+        switch id {
+        case 13: gun.x                      // RETRO_DEVICE_ID_LIGHTGUN_SCREEN_X
+        case 14: gun.y                      // RETRO_DEVICE_ID_LIGHTGUN_SCREEN_Y
+        case 2: gunTrigger && !gunReload ? 1 : 0   // TRIGGER
+        case 16: gunReload ? 1 : 0          // RELOAD: the core fires at the off-picture corner
+        default: 0
+        }
+    }
+
     func setTouch(_ button: RetroPad, pressed: Bool) {
         if pressed { touchBits |= button.bit } else { touchBits &= ~button.bit }
     }
@@ -198,6 +243,9 @@ final class GameInput {
         stickLock.withLock { touchAxes = .zero }
         pulseFrames = 0
         pointer = (0, 0, false)
+        gunHeld = false
+        gunShotFrames = 0
+        gunReloadFrames = 0
         if system == .vita { vitaTouch.reset() }
     }
 }

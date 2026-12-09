@@ -364,6 +364,15 @@ final class ImportSession {
         let source = unit.name
         var found: [Unit] = []
 
+        // --- Arcade disc images (feature/arcade-chd) ---
+        // A CHD an arcade set names (maddog.chd, cap-33s-2.chd, or any .chd in a folder named after the set) isn't a
+        // console disc: it is saved where MAME looks for it (ArcadeDisks), without a scratch copy first.
+        if unit.root == nil, let note = ArcadeSets.importDiskIfArcade(unit.primary) {
+            result.problems.append(note)
+            return result
+        }
+        // --- end arcade disc images ---
+
         if unit.primary.pathExtension.lowercased() == "pkg", VitaContent.inPackage(unit.primary) == nil {
             result.problems.append(String(format: "%@: this file is not a supported PlayStation Vita base game package.".localized, source))
             return result
@@ -458,6 +467,12 @@ final class ImportSession {
                 result.problems.append(source + " · " + error.localizedDescription)
                 continue
             }
+            // --- Arcade disc images (feature/arcade-chd): one unpacked from an archive. ---
+            if item.root == nil, let note = ArcadeSets.importDiskIfArcade(item.primary) {
+                result.problems.append(note)
+                continue
+            }
+            // --- end arcade disc images ---
             // An arcade BIOS or device set (neogeo.zip, qsound_hle.zip) isn't a game: it goes where the arcade core looks.
             if item.root == nil, ArcadeSets.isSupportFile(item.primary) {
                 result.problems.append(ArcadeSets.installNote(for: item.primary))

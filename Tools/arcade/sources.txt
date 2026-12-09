@@ -51,3 +51,6 @@ src/mame/irem/m72.cpp
 src/mame/technos/ddragon.cpp
 src/mame/gottlieb/gottlieb.cpp
 src/mame/dataeast/btime.cpp
+# American Laser Games (Amiga 500 + Sony LDP-1450 laserdisc, light gun): Tools/patches/mame-alg-laserdisc.patch wires
+# the player to the Amiga's serial port, which MAME 0.289 leaves unconnected
+src/mame/amiga/alg.cpp

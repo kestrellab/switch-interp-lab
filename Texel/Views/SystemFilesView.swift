@@ -112,7 +112,7 @@ enum SystemFile: String, CaseIterable, Identifiable {
         case .gameGearBIOS: "Not needed: games start without it. The boot ROM from your own Game Gear shows the Sega logo first."
         case .pceSystemCard: "Only for CD-ROM² games: HuCards run without it. A System Card dumped from your own console; version 3 (syscard3.pce) runs nearly every CD game."
         case .lynxBIOS: "Not needed: Kestrel Lab's engine starts games without it. The boot ROM from your own Lynx runs the console's own start-up first."
-        case .arcadeBIOS: "Only for games that need one: neogeo.zip for Neo Geo games, qsound_hle.zip for CPS2, namco51.zip and others for some classics. MAME 0.289 sets, zipped. Adding them with your games works too."
+        case .arcadeBIOS: "Only for games that need one: neogeo.zip for Neo Geo games, qsound_hle.zip for CPS2, namco51.zip and others for some classics. MAME 0.289 sets, zipped. Disc images (.chd) for CPS3 and laserdisc games go here too, named as MAME names them (cap-33s-2.chd, maddog.chd). Adding them with your games works too."
         case .neoGeoBIOS: "Needed for Neo Geo games. MAME's BIOS sets, zipped, from your own system: aes.zip runs games as the home console, neogeo.zip as the arcade MVS (insert a coin with Select). The arcade's neogeo.zip is used when you added it for Arcade games. irrmaze.zip is only for The Irritating Maze."
         case .neoGeoCDBIOS: "Needed for Neo Geo CD games: neocdz.zip from your own Neo Geo CDZ (MAME's BIOS set). neocd.zip, the front and top loaders' BIOS, can be added too."
         case .intellivisionBIOS: "Needed for Intellivision games: the Executive ROM (exec.bin, 8 KB) and the Graphics ROM (grom.bin, 2 KB) from your own console. Add both."
@@ -180,7 +180,7 @@ enum SystemFile: String, CaseIterable, Identifiable {
         case .gameGearBIOS: return file(Self.system.appending(path: "bios.gg"))
         case .pceSystemCard: return names(Self.system) { name in LibretroCore.Kind.pceSystemCards.contains { $0.file == name } }
         case .lynxBIOS: return file(Self.system.appending(path: "lynxboot.img"))
-        case .arcadeBIOS: return ArcadeSets.installedSupportFiles
+        case .arcadeBIOS: return ArcadeSets.installedSupportFiles + ArcadeSets.installedDisks.map(\.lastPathComponent)
         case .neoGeoBIOS: return NeoGeo.installedBIOS(cd: false)
         case .neoGeoCDBIOS: return NeoGeo.installedBIOS(cd: true)
         case .intellivisionBIOS: return names(Self.system) { ["exec.bin", "grom.bin"].contains($0) }
@@ -317,6 +317,11 @@ enum SystemFile: String, CaseIterable, Identifiable {
                                   missing.joined(separator: ", "))
                 }
             case .arcadeBIOS:
+                // A disc image an arcade game needs (CPS3 CD, laserdisc) is kept beside its set (ArcadeDisks).
+                if ArcadeSets.isArcadeDisk(url) {
+                    try ArcadeSets.installDisk(url)
+                    continue
+                }
                 guard ArcadeSets.isSupportFile(url) else {
                     throw ImportError.wrongFile(String(format: "%@ isn't an arcade BIOS or device set Kestrel Lab knows. Use MAME %@ sets with MAME's names, such as neogeo.zip.".localized,
                                                        url.lastPathComponent, ArcadeSets.mameVersion))
@@ -419,7 +424,9 @@ enum SystemFile: String, CaseIterable, Identifiable {
         case .masterSystemBIOS: try? fm.removeItem(at: Self.system.appending(path: "bios.sms"))
         case .gameGearBIOS: try? fm.removeItem(at: Self.system.appending(path: "bios.gg"))
         case .lynxBIOS: try? fm.removeItem(at: Self.system.appending(path: "lynxboot.img"))
-        case .arcadeBIOS: ArcadeSets.removeSupportFiles()
+        case .arcadeBIOS:
+            ArcadeSets.removeSupportFiles()
+            ArcadeSets.removeDisks()
         case .neoGeoBIOS: NeoGeo.removeBIOS(cd: false)
         case .neoGeoCDBIOS: NeoGeo.removeBIOS(cd: true)
         case .colecoBIOS: try? fm.removeItem(at: Self.system.appending(path: "colecovision.rom"))
