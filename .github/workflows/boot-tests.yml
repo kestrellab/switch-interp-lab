@@ -39,14 +39,11 @@ jobs:
         id: sim
         run: |
           set -euo pipefail
-          runtime=$(xcrun simctl list runtimes -j | python3 -c '
+          read -r runtime device < <(xcrun simctl list runtimes -j | python3 -c '
           import json, sys
-          r = [x for x in json.load(sys.stdin)["runtimes"] if x.get("platform") == "iOS" and x.get("isAvailable")]
-          print(r[-1]["identifier"])')
-          device=$(xcrun simctl list devicetypes -j | python3 -c '
-          import json, sys
-          d = [x["identifier"] for x in json.load(sys.stdin)["devicetypes"] if x["name"].startswith("iPhone")]
-          print(d[-1])')
+          r = [x for x in json.load(sys.stdin)["runtimes"] if x.get("platform") == "iOS" and x.get("isAvailable")][-1]
+          d = [t["identifier"] for t in r.get("supportedDeviceTypes", []) if t.get("productFamily") == "iPhone"]
+          print(r["identifier"], d[-1])')
           echo "runtime $runtime, device $device"
           udid=$(xcrun simctl create kestrel-boot-tests "$device" "$runtime")
           start=$(date +%s)
