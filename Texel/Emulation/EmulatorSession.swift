@@ -224,8 +224,11 @@ final class EmulatorSession {
     private(set) var stopCount = 0
     /// 1 is normal speed; 2 and 4 are fast-forward.
     var speed = 1 {
-        didSet { speedFlag = max(1, speed) }
+        didSet { speedFlag = onlineLocked ? 1 : max(1, speed) }
     }
+    /// The game plays online (`OnlinePlay`): fast-forward, rewind, cheats and loading a save state stay off, so the
+    /// game keeps in step with the server and the other players.
+    @ObservationIgnored private(set) var onlineLocked = false
     /// The frame size the core reported, for layout.
     private(set) var frameSize = CGSize(width: 240, height: 160)
     private(set) var dsScreensSideBySide = false
@@ -454,8 +457,8 @@ final class EmulatorSession {
     @ObservationIgnored private var historyEnabled = false
     func setRewindEnabled(_ enabled: Bool) {
         coreLock.withLock {
-            historyEnabled = enabled
-            if !enabled { history.clear() }
+            historyEnabled = enabled && !onlineLocked
+            if !historyEnabled { history.clear() }
         }
     }
     @ObservationIgnored private var lastHistoryFrame = 0
@@ -704,9 +707,16 @@ final class EmulatorSession {
             dsTopScreenOnTV = (game.system == .nds || game.system == .n3ds) && gamePreferences.dsTopScreenOnTV != false
             // Texture folders are links into Files › Texture Packs; make sure they are in place before the core looks.
             if gamePreferences.hdTextures == true, TexturePacks.supports(game.system) { TexturePacks.linkFolders() }
+            let online = OnlinePlay.Launch(system: game.system, kind: kind, game: game.id)
+            onlineLocked = online.isOn
+            speedFlag = onlineLocked ? 1 : max(1, speed)
+            // The player turned rewind on before the game started; online it stays off.
+            if onlineLocked { historyEnabled = false; history.clear() }
             LibretroHost.prepare(for: kind, overrides: kind.optionDefaults(for: game.system, file: fileURL)
                 .merging(gamePreferences.launchOptions(for: game.system, kind: kind)) { _, chosen in chosen }
-                .merging(TexturePacks.coreOptions(for: game, file: fileURL, enabled: gamePreferences.hdTextures == true)) { _, pack in pack })
+                .merging(TexturePacks.coreOptions(for: game, file: fileURL, enabled: gamePreferences.hdTextures == true)) { _, pack in pack }
+                .merging(online.coreOptions) { _, network in network })
+            online.apply(kind: kind)
             // Engines that take the game language from the environment (the Vita's) read it when the game loads.
             if let language = GameLanguage.environment(for: game.system, language: gamePreferences.language(for: game.system)) {
                 setenv(language.name, language.value, 1)
@@ -865,7 +875,7 @@ final class EmulatorSession {
             achievementsActive = RetroAchievements.shared.gameLoaded(game, path: fileURL, core: core)
             discCount = Int(LibretroHost.discs?.get_num_images?() ?? 0)
             discNumber = numberOnDisc(at: LibretroHost.discs?.get_image_index?() ?? 0)
-            if game.system.cheatDirectory != nil { Self.installCheats(GameCheat.saved(for: game.id), system: game.system, core: core) }
+            if game.system.cheatDirectory != nil, !onlineLocked { Self.installCheats(GameCheat.saved(for: game.id), system: game.system, core: core) }
             restoreBatterySave()
             audio.start(sampleRate: av.sampleRate)
 
@@ -1628,7 +1638,7 @@ final class EmulatorSession {
     }
 
     func applyCheats(_ cheats: [GameCheat]) {
-        guard let core, input.system.cheatDirectory != nil else { return }
+        guard let core, !onlineLocked, input.system.cheatDirectory != nil else { return }
         withCore { Self.installCheats(cheats, system: self.input.system, core: core) }
     }
 
@@ -1721,7 +1731,7 @@ final class EmulatorSession {
     }
 
     private func restore(_ state: Data, at frame: Int?) -> Bool {
-        guard let core else { return false }
+        guard let core, !onlineLocked else { return false }
         return withCore {
             guard state.withUnsafeBytes({ core.unserialize($0.baseAddress, $0.count) }) else { return false }
             self.audio.flush()

@@ -534,6 +534,10 @@ enum LibretroHost {
             return variable.pointee.value != nil
         case RetroEnv.setSupportNoGame:
             return true
+        case 38 where kind == .ppsspp: // RETRO_ENVIRONMENT_GET_USERNAME: the nickname for online play (OnlinePlay)
+            guard let data, let name = OnlinePlay.pspNicknamePointer else { return false }
+            data.storeBytes(of: name, as: UnsafePointer<CChar>?.self)
+            return true
         case RetroEnv.setGeometry where kind == .azahar:
             // The core announces its two-screen layout this way. The size itself arrives with each frame.
             return true

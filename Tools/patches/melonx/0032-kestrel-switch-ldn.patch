@@ -1,0 +1,34 @@
+From: Kestrel Lab
+Subject: [PATCH] Kestrel Switch: local wireless over the internet (Ryujinx LDN), when the player turns it on
+
+The engine hard-coded MultiplayerMode.Disabled. Texel.Switch now starts the LdnRyu client with the server and
+optional passphrase the app passes in KESTREL_SWITCH_LDN_SERVER / KESTREL_SWITCH_LDN_PASSPHRASE. Unset (the
+default), nothing changes. Peer-to-peer hosting stays disabled (UPnP needs multicast).
+---
+diff --git a/src/Texel.Switch/Core.cs b/src/Texel.Switch/Core.cs
+index e63c618..2778269 100644
+--- a/src/Texel.Switch/Core.cs
++++ b/src/Texel.Switch/Core.cs
+@@ -163,11 +163,20 @@ namespace Texel.SwitchCore
+                         SystemLanguage.Spanish or SystemLanguage.Dutch or SystemLanguage.Portuguese or SystemLanguage.Russian => RegionCode.Europe,
+                     _ => RegionCode.USA,
+                 };
++                // Kestrel Lab: "Local wireless over internet" (Settings > Online). The app sets KESTREL_SWITCH_LDN_SERVER
++                // only when the player turned it on for this game; otherwise local wireless stays the engine's stub, as
++                // before. The LDN client is created when a game opens local wireless, never on the CPU's path. Peer-to-peer
++                // hosting stays off (it needs UPnP, which uses multicast), so every packet goes through the server.
++                string ldnServer = System.Environment.GetEnvironmentVariable("KESTREL_SWITCH_LDN_SERVER")?.Trim();
++                bool ldn = !string.IsNullOrEmpty(ldnServer);
++                string ldnPassphrase = ldn ? System.Environment.GetEnvironmentVariable("KESTREL_SWITCH_LDN_PASSPHRASE")?.Trim() ?? string.Empty
++                    : string.Empty;
++                if (ldn) Logger.Info?.Print(LogClass.Application, "Kestrel: local wireless over internet is on.");
+                 var config = new HleConfiguration(MemoryConfiguration.MemoryConfiguration4GiB,
+                     language, region, VSyncMode.Switch, false, false, 100, false,
+                     IntegrityCheckLevel.ErrorOnInvalid, 0, 0, "UTC", MemoryManagerMode.SoftwarePageTable, false,
+-                    AspectRatio.Fixed16x9, 1, false, string.Empty, MultiplayerMode.Disabled, true, string.Empty,
+-                    string.Empty, false, 0, false, 60)
++                    AspectRatio.Fixed16x9, 1, false, string.Empty, ldn ? MultiplayerMode.LdnRyu : MultiplayerMode.Disabled, true,
++                    ldnPassphrase, ldn ? ldnServer : string.Empty, false, 0, false, 60)
+                     .Configure(_fs, _horizon, _content, _accounts, new UserChannelPersistence(),
+                                renderer, new AppleHardwareDeviceDriver(), new TexelUIHandler(_accounts));
+                 using var borrowedRam = ram != 0 ? new MemoryBlock(ram, ramSize)

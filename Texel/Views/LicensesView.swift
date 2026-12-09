@@ -92,6 +92,17 @@ struct OpenSourceComponent: Identifiable, Hashable {
         .init(id: "ppsspp", name: "PPSSPP", role: "PlayStation Portable core", license: "GPL-2.0-or-later",
               sourceURL: "https://github.com/hrydgard/ppsspp", frameworkName: "ppsspp_libretro",
               licenseFiles: ["LICENSE", "LICENSE.FFmpeg"]),
+        .init(id: "ppsspp-online", name: "PPSSPP server lists", role: "PSP ad hoc servers and infrastructure DNS (Settings › Online)",
+              license: "GPL-2.0-or-later", sourceURL: "https://github.com/hrydgard/ppsspp/tree/77106069bf68fd80d4a7a5a519ae9d06b5677c4b/assets",
+              licenseFiles: [], notice: """
+              adhoc-servers.json and infra-dns.json from PPSSPP's assets folder (commit 77106069), unchanged, shipped as \
+              ppsspp-adhoc-servers.json and ppsspp-infra-dns.json. Part of PPSSPP, Copyright (C) 2012- PPSSPP Project \
+              and contributors, licensed under the GNU General Public License version 2 or (at your option) any later \
+              version; used here under version 3. The PPSSPP core's own licence is listed above.
+
+              The servers they name are run by their own community operators, who are not part of PPSSPP or \
+              Kestrel Lab.
+              """),
         .init(id: "flycast", name: "Flycast", role: "Dreamcast core", license: "GPL-2.0-only",
               sourceURL: "https://github.com/flyinghead/flycast", frameworkName: "flycast_libretro"),
         .init(id: "beetle-saturn", name: "Beetle Saturn (Mednafen)", role: "Sega Saturn core, with your BIOS", license: "GPL-2.0-or-later",
