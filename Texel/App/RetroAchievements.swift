@@ -113,11 +113,14 @@ final class RetroAchievements {
         case .wonderSwan: 53
         case .dreamcast: 40
         case .psp: 41
+        // Neo Geo cartridges are hashed as arcade sets by their file name on RetroAchievements, which a converted .neo
+        // doesn't match, so only the Neo Geo CD is recognised.
+        case .neoGeoCD: 56
         default: nil
         }
     }
 
-    static let supportedSystems: [GameSystem] = [.atari2600, .nes, .sg1000, .masterSystem, .snes, .pcEngine, .gb, .lynx, .gameGear, .virtualBoy, .gbc, .ngp, .wonderSwan, .gba, .genesis, .segaCD, .saturn, .n64, .ps1, .nds, .psp, .dreamcast]
+    static let supportedSystems: [GameSystem] = [.atari2600, .nes, .sg1000, .masterSystem, .snes, .pcEngine, .gb, .lynx, .gameGear, .virtualBoy, .gbc, .ngp, .wonderSwan, .gba, .genesis, .segaCD, .saturn, .n64, .ps1, .nds, .psp, .dreamcast, .neoGeoCD]
 
     private init() {
         kra_init(Self.send, Self.event)

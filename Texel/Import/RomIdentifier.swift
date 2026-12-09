@@ -7,7 +7,7 @@ enum RomIdentifier {
         "nes", "fds", "unf", "sfc", "smc", "n64", "z64", "v64", "gb", "gbc", "gba", "nds", "dsi",
         "md", "gen", "smd", "cue", "ccd", "pbp", "chd", "m3u", "cso", "cdi", "gdi", "gcm", "gcz", "wbfs", "wad",
         "rvz", "wia", "wud", "wux", "wua", "rpx", "iso", "ciso", "bin", "3ds", "cci", "cia", "cxi", "3dsx", "elf", "pkg", "nsp", "nro", "xci",
-        "sms", "gg", "sg", "pce", "a26", "lnx", "lyx", "ngp", "ngc", "ngpc", "npc", "ws", "wsc", "pc2", "vb", "vboy",
+        "sms", "gg", "sg", "pce", "a26", "lnx", "lyx", "ngp", "ngc", "ngpc", "npc", "ws", "wsc", "pc2", "vb", "vboy", "neo",
     ]
 
     static func isRom(_ url: URL) -> Bool {
@@ -37,12 +37,14 @@ enum RomIdentifier {
         case "ngp", "ngc", "ngpc", "npc": return .ngp
         case "ws", "wsc", "pc2": return .wonderSwan
         case "vb", "vboy": return .virtualBoy
+        // TerraOnion's Neo Geo cartridge format. A MAME Neo Geo zip stays an Arcade game unless the player moves it.
+        case "neo": return .neoGeo
         case "zip", "7z": return ArcadeSets.isArcadeFile(url) && ArcadeSets.set(for: url)?.isGame == true ? .arcade : nil
         case "m3u":
             guard let discs = try? DiscFiles.companions(of: url), let first = discs.first else { return nil }
             // Only follow disc images here. A playlist can name itself or another playlist.
             if ["gcm", "gcz", "rvz", "wia", "iso", "ciso", "gdi", "cdi", "chd", "cue", "ccd"].contains(first.pathExtension.lowercased()),
-               let console = system(for: first), [.gamecube, .dreamcast, .saturn, .segaCD, .pcEngine].contains(console) { return console }
+               let console = system(for: first), [.gamecube, .dreamcast, .saturn, .segaCD, .pcEngine, .neoGeoCD].contains(console) { return console }
             return .ps1
         case "chd":
             if isGDROM(url) { return .dreamcast }
@@ -51,8 +53,10 @@ enum RomIdentifier {
             guard tracks.first?.hasPrefix("MODE1") == true else { return .ps1 }
             // Saturn and Sega CD discs both open with a Mode 1 track; the boot header in the first sector tells them
             // apart. When that sector can't be read (an unusual codec) the game goes to the Saturn, and the player can
-            // move it with Change system.
-            return CHDFirstSector.bytes(of: url).flatMap(segaDiscSystem) ?? .saturn
+            // move it with Change system. A Mode 1 disc whose first sector reads but carries no Sega header is a Neo Geo
+            // CD, the other Mode 1 console the app runs (its first sectors are the empty ISO 9660 system area).
+            guard let head = CHDFirstSector.bytes(of: url) else { return .saturn }
+            return segaDiscSystem(head) ?? .neoGeoCD
         case "cue":
             if let tracks = try? DiscFiles.companions(of: url),
                tracks.contains(where: { track in
@@ -64,6 +68,8 @@ enum RomIdentifier {
                let console = read(first, at: 0, count: 48).flatMap(segaDiscSystem) { return console }
             if let tracks = try? DiscFiles.companions(of: url), tracks.contains(where: isSaturnDisc) { return .saturn }
             if startsWithAudioThenData(cueTrackTypes(url)) { return .pcEngine }
+            if let type = cueTrackTypes(url).first, type.hasPrefix("MODE1"), let first = (try? DiscFiles.companions(of: url))?.first,
+               hasNeoGeoBootFile(first, sectorBytes: type.hasSuffix("2048") ? 2048 : 2352) { return .neoGeoCD }
             return .ps1
         case "ccd":
             // CloneCD images are only taken for the Saturn and the PC Engine CD, whose cores open them.
@@ -176,6 +182,32 @@ enum RomIdentifier {
             if text.starts(with: "SEGADISCSYSTEM".utf8) || text.starts(with: "SEGABOOTDISC".utf8) { return .segaCD }
         }
         return nil
+    }
+
+    /// A Neo Geo CD keeps its boot list, IPL.TXT, in the root directory of the ISO 9660 data track that opens the disc
+    /// (as rcheevos finds it to identify these discs). `sectorBytes` is 2048 for a cooked track and 2352 for a raw one,
+    /// whose sectors open with 16 bytes of sync and header.
+    private static func hasNeoGeoBootFile(_ track: URL, sectorBytes: Int) -> Bool {
+        let skip = sectorBytes == 2352 ? 16 : 0
+        func sector(_ index: Int) -> [UInt8]? { read(track, at: UInt64(index * sectorBytes + skip), count: 2048) }
+        func word(_ bytes: [UInt8], _ at: Int) -> Int { (0..<4).reduce(0) { $0 | Int(bytes[at + $1]) << (8 * $1) } }
+        guard let volume = sector(16), volume[0] == 1, Array(volume[1..<6]) == Array("CD001".utf8) else { return false }
+        let root = word(volume, 158), size = word(volume, 166)
+        for index in 0..<min(max(size / 2048, 1), 8) {
+            guard let records = sector(root + index) else { return false }
+            var offset = 0
+            while offset + 33 < 2048 {
+                let length = Int(records[offset])
+                guard length >= 33, offset + length <= 2048 else { break }
+                let nameLength = Int(records[offset + 32])
+                if offset + 33 + nameLength <= 2048 {
+                    let name = String(decoding: records[(offset + 33)..<(offset + 33 + nameLength)], as: UTF8.self).uppercased()
+                    if name == "IPL.TXT" || name.hasPrefix("IPL.TXT;") { return true }
+                }
+                offset += length
+            }
+        }
+        return false
     }
 
     /// A PC Engine CD opens with an audio track (the warning that plays in a CD player) and keeps its program on a Mode 1

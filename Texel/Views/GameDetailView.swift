@@ -34,6 +34,9 @@ struct GameDetailView: View {
     /// Set when a PC Engine CD game is started without a System Card, or adding one failed.
     @State private var systemCardMessage: String?
     @State private var biosMessage: String?
+    @State private var pickingNeoGeoBIOS = false
+    /// Set when a Neo Geo game is started without its BIOS zip, or adding one failed.
+    @State private var neoGeoBIOSMessage: String?
     @State private var encrypted3DS = false
     @State private var vitaFormatAlert = false
     /// The one-time Texel Pro offer after a few hours of play (PlaySessions).
@@ -443,6 +446,33 @@ struct GameDetailView: View {
                     systemCardMessage = error.localizedDescription
                 }
             }
+        } else if needsNeoGeoBIOS(game) {
+            // Geolith boots every game through the console's own BIOS, which the player adds (NeoGeo).
+            let cd = game.system == .neoGeoCD
+            VStack(alignment: .leading, spacing: 10) {
+                Label(cd ? "Neo Geo CD games need the BIOS from your own console." : "Neo Geo games need a BIOS from your own system.",
+                      systemImage: "cpu")
+                    .font(.callout.weight(.semibold))
+                Text((neoGeoBIOSMessage ?? (cd
+                    ? "Add neocdz.zip (MAME's Neo Geo CDZ BIOS set, from your own console) here or in Settings → System files."
+                    : "Add aes.zip (home console) or neogeo.zip (arcade), MAME's BIOS sets from your own system, here or in Settings → System files.")).localized)
+                    .font(.footnote).foregroundStyle(.secondary)
+                Button { pickingNeoGeoBIOS = true } label: { Label("Add BIOS…", systemImage: "plus") }
+                    .buttonStyle(.bordered)
+            }
+            .padding(14)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .glassCard(cornerRadius: 18)
+            .fileImporter(isPresented: $pickingNeoGeoBIOS, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
+                guard case .success(let urls) = result, !urls.isEmpty else { return }
+                do {
+                    _ = try (cd ? SystemFile.neoGeoCDBIOS : SystemFile.neoGeoBIOS).install(urls)
+                    neoGeoBIOSMessage = nil
+                    biosRevision += 1
+                } catch {
+                    neoGeoBIOSMessage = error.localizedDescription
+                }
+            }
         } else if showCoreNotice {
             Text(game.system == .dreamcast
                  ? "Dreamcast support is coming in a Kestrel Lab update. \(game.title) stays in your library and will play once it arrives."
@@ -623,6 +653,13 @@ struct GameDetailView: View {
         }
     }
 
+    /// A Neo Geo game whose BIOS zip isn't in System files (aes.zip or neogeo.zip; neocdz.zip for a CD).
+    private func needsNeoGeoBIOS(_ game: Game) -> Bool {
+        guard game.system == .neoGeo || game.system == .neoGeoCD else { return false }
+        _ = biosRevision
+        return NeoGeo.missingBIOS(cd: game.system == .neoGeoCD) != nil
+    }
+
     /// A PC Engine CD-ROM² game (a disc image, not a HuCard) with no System Card installed.
     private func needsSystemCard(_ game: Game) -> Bool {
         guard game.system == .pcEngine,
@@ -650,6 +687,12 @@ struct GameDetailView: View {
         }
         if needsSystemCard(game) {
             systemCardMessage = "Add your System Card to play this CD game. It's a .pce file dumped from your own System Card (version 3 is best)."
+            return
+        }
+        if needsNeoGeoBIOS(game) {
+            neoGeoBIOSMessage = game.system == .neoGeoCD
+                ? "Add your Neo Geo CD BIOS to play this game: neocdz.zip, MAME's BIOS set, from your own console."
+                : "Add your Neo Geo BIOS to play this game: aes.zip or neogeo.zip, MAME's BIOS sets, from your own system."
             return
         }
         // Texel's 3DS engine can't open encrypted games: with the player's keys Texel decrypts the game here, once, then

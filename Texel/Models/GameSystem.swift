@@ -6,6 +6,9 @@ enum GameSystem: String, Codable, CaseIterable, Identifiable {
          wiiu, dreamcast, nintendoSwitch
     /// Arcade boards (MAME). Not a console, so it comes after them.
     case arcade
+    /// SNK's Neo Geo: the AES and MVS cartridges, and the Neo Geo CD, both on Geolith. After Arcade, whose Neo Geo games
+    /// they share.
+    case neoGeo, neoGeoCD
 
     var id: String { rawValue }
 
@@ -15,7 +18,7 @@ enum GameSystem: String, Codable, CaseIterable, Identifiable {
         switch self {
         case .wiiu: 5 // One Wii U GamePad and up to four Pro Controllers.
         case .dreamcast, .gamecube, .wii, .n64: 4
-        case .atari2600, .nes, .sg1000, .masterSystem, .snes, .pcEngine, .genesis, .segaCD, .saturn, .ps1, .ps2, .arcade: 2
+        case .atari2600, .nes, .sg1000, .masterSystem, .snes, .pcEngine, .genesis, .segaCD, .saturn, .ps1, .ps2, .arcade, .neoGeo, .neoGeoCD: 2
         default: 1
         }
     }
@@ -54,6 +57,8 @@ enum GameSystem: String, Codable, CaseIterable, Identifiable {
         case .wiiu: "Wii U"
         case .nintendoSwitch: "Nintendo Switch"
         case .arcade: "Arcade"
+        case .neoGeo: "Neo Geo"
+        case .neoGeoCD: "Neo Geo CD"
         }
     }
 
@@ -90,6 +95,8 @@ enum GameSystem: String, Codable, CaseIterable, Identifiable {
         case .wiiu: "WII U"
         case .nintendoSwitch: "SWITCH"
         case .arcade: "ARCADE"
+        case .neoGeo: "NEO GEO"
+        case .neoGeoCD: "NGCD"
         }
     }
 
@@ -128,7 +135,9 @@ enum GameSystem: String, Codable, CaseIterable, Identifiable {
             result[system] = Double(index)
             previous = Double(index)
         }
-        spread(upTo: previous + 1)
+        // Systems after the last first console (Arcade, then the Neo Geo) step on by half a place each, so adding one
+        // there never moves the ones before it.
+        for (offset, system) in waiting.enumerated() { result[system] = previous + 0.5 * Double(offset + 1) }
         return result
     }()
 
@@ -143,6 +152,9 @@ enum GameSystem: String, Codable, CaseIterable, Identifiable {
         case .atari2600, .nes, .sg1000, .masterSystem, .gameGear, .virtualBoy, .genesis, .saturn, .ps2, .gamecube, .wii, .vita, .wiiu: 0.71
         // Arcade art is the game's flyer, upright like a box.
         case .arcade: 0.71
+        // AES cartridge boxes are upright; Neo Geo CD games came in CD cases.
+        case .neoGeo: 0.71
+        case .neoGeoCD: 1.0
         }
     }
 
@@ -161,6 +173,9 @@ enum GameSystem: String, Codable, CaseIterable, Identifiable {
         case .atari2600, .lynx, .ngp, .wonderSwan: true
         // Beetle VB's state is about 200 KB (64 KB of RAM, 128 KB of video memory).
         case .virtualBoy: true
+        // Geolith's cartridge states are a few hundred KB (64 KB of RAM, video and palette memory, backup and cartridge
+        // RAM). Not the Neo Geo CD: its states also carry the CD's 7 MB of program, sprite and sound RAM.
+        case .neoGeo: true
         // Not the Sega CD: it runs on the Genesis core, whose states then also carry the Mega CD's 768 KB of RAM and its
         // second 68000, so continuous capture would cost far more there than on the cartridge consoles.
         default: false

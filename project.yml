@@ -47,6 +47,10 @@ targets:
       - path: Tools/rcheevos
         excludes: ["*.md", LICENSE]
       - path: Tools/kestrel-ra
+      # MAME Neo Geo sets turned into .neo cartridges for Geolith (NeoGeo.swift): lithogen ef0f9bd (BSD-3) and its miniz
+      # (MIT), unchanged; the command-line front end (cli.c) is left out.
+      - path: Tools/lithogen
+        excludes: [README, LICENSE, SOURCE, miniz/LICENSE]
       - path: Cores/TexelArchive.xcframework/Licenses
         type: folder
         buildPhase: resources
@@ -172,6 +176,10 @@ targets:
         link: false
       # Arcade (Tools/build_core_arcade.sh): MAME 0.289 with a chosen set of drivers (Tools/arcade/sources.txt).
       - framework: Cores/mame_libretro.xcframework
+        embed: true
+        link: false
+      # Neo Geo AES/MVS and Neo Geo CD (Tools/build_core_extra.sh geolith on cores/neogeo): Geolith.
+      - framework: Cores/geolith_libretro.xcframework
         embed: true
         link: false
       - framework: Cores/mgba_libretro.xcframework
@@ -312,7 +320,7 @@ targets:
         # one declared file at a time.
         ENABLE_USER_SCRIPT_SANDBOXING: NO
         SWIFT_OBJC_BRIDGING_HEADER: Texel/Emulation/HardwareRender/Texel-Bridging-Header.h
-        HEADER_SEARCH_PATHS: [$(SRCROOT)/Cores/include, $(SRCROOT)/Tools/vita-crypto, $(SRCROOT)/Tools/n3ds-crypto, $(SRCROOT)/Tools/nsz, $(SRCROOT)/Tools/rcheevos/include, $(SRCROOT)/Tools/rcheevos/src, $(SRCROOT)/Tools/kestrel-ra]
+        HEADER_SEARCH_PATHS: [$(SRCROOT)/Cores/include, $(SRCROOT)/Tools/vita-crypto, $(SRCROOT)/Tools/n3ds-crypto, $(SRCROOT)/Tools/nsz, $(SRCROOT)/Tools/rcheevos/include, $(SRCROOT)/Tools/rcheevos/src, $(SRCROOT)/Tools/kestrel-ra, $(SRCROOT)/Tools/lithogen, $(SRCROOT)/Tools/lithogen/miniz]
         # rcheevos identifies games by hashing their files itself.
         GCC_PREPROCESSOR_DEFINITIONS: [$(inherited), RC_CLIENT_SUPPORTS_HASH=1]
         # MetalFX spatial upscaling of hardware-rendered frames (TexelMetalFX.m). The Simulator SDK has no MetalFX.

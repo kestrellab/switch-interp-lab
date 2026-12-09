@@ -444,7 +444,9 @@ final class ImportSession {
             var packageFor: UInt64?
             // Arcade sets are named by MAME's short names ("sf2ce"); the game list has the real title.
             let arcade = system == .arcade ? ArcadeSets.set(for: item.primary) : nil
-            var title = vita?.title ?? arcade?.title ?? item.root.map(RomIdentifier.cleanTitle(fromFolder:)) ?? RomIdentifier.cleanTitle(from: item.primary)
+            // Neo Geo cartridges: MAME's title for a file named after its set (mslug.neo), else the .neo header's name.
+            let neoGeoTitle = system == .neoGeo ? NeoGeo.title(of: item.primary) : nil
+            var title = vita?.title ?? arcade?.title ?? neoGeoTitle ?? item.root.map(RomIdentifier.cleanTitle(fromFolder:)) ?? RomIdentifier.cleanTitle(from: item.primary)
             if system == .nintendoSwitch, item.root == nil, SwitchPackage.isComplete(item.primary) == false {
                 result.problems.append(String(format: "%@ is incomplete or damaged: it's shorter than its own header says. Copy it again, or dump it again.".localized, source))
                 continue
@@ -472,7 +474,7 @@ final class ImportSession {
             result.games.append(StagedGame(
                 title: title,
                 // For arcade games, MAME's title: the cover art database names its pictures that way.
-                originalName: vita?.title ?? arcade?.title ?? item.root?.lastPathComponent ?? item.primary.deletingPathExtension().lastPathComponent,
+                originalName: vita?.title ?? arcade?.title ?? neoGeoTitle ?? item.root?.lastPathComponent ?? item.primary.deletingPathExtension().lastPathComponent,
                 system: system, primary: item.primary, extras: item.extras, root: item.root, sizeBytes: size,
                 source: source, isDuplicate: false, include: true, switchUpdateFor: updateFor, switchAddOn: addOn, n3dsPackageFor: packageFor))
         }
@@ -618,7 +620,8 @@ final class ImportSession {
                 do {
                     var fileName = item.primary.lastPathComponent
                     // MAME opens a set by its name in lower case (sf2ce.zip), whatever the copy was called.
-                    if item.system == .arcade { fileName = fileName.lowercased() }
+                    // A MAME Neo Geo set filed under the Neo Geo is converted from that name too (NeoGeo).
+                    if item.system == .arcade || (item.system == .neoGeo && fileName.lowercased().hasSuffix(".zip")) { fileName = fileName.lowercased() }
                     if let root = item.root {
                         // The game folder becomes the library folder; the file to open may sit deeper inside it.
                         try fm.createDirectory(at: gamesDirectory, withIntermediateDirectories: true)

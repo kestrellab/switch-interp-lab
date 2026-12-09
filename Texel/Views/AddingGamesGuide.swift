@@ -39,6 +39,9 @@ struct AddingGamesGuide: View {
         Console(system: .masterSystem, files: "SMS", needs: "Nothing. A BIOS from your own Master System shows the Sega logo first."),
         Console(system: .gameGear, files: "GG", needs: "Nothing. A BIOS from your own Game Gear shows the Sega logo first."),
         Console(system: .sg1000, files: "SG", needs: "Nothing."),
+        Console(system: .neoGeo, files: "NEO (TerraOnion's format), or a MAME Neo Geo set (mslug.zip) moved here from Arcade with Change system",
+                needs: "aes.zip (home console) or neogeo.zip (arcade) from your own system, MAME's BIOS sets. A MAME set is turned into a .neo the first time it starts; a clone also needs its parent set."),
+        Console(system: .neoGeoCD, files: "BIN/CUE, CHD", needs: "neocdz.zip from your own Neo Geo CDZ (MAME's BIOS set)."),
         Console(system: .arcade, files: "MAME ROM sets: ZIP or 7z, kept zipped and named as MAME names them (sf2.zip). Sets must match MAME 0.289",
                 needs: "A clone needs its parent set, and some games a BIOS or device set (neogeo.zip, qsound_hle.zip). Add those with the games; they are kept for every arcade game."),
     ]
