@@ -103,8 +103,7 @@ final class RetroAchievements {
         case .nds: 18
         case .saturn: 39
         case .segaCD: 9
-        // PC Engine CD games have their own console (76), but the hash is chosen by console alone here, so only HuCards
-        // are recognised.
+        // HuCards. PC Engine CD discs are their own console (76): `consoleID(for:file:)` picks it from the file.
         case .pcEngine: 8
         case .lynx: 13
         case .virtualBoy: 28
@@ -115,16 +114,28 @@ final class RetroAchievements {
         case .wonderSwan: 53
         case .dreamcast: 40
         case .psp: 41
-        // Neo Geo cartridges are hashed as arcade sets by their file name on RetroAchievements, which a converted .neo
-        // doesn't match, so only the Neo Geo CD is recognised.
         case .neoGeoCD: 56
-        // The second batch. ProSystem, Gearcoleco, Beetle PC-FX and PokeMini give rcheevos the console's RAM. Not the
-        // Intellivision (FreeIntv keeps its memory as 32-bit words, not the layout rcheevos reads) or the 5200 (a5200
-        // gives no memory, and this rcheevos has no 5200 hash).
+        // RetroAchievements keeps Neo Geo cartridges with the arcade games. rcheevos hashes a .neo by its ROM data
+        // (the 4 KB header left out); `gameLoaded` falls back to the MAME set name (mslug.neo -> "mslug") when that
+        // isn't known. Geolith gives the 68000's 64 KB of RAM.
+        case .neoGeo: 27
+        // MAME arcade sets: the hash is the set name (the zip's name without .zip). RetroAchievements' arcade sets are
+        // written against FinalBurn Neo; MAME offers its main RAM block, which matches for many boards, not all.
+        case .arcade: 27
+        // The second batch. ProSystem, Gearcoleco, Beetle PC-FX and PokeMini give rcheevos the console's RAM. FreeIntv
+        // gives its memory as 32-bit words, which is the layout rcheevos's Intellivision map is written for (it was
+        // made with FreeIntv). Not the 5200: a5200 gives no memory, and this rcheevos has no 5200 hash or memory map.
         case .atari7800: 51
         case .colecoVision: 44
         case .pcfx: 49
         case .pokemonMini: 24
+        case .intellivision: 45
+        // Dolphin gives MEM1 (and the Wii's MEM2) through its memory map. Discs are hashed from raw images only
+        // (.iso/.gcm); RVZ, GCZ, CISO and WBFS aren't read by rcheevos.
+        case .gamecube: 16
+        case .wii: 19
+        // Play! gives the EE's 32 MB of RAM. ARMSX2 gives none, so `gameLoaded` leaves games on it out.
+        case .ps2: 21
         // Home computers: MSX (blueMSX) and DOS (DOSBox Pure). RetroAchievements has no Commodore 64 or Amiga sets.
         case .msx: 29
         case .dos: 26
@@ -137,8 +148,19 @@ final class RetroAchievements {
         }
     }
 
-    static let supportedSystems: [GameSystem] = [.atari2600, .colecoVision, .nes, .sg1000, .masterSystem, .atari7800, .snes, .pcEngine, .gb, .lynx, .jaguar, .gameGear, .virtualBoy, .gbc, .ngp, .wonderSwan, .gba, .genesis, .segaCD, .saturn, .pcfx, .n64, .ps1, .nds, .psp, .dreamcast, .neoGeoCD, .pokemonMini,
-                                                  .msx, .dos, .amstradCPC, .appleII, .zxSpectrum]
+    static let supportedSystems: [GameSystem] = [.atari2600, .intellivision, .colecoVision, .nes, .sg1000, .masterSystem, .atari7800, .snes, .pcEngine, .gb, .lynx, .jaguar, .gameGear, .virtualBoy, .gbc, .ngp, .wonderSwan, .gba, .genesis, .segaCD, .saturn, .pcfx, .n64, .ps1, .nds, .psp, .dreamcast, .neoGeoCD, .pokemonMini,
+                                                  .ps2, .gamecube, .wii, .arcade, .neoGeo, .msx, .dos,
+                                                  .amstradCPC, .appleII, .zxSpectrum]
+
+    /// The console rcheevos hashes this file as: PC Engine CD discs (.cue, .chd, .m3u) are a console of their own.
+    static func consoleID(for system: GameSystem, file: URL) -> UInt32? {
+        let ext = file.pathExtension.lowercased()
+        if system == .pcEngine, ["cue", "chd", "ccd", "toc", "m3u"].contains(ext) { return 76 }
+        return consoleID(for: system)
+    }
+
+    /// Cores that give rcheevos no memory to read: achievements could never unlock there.
+    private static let coresWithoutMemory: Set<LibretroCore.Kind> = [.armsx2]
 
     private init() {
         kra_init(Self.send, Self.event)
@@ -200,21 +222,38 @@ final class RetroAchievements {
     /// Called on the main thread once the core has loaded a game. Returns whether achievements run for it, so the
     /// emulation loop only does the extra work when they do.
     func gameLoaded(_ game: Game, path: URL, core: LibretroCore) -> Bool {
-        guard account != nil, let console = Self.consoleID(for: game.system) else { return false }
+        guard account != nil, let console = Self.consoleID(for: game.system, file: path),
+              !Self.coresWithoutMemory.contains(core.kind) else { return false }
         let id = game.id
         currentGame = id
+        var files = [path]
+        // A Neo Geo .neo is hashed by its ROM data first; if RetroAchievements doesn't know that, by its file name as
+        // an arcade set (rcheevos hashes only the name of a .zip, it doesn't open it).
+        if console == 27, path.pathExtension.lowercased() == "neo" {
+            files.append(path.deletingPathExtension().appendingPathExtension("zip"))
+        }
+        identify(id, console: console, files: files[...], core: core, first: true)
+        return true
+    }
+
+    private func identify(_ id: UUID, console: UInt32, files: ArraySlice<URL>, core: LibretroCore, first: Bool) {
+        guard let path = files.first else { return }
         path.path.withCString { file in
             Self.call { done, context in
-                kra_load_game(console, file, core.getMemoryData, core.getMemorySize, done, context)
+                if first { kra_load_game(console, file, core.getMemoryData, core.getMemorySize, done, context) }
+                else { kra_identify_again(console, file, done, context) }
             } completion: { [weak self] result, message in
                 guard let self else { return }
                 if result == 0 { self.gameReady(id) }
+                else if files.count > 1, self.currentGame == id,
+                        result == -29 /* RC_NO_GAME_LOADED */ || result == -39 /* RC_NOT_FOUND */ || result == -25 /* RC_INVALID_STATE: no hash */ {
+                    self.identify(id, console: console, files: files.dropFirst(), core: core, first: false)
+                }
                 else if result != -29 /* RC_NO_GAME_LOADED: not in the RetroAchievements database */ && result != -39 /* RC_NOT_FOUND */ {
                     NSLog("kestrel-ra game load failed: %d %@", result, message ?? "")
                 }
             }
         }
-        return true
     }
 
     /// Called with the core still loaded (under the session's core lock).

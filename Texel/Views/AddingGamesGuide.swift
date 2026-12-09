@@ -113,6 +113,11 @@ struct AddingGamesGuide: View {
             } footer: {
                 Text("Keys, BIOS and firmware come from your own consoles. Only Switch games and PS2 games always need them.")
             }
+            Section {
+                Label("HD texture packs", systemImage: "photo.stack")
+            } footer: {
+                Text("N64, GameCube, Wii, PS2, PSP and 3DS games can use HD texture packs you supply. Put them in Files › Kestrel Lab › Texture Packs, in the console's folder (its Read me says how to name them), or use Add HD texture pack in a game's Game settings. Then turn on HD textures there.")
+            }
         } trailing: {
             Section("What each console takes") {
                 ForEach(consoles) { console in

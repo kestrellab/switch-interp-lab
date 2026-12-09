@@ -81,5 +81,31 @@ extension View {
             }
         }
         .onDisappear { FrameRateLog.shared.finish(game: game) }
+        // The same moments count as play time: the game in front, not paused, not in the menu.
+        .modifier(PlaytimeRecorder(game: game, running: running))
+    }
+}
+
+/// Adds play time to the library while `running`: saved every half minute and when play stops, so a crash loses at
+/// most 30 seconds. Uses a clock that stops while the device sleeps.
+private struct PlaytimeRecorder: ViewModifier {
+    let game: UUID
+    let running: Bool
+    @Environment(LibraryStore.self) private var library
+
+    func body(content: Content) -> some View {
+        content.task(id: running) {
+            guard running else { return }
+            let clock = SuspendingClock()
+            var last = clock.now
+            while true {
+                let stopped = (try? await Task.sleep(for: .seconds(30))) == nil || Task.isCancelled
+                let now = clock.now
+                // Never more than one interval at a time, whatever the clock says.
+                library.addPlaytime(min((now - last) / .seconds(1), 35), to: game)
+                last = now
+                if stopped { break }
+            }
+        }
     }
 }

@@ -14,6 +14,9 @@ final class SyncEngine {
     private var extdataCatalogs: [UUID: SyncCatalog] = [:]
     private var sidecars: [UUID: SyncCatalog] = [:]
     private var ownInlineMiis: SaveRevision?
+    /// Every device's play history (SyncPlay), by device ID.
+    private var playCatalogs: [UUID: SyncPlayCatalog] = [:]
+    private let playDevice = SyncPlayCatalog.thisDevice
     private var own: SyncCatalog
 
     init(storage: SyncStorage, disk: SyncDisk, writer: UUID, deviceName: String) {
@@ -49,6 +52,19 @@ final class SyncEngine {
         for object in try await storage.list() {
             try Task.checkCancellation()
             // Names from a provider are untrusted. Only generated names become paths or catalog IDs.
+            if let device = SyncPlayCatalog.device(fromName: object.name) {
+                // Play history is a convenience: a file that can't be read is skipped, never a reason to stop syncing.
+                let file = temp()
+                if (try? await storage.download(object, to: file)) != nil,
+                   let data = try? Data(contentsOf: file),
+                   let catalog = try? JSONDecoder().decode(SyncPlayCatalog.self, from: data),
+                   catalog.valid(named: object.name) {
+                    playCatalogs[device] = catalog
+                }
+                try Task.checkCancellation()
+                objects[object.name] = object
+                continue
+            }
             if object.name.hasSuffix(".json") {
                 let prefix = ["device-", "wii-miis-", "3ds-extdata-"].first { object.name.hasPrefix($0) }
                 guard let prefix else { continue }
@@ -103,10 +119,51 @@ final class SyncEngine {
         if let previous = catalogs[writer] { own = previous }
     }
 
-    private func publish(_ catalog: SyncCatalog, named name: String) async throws {
+    private func publish<Catalog: Encodable>(_ catalog: Catalog, named name: String) async throws {
         let file = temp()
         try JSONEncoder().encode(catalog).write(to: file, options: .atomic)
         objects[name] = try await storage.upload(file, name: name, replacing: objects[name])
+    }
+
+    /// Publishes this device's play history for the games it has, then gives each local game the merged history.
+    private func syncPlay(store: LibraryStore, games: [Game], ids: [String: UUID]) async throws {
+        let byID = Dictionary(games.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let previous = playCatalogs[playDevice]
+        var mine = SyncPlayCatalog(device: playDevice)
+        // Games this device no longer has keep their record, so the time comes back if the game is added again.
+        mine.games = previous?.games ?? [:]
+        for (key, id) in ids {
+            guard let game = byID[id] else { continue }
+            let earlier = mine.games[key]
+            let seconds = max(game.playSeconds ?? 0, earlier?.seconds ?? 0)
+            let last = [game.lastPlayedAt, earlier?.lastPlayed].compactMap { $0 }.max()
+            if seconds > 0 || last != nil { mine.games[key] = SyncPlayRecord(lastPlayed: last, seconds: seconds) }
+        }
+        if mine != previous, !mine.games.isEmpty {
+            try await publish(mine, named: mine.name)
+            playCatalogs[playDevice] = mine
+        }
+        try await applyPlay(to: store, ids: ids)
+    }
+
+    private func applyPlay(to store: LibraryStore, ids: [String: UUID]) async throws {
+        var updates: [UUID: SyncPlayUpdate] = [:]
+        for (key, id) in ids {
+            let own = playCatalogs[playDevice]?.games[key]
+            var update = SyncPlayUpdate(ownSeconds: own?.seconds ?? 0, otherSeconds: 0, lastPlayed: own?.lastPlayed)
+            for (device, catalog) in playCatalogs where device != playDevice {
+                guard let record = catalog.games[key] else { continue }
+                update.otherSeconds += record.seconds
+                if let date = record.lastPlayed, date > (update.lastPlayed ?? .distantPast) { update.lastPlayed = date }
+            }
+            updates[id] = update
+        }
+        guard !updates.isEmpty else { return }
+        let ready = updates
+        try await MainActor.run {
+            try Task.checkCancellation()
+            try store.applySyncedPlay(ready)
+        }
     }
 
     private func upload(_ files: [String: SyncBlob], urls: [String: URL], owner: UUID?, space: SaveSpace = .ordinary) async throws {
@@ -366,6 +423,9 @@ final class SyncEngine {
             disk.journal.generations[writer] = own.generation
             try disk.saveJournal()
         }
+        // Play history never holds back saves: a failure here is left for the next pass.
+        do { try await syncPlay(store: store, games: games, ids: ids) } catch { try Task.checkCancellation() }
+        let installedBefore = Set(ids.keys)
         var conflicts: [SyncConflict] = []
         // Apply progress for installed games first. A missing or very large remote disc cannot
         // hold back the publication of a battery save the player just made on this device.
@@ -416,6 +476,8 @@ final class SyncEngine {
                 } else { disk.journal.seen[key, default: [:]][name] = winner }
             }
         }
+        // Games that arrived in this pass get their play history too.
+        do { try await applyPlay(to: store, ids: ids.filter { !installedBefore.contains($0.key) }) } catch { try Task.checkCancellation() }
         disk.finishScan()
         try disk.saveJournal()
         // Only retire this installation's superseded save data, after publishing its replacement.

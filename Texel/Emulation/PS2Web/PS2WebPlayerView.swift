@@ -138,7 +138,11 @@ struct PS2WebScreen: View {
     var body: some View {
         let display = ExternalGameDisplay.shared
         let onTV = display.connected && display.webPS2 === session
-        GameDisplaySurface(surface: external == onTV ? session.webView : nil)
+        if onTV && !external {
+            TVPhonePanel()
+        } else {
+            GameDisplaySurface(surface: external == onTV ? session.webView : nil)
+        }
     }
 }
 

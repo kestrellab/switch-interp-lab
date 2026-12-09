@@ -272,7 +272,8 @@ enum GameSystem: String, Codable, CaseIterable, Identifiable {
         // Beetle VB's state is about 200 KB (64 KB of RAM, 128 KB of video memory).
         case .virtualBoy: true
         // Geolith's cartridge states are a few hundred KB (64 KB of RAM, video and palette memory, backup and cartridge
-        // RAM). Not the Neo Geo CD: its states also carry the CD's 7 MB of program, sprite and sound RAM.
+        // RAM). Not here the Neo Geo CD: its states also carry the CD's 7 MB of program, sprite and sound RAM, so it rewinds
+        // with the large-state checks instead (`rewindAvailable`).
         case .neoGeo: true
         // ProSystem, a5200, Gearcoleco, FreeIntv and PokeMini keep states of a few to a few hundred kilobytes. Not the
         // PC-FX: Beetle PC-FX's states carry its 2 MB of RAM and the video chips' memory (Kestrel Labs can rewind it).

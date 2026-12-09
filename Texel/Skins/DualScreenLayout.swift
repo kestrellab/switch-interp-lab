@@ -224,12 +224,16 @@ struct DSSingleScreen: View {
 
     let session: EmulatorSession
     let panel: Panel
+    /// TV mode, swapped from the pause menu: the TV shows the touch screen and this device the top screen, where
+    /// touches still reach the touch screen (the player sees them on the TV).
+    var swapped = false
 
     var body: some View {
         let isTouchScreen = panel == .touch
-        let crop = DualScreenLayout.dsSourceCrop(isTouchScreen ? 1 : 0, sideBySide: session.dsScreensSideBySide)
+        let crop = DualScreenLayout.dsSourceCrop(isTouchScreen != swapped ? 1 : 0, sideBySide: session.dsScreensSideBySide)
         GameScreenView(session: session, crop: crop, secondary: isTouchScreen, external: panel == .topOnTV,
-                       acceptsTouch: isTouchScreen, screenName: panel.rawValue)
+                       acceptsTouch: isTouchScreen, screenName: panel.rawValue,
+                       touchCrop: isTouchScreen && swapped ? DualScreenLayout.dsSourceCrop(1, sideBySide: session.dsScreensSideBySide) : nil)
             .aspectRatio(4.0 / 3, contentMode: .fit)
     }
 }
