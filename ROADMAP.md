@@ -17,12 +17,12 @@ Ideas to add over time, in the order agreed. Checked items are done; the rest ar
 - [x] ColecoVision and Intellivision
 - [ ] 3DO: no usable emulator (Opera carries FreeDO's non-commercial licence)
 - [x] PC-FX and Pokémon Mini
-- [ ] Home computers: MSX, Commodore 64, Amiga, DOS (DOSBox Pure) — built (build 72), merging; C64 uses the player's own ROMs
+- [x] Home computers: MSX, Commodore 64, Amiga, DOS (DOSBox Pure) (in app since build 79); C64 uses the player's own ROMs
 
 ## Arcade
 - [x] Arcade CHD support (CPS3 / Street Fighter III, Gottlieb laserdiscs); American Laser Games driver added (alg; MAME has no good laserdisc dumps yet, patch wiring the LDP-1450 untested); touch light gun
 - [ ] RetroAchievements for arcade games
-- [ ] Smaller MAME core (now 77 MB): drop CPS3 and/or the Midway T/W/Y boards if not wanted
+- [ ] Smaller MAME core (now 85 MB with American Laser Games): drop CPS3 and/or the Midway T/W/Y boards if not wanted
 - [ ] Check .7z sets' checksums like .zip sets
 
 ## Play on the big screen and with controllers
@@ -54,7 +54,7 @@ Ideas to add over time, in the order agreed. Checked items are done; the rest ar
 - [ ] RetroAchievements for Intellivision and Atari 5200
 - [ ] PC-FX CHD files recognised (now filed as PC Engine)
 - [ ] RetroAchievements for PC Engine CD games
-- [ ] Atari 2600 games named `.bin` recognised automatically
+- [x] Atari 2600/7800 games named `.bin` recognised automatically (checksum lists, build 79)
 - [ ] Sega CD CHD files compressed with zstd recognised (now filed as Saturn)
 - [ ] Lynx screen-rotate button
 - [ ] Hogwarts Legacy black sky (Switch graphics bug, parked)
@@ -74,3 +74,11 @@ Ideas to add over time, in the order agreed. Checked items are done; the rest ar
 - [x] Kestrel loading animation; Texel artwork and name replaced
 - [x] Files app BIOS folder (Kestrel Lab > BIOS): every installed BIOS and key per console; files copied in are installed (build 67)
 - [x] C64 runs on the player's own ROMs (Commodore's aren't shipped)
+
+## Done in build 85
+- [x] Every file type the cores take (build 79); Games folder in Files; artwork reset, progress and time limits; Mario Kart load prediction table (+35% at the start straight)
+
+## Next
+- [ ] Switch speed, next steps: longer fused blocks, return-address misses, native timer reads, GPU thread, pipeline cache budget
+- [ ] Online play (after Switch speed)
+- [ ] American Laser Games: test the new laserdisc wiring with a player's own disc image
