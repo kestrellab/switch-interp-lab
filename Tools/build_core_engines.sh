@@ -143,6 +143,16 @@ build_slice() {
   # The makefiles add -miphoneos-version-min=8.0 to the compile and link flags, which clashes with the simulator
   # triple; the triple already carries the OS and minimum version.
   find "$slice/source" -maxdepth 4 -name 'Makefile*' -exec sed -i '' -E 's/-miphoneos-version-min=[0-9.]+//g' {} +
+  if [[ $core == scummvm ]]; then
+    # ScummVM's makefile fetches libretro-deps itself. Its libmad has a file named "version", which the case-insensitive
+    # macOS file system hands to C++ code that includes the standard <version> header (it is on the include path).
+    # Fetch the deps first, drop that file, and let the makefile keep the changed checkout.
+    local deps="$slice/source/$dir/deps"
+    bash "$slice/source/$dir/scripts/configure_submodules.sh" https://github.com/libretro/libretro-deps \
+      bab7d258c451c0e7cba4b6a79f1b062c13efff38 "$deps" 1 libretro-deps
+    rm -f "$deps/libretro-deps/libmad/version" "$deps/libretro-deps/libmad/VERSION"
+    extra_make_args+=(DEBUG_ALLOW_DIRTY_SUBMODULES=1)
+  fi
   if [[ $core == easyrpg ]]; then
     build_easyrpg "$sdk" "$triple" "$slice" "$sdkpath"
   else
