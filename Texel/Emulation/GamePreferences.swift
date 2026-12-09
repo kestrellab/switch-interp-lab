@@ -247,9 +247,9 @@ struct GamePreferencesView: View {
     @AppStorage("wiiu.showGamePadScreen") private var showGamePadScreen = true
     @AppStorage("wiiu.padOnly") private var padOnly = false
     @State private var importingPack = false
-    @State private var installingPack = false
-    @State private var packMessage: String?
     @State private var installedPacks: [String] = []
+    /// Adds packs in the background; keeps going (and keeps its result) if Game settings closes.
+    private var packs: TexturePackInstaller { TexturePackInstaller.shared }
 
     init(game: Game) {
         self.game = game
@@ -384,7 +384,26 @@ struct GamePreferencesView: View {
         .task { refreshPacks() }
         .fileImporter(isPresented: $importingPack, allowedContentTypes: [.folder, .zip, .data]) { result in
             guard let url = try? result.get() else { return }
-            installPack(url)
+            packs.start(url, game: game, file: library.fileURL(for: game))
+        }
+        .onChange(of: packs.state(for: game)) { _, state in
+            switch state {
+            case .added?:
+                preferences.hdTextures = true
+                refreshPacks()
+            case .failed?:
+                refreshPacks()
+            default: break
+            }
+        }
+        .alert("Pack for another game", isPresented: Binding(get: {
+            if case .confirm? = packs.state(for: game) { return true }
+            return false
+        }, set: { _ in })) {
+            Button("Add anyway") { packs.answer(addAnyway: true, game: game, file: library.fileURL(for: game)) }
+            Button("Cancel", role: .cancel) { packs.answer(addAnyway: false, game: game, file: library.fileURL(for: game)) }
+        } message: {
+            if case .confirm(let question)? = packs.state(for: game) { Text(question) }
         }
         .onChange(of: preferences) { _, value in value.save(game.id) }
     }
@@ -481,23 +500,29 @@ struct GamePreferencesView: View {
             case .hdTextures:
                 Toggle(isOn: Binding(get: { preferences.hdTextures == true }, set: { preferences.hdTextures = $0 ? true : nil })) {
                     Text(item.title.localized)
-                    Text(installedPacks.isEmpty ? "No pack added for this game yet.".localized : String(format: "Pack installed: %@".localized, installedPacks.joined(separator: ", ")))
+                    Text(packSummary)
                 }
             case .texturePack:
+                let state = packs.state(for: game)
                 Button { importingPack = true } label: {
                     HStack {
                         Label(item.title.localized, systemImage: "photo.stack")
                         Spacer()
-                        if installingPack { ProgressView() }
+                        if state?.isBusy == true { ProgressView() }
                     }
                 }
-                .disabled(installingPack)
-                if let packMessage { Text(packMessage.localized).font(.caption).foregroundStyle(.secondary) }
-                if !installedPacks.isEmpty {
+                .disabled(state?.isBusy == true)
+                switch state {
+                case .working(let line)?: Text(line).font(.caption).foregroundStyle(.secondary)
+                case .added(let line)?: Label(line, systemImage: "checkmark.circle.fill").font(.caption).foregroundStyle(.green)
+                case .failed(let line)?: Text(line).font(.caption).foregroundStyle(.red)
+                default: EmptyView()
+                }
+                if !installedPacks.isEmpty, state?.isBusy != true {
                     Button("Remove texture pack", role: .destructive) {
                         TexturePacks.remove(for: game, file: library.fileURL(for: game))
+                        packs.clear(game)
                         preferences.hdTextures = nil
-                        packMessage = nil
                         refreshPacks()
                     }
                 }
@@ -532,27 +557,15 @@ struct GamePreferencesView: View {
         }
     }
 
-    private func installPack(_ url: URL) {
-        installingPack = true
-        packMessage = "Copying the texture pack…"
-        let file = library.fileURL(for: game)
-        let target = game
-        Task.detached(priority: .userInitiated) {
-            let access = url.startAccessingSecurityScopedResource()
-            defer { if access { url.stopAccessingSecurityScopedResource() } }
-            let result = Result { try TexturePacks.install(url, for: target, file: file) }
-            await MainActor.run {
-                installingPack = false
-                switch result {
-                case .success(let id):
-                    preferences.hdTextures = true
-                    packMessage = String(format: "Added the pack for %@. HD textures are on for this game.".localized, id)
-                case .failure(let error):
-                    packMessage = error.localizedDescription
-                }
-                refreshPacks()
-            }
+    /// The HD textures row's second line: the pack this game uses, by its own name.
+    private var packSummary: String {
+        guard !installedPacks.isEmpty else { return "No pack added for this game yet.".localized }
+        let names = installedPacks.filter { !$0.contains("_HIRESTEXTURES.") }
+        let installed = (names.isEmpty ? installedPacks : names).joined(separator: ", ")
+        if let own = TexturePacks.packName(for: game) {
+            return String(format: "Pack: %@ (kept as %@)".localized, own, installed)
         }
+        return String(format: "Pack: %@".localized, installed)
     }
 
     /// " · Pro" after a choice this player can't use yet.
