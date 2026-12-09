@@ -55,6 +55,13 @@ actor GameIdentifier {
         }
     }
 
+    /// The database file this system's games are named from, and whether it is keyed by checksum (else by serial).
+    static func databaseSource(for system: GameSystem) -> (path: String, byChecksum: Bool)? {
+        guard let source = source(for: system) else { return nil }
+        if case .checksum = source.method { return (source.path, true) }
+        return (source.path, false)
+    }
+
     /// The consoles whose cartridge list (No-Intro, by checksum) has this file, with its name there, in the order given.
     /// The strongest sign of which console a shared-extension file (.bin, .rom) is for.
     func consoles(matching url: URL, among systems: [GameSystem]) async -> [(system: GameSystem, name: String)] {

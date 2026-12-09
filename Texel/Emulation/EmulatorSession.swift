@@ -225,6 +225,15 @@ final class EmulatorSession {
         }
     }
 
+    /// The Lynx picture's turn, one of `LynxRotation.values`, kept per game.
+    private(set) var lynxRotation = LynxRotation.automatic
+
+    func setLynxRotation(_ value: String, for game: Game) {
+        lynxRotation = value
+        LynxRotation.save(value, for: game)
+        if input.system == .lynx { LibretroHost.options.setLynxRotation(value) }
+    }
+
     func setThreeDSLayout(_ value: String) {
         threeDSLayout = value
         if input.system == .n3ds { LibretroHost.options.setThreeDSLayout(value) }
@@ -331,8 +340,23 @@ final class EmulatorSession {
     @ObservationIgnored weak var secondaryDisplayLayer: CALayer?
     /// The Metal layer a hardware-rendered core presents into. Nil for software cores. The screen view hosts it.
     private(set) var hardwareLayer: CAMetalLayer?
+    /// TV mode, 3DS: a second Metal layer for the phone. The TV shows one screen through `hardwareLayer`, the phone the
+    /// other through this one (TexelHardwareRender.c draws both from the same frame).
+    private(set) var secondHardwareLayer: CAMetalLayer?
+    /// Where the 3DS touch screen is in the core's picture (0...1), for the phone's touches while the screens are split.
+    private(set) var tvTouchRect = CGRect(x: 0.1, y: 0.5, width: 0.8, height: 0.5)
+    /// Layers handed to the renderer stay alive until the game ends: it may still hold a surface on one.
+    @ObservationIgnored private var secondLayers: [CAMetalLayer] = []
+    /// Read on the emulation thread: split the 3DS screens, and whether the TV shows the touch screen.
+    @ObservationIgnored private var tvSplit = false
+    @ObservationIgnored private var tvSplitSwapped = false
+    @ObservationIgnored private var tvCrops: [Float] = []
     @ObservationIgnored fileprivate var usesHardwareRender = false
     @ObservationIgnored private var usesDirectPS2Metal = false
+    /// Picture in Picture (GamePictureInPicture): the GPU draws this game's frames (Vulkan, Metal or OpenGL ES).
+    var drawsOnGPU: Bool { usesHardwareRender || openGLHooks != nil }
+    /// Picture in Picture can get this game's frames (not the PS2's direct Metal renderer, which presents on its own).
+    var canFeedPictureInPicture: Bool { core != nil && !usesDirectPS2Metal }
     @ObservationIgnored private var ambientSerial: UInt64 = 0
     @ObservationIgnored private var ambientSource: ObjectIdentifier?
 
@@ -512,6 +536,44 @@ final class EmulatorSession {
     }
     var dsTopScreenOnTV = false
 
+    /// TV mode for the 3DS: the TV shows one screen, the phone the other (the touch screen unless `swapped`).
+    /// Off, both screens go back to the one picture.
+    func setThreeDSTVSplit(_ on: Bool, swapped: Bool) {
+        tvSplitSwapped = swapped
+        tvSplit = on
+        if on, secondHardwareLayer == nil {
+            let layer = SecondaryMetalLayer()
+            layer.isOpaque = true
+            layer.framebufferOnly = true
+            layer.pixelFormat = .bgra8Unorm
+            layer.drawableSize = CGSize(width: 640, height: 480)
+            secondLayers.append(layer)
+            secondHardwareLayer = layer
+            texel_hw_set_second_layer(Unmanaged.passUnretained(layer).toOpaque())
+        } else if !on, secondHardwareLayer != nil {
+            texel_hw_set_second_layer(nil)
+            texel_hw_set_crops(nil, nil)
+            secondHardwareLayer = nil
+        }
+    }
+
+    /// Emulation thread: crops each output to its 3DS screen, from where the core drew them this frame.
+    private func updateTVCrops() {
+        guard let getRects = core?.threeDSGetScreenRects else { return }
+        var values = [Float](repeating: 0, count: 8)
+        let count = values.withUnsafeMutableBufferPointer { getRects($0.baseAddress, UInt32($0.count)) }
+        guard count == 2 else { return }
+        let top = Array(values[0..<4]), touch = Array(values[4..<8])
+        let crops = tvSplitSwapped ? touch + top : top + touch
+        guard crops != tvCrops else { return }
+        tvCrops = crops
+        crops.withUnsafeBufferPointer { all in texel_hw_set_crops(all.baseAddress, all.baseAddress! + 4) }
+        let rect = CGRect(x: CGFloat(touch[0]), y: CGFloat(touch[1]), width: CGFloat(touch[2]), height: CGFloat(touch[3]))
+        DispatchQueue.main.async { [weak self] in
+            if let self, self.tvTouchRect != rect { self.tvTouchRect = rect }
+        }
+    }
+
     func start(game: Game, fileURL: URL) {
         start(game: game, fileURL: fileURL, discNumbers: [])
     }
@@ -600,9 +662,12 @@ final class EmulatorSession {
             effectSpeedWatch = ScreenEffectSpeedWatch()
             setScreenEffect(gamePreferences.screenEffect(for: game.system), for: game.system,
                             keepWhenSlow: gamePreferences.keepsScreenEffectWhenSlow == true)
-            dsTopScreenOnTV = game.system == .nds && gamePreferences.dsTopScreenOnTV == true
+            dsTopScreenOnTV = (game.system == .nds || game.system == .n3ds) && gamePreferences.dsTopScreenOnTV != false
+            // Texture folders are links into Files › Texture Packs; make sure they are in place before the core looks.
+            if gamePreferences.hdTextures == true, TexturePacks.supports(game.system) { TexturePacks.linkFolders() }
             LibretroHost.prepare(for: kind, overrides: kind.optionDefaults(for: game.system, file: fileURL)
-                .merging(gamePreferences.launchOptions(for: game.system, kind: kind)) { _, chosen in chosen })
+                .merging(gamePreferences.launchOptions(for: game.system, kind: kind)) { _, chosen in chosen }
+                .merging(TexturePacks.coreOptions(for: game, file: fileURL, enabled: gamePreferences.hdTextures == true)) { _, pack in pack })
             // Engines that take the game language from the environment (the Vita's) read it when the game loads.
             if let language = GameLanguage.environment(for: game.system, language: gamePreferences.language(for: game.system)) {
                 setenv(language.name, language.value, 1)
@@ -614,6 +679,10 @@ final class EmulatorSession {
             }
             if game.system == .wii { LibretroHost.options.setSwing(input.sticksSwing) }
             if kind == .azahar { LibretroHost.options.setThreeDSLayout(threeDSLayout) }
+            if game.system == .lynx {
+                lynxRotation = LynxRotation.saved(for: game)
+                LibretroHost.options.setLynxRotation(lynxRotation)
+            }
             usesHardwareRender = false
             openGLHooks = nil
             threadFinished = DispatchSemaphore(value: 0)
@@ -862,11 +931,18 @@ final class EmulatorSession {
             core.unloadGame()
             core.setPS2MetalLayer?(nil)
             usesDirectPS2Metal = false
+            if secondHardwareLayer != nil || tvSplit {
+                texel_hw_set_second_layer(nil)
+                texel_hw_set_crops(nil, nil)
+                secondHardwareLayer = nil
+                tvSplit = false
+            }
             if usesHardwareRender {
                 texel_hw_context_destroy()
                 usesHardwareRender = false
                 hardwareLayer = nil
             }
+            secondLayers.removeAll()
             core.deinitialize()
             runAheadFrames = 0
             runAheadState = Data()
@@ -1330,6 +1406,9 @@ final class EmulatorSession {
         }
         lastImage = image
         let size = displaySize(width: width, height: height)
+        if GamePictureInPicture.shared.wantsFrame() {
+            GamePictureInPicture.shared.offer(bytes, width: width, height: height, rgba: rgba, displayWidth: size.width)
+        }
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
             CATransaction.begin()
@@ -1339,9 +1418,13 @@ final class EmulatorSession {
                 self.dsScreensSideBySide = width > height
             }
             self.presentedSoftwareFrame = image
-            GameSurfaceView.show(image, on: self.displayLayer)
-            GameSurfaceView.show(image, on: self.secondaryDisplayLayer)
-            GameSurfaceView.show(image, on: self.tvDisplayLayer)
+            // Playing in Picture in Picture from the background: the app's own layers aren't seen (and a screen effect
+            // would be GPU work iOS refuses there).
+            if !GamePictureInPicture.appHidden {
+                GameSurfaceView.show(image, on: self.displayLayer)
+                GameSurfaceView.show(image, on: self.secondaryDisplayLayer)
+                GameSurfaceView.show(image, on: self.tvDisplayLayer)
+            }
             CATransaction.commit()
             if self.frameSize != size { self.frameSize = size }
         }
@@ -1367,7 +1450,17 @@ final class EmulatorSession {
                 texel_hw_request_capture()
             }
         }
+        if tvSplit { updateTVCrops() } else if !tvCrops.isEmpty {
+            tvCrops = []
+            texel_hw_set_crops(nil, nil)
+        }
+        // Picture in Picture for a GPU-drawn game (Kestrel Labs): a copy of the shown picture, read back while presenting.
+        let pictureInPicture = GamePictureInPicture.shared.wantsFrame(hardware: true)
+        if pictureInPicture { texel_hw_request_capture() }
         texel_hw_present()
+        if pictureInPicture {
+            GamePictureInPicture.shared.offerHardwareCapture { self.displaySize(width: $0, height: $1).width }
+        }
         if let textRequest, textRequest.isOpen {
             completeTextFrame(textRequest, image: Self.hardwareSnapshot(after: previous)?.image)
         }
@@ -1643,5 +1736,36 @@ final class EmulatorSession {
         coreLock.lock()
         persistBatterySave()
         coreLock.unlock()
+    }
+}
+
+/// The Lynx picture's turn: Handy's handy_rot values, in the order the in-game menu steps through them. Automatic
+/// follows the cartridge header; the others are for games whose header doesn't say (homebrew, raw .o and .lyx files).
+enum LynxRotation {
+    static let automatic = "Auto"
+    static let values = [automatic, "None", "270", "180", "90"]
+
+    static func title(_ value: String) -> String {
+        switch value {
+        case "None": "Off".localized
+        case "270": "Clockwise".localized
+        case "180": "Upside down".localized
+        case "90": "Anticlockwise".localized
+        default: "Automatic".localized
+        }
+    }
+
+    static func next(after value: String) -> String {
+        values[((values.firstIndex(of: value) ?? 0) + 1) % values.count]
+    }
+
+    private static func key(for game: Game) -> String { "lynx.rotation.\(game.id.uuidString)" }
+
+    static func saved(for game: Game) -> String {
+        UserDefaults.standard.string(forKey: key(for: game)).flatMap { values.contains($0) ? $0 : nil } ?? automatic
+    }
+
+    static func save(_ value: String, for game: Game) {
+        if value == automatic { UserDefaults.standard.removeObject(forKey: key(for: game)) } else { UserDefaults.standard.set(value, forKey: key(for: game)) }
     }
 }

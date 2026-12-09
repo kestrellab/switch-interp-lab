@@ -134,6 +134,8 @@ struct frame_slot {
     VkFence fence;
     VkSemaphore acquired;
     VkSemaphore rendered;
+    VkSemaphore second_acquired; // TV mode's second output (see texel_hw_set_second_layer)
+    VkSemaphore second_rendered;
     VkDescriptorSet descriptors;
     bool submitted;
 };
@@ -178,6 +180,24 @@ static struct {
     // Requested by the view, read on the emulation thread.
     volatile uint32_t wanted_width, wanted_height;
     volatile bool resized;
+
+    // TV mode: a second output on another layer (the 3DS touch screen on the phone while the TV shows the top
+    // screen). The same image goes through the same pipeline into both swapchains, each output showing its own crop.
+    // Requested from any thread, built and rebuilt on the emulation thread in texel_hw_present.
+    _Atomic(void *) second_wanted;
+    atomic_bool second_changed;
+    void *second_layer;
+    VkSurfaceKHR second_surface;
+    VkSwapchainKHR second_swapchain;
+    VkExtent2D second_extent;
+    uint32_t second_image_count;
+    VkImageView second_views[MAX_SWAPCHAIN_IMAGES];
+    VkFramebuffer second_framebuffers[MAX_SWAPCHAIN_IMAGES];
+    volatile uint32_t second_wanted_width, second_wanted_height;
+    volatile bool second_resized;
+    atomic_bool cropping;
+    pthread_mutex_t crop_lock;
+    float crops[2][4]; // x, y, width, height in 0...1 of the core's picture, for the main and the second output
 
     // The frame the core last set.
     struct retro_vulkan_image image;
@@ -233,7 +253,8 @@ static struct {
     _Atomic uint32_t effect_parameters[2]; // float bits
     bool metal_exported;                 // export of the Metal device and queue tried this context
     bool effect_failed;                  // an encode failed: no effect for the rest of the context
-} hw = { .queue_lock = PTHREAD_MUTEX_INITIALIZER, .capture_lock = PTHREAD_MUTEX_INITIALIZER, .ambient_slot = -1 };
+} hw = { .queue_lock = PTHREAD_MUTEX_INITIALIZER, .capture_lock = PTHREAD_MUTEX_INITIALIZER, .crop_lock = PTHREAD_MUTEX_INITIALIZER,
+          .ambient_slot = -1 };
 
 static void destroy_capture_buffer(void);
 static void destroy_ambient(void);
@@ -248,6 +269,27 @@ void texel_hw_set_drawable_size(uint32_t width, uint32_t height) {
     hw.wanted_width = width;
     hw.wanted_height = height;
     hw.resized = true;
+}
+
+void texel_hw_set_second_layer(void *metal_layer) {
+    atomic_store(&hw.second_wanted, metal_layer);
+    atomic_store(&hw.second_changed, true);
+}
+
+void texel_hw_set_second_drawable_size(uint32_t width, uint32_t height) {
+    if (width == 0 || height == 0 || (width == hw.second_wanted_width && height == hw.second_wanted_height)) return;
+    hw.second_wanted_width = width;
+    hw.second_wanted_height = height;
+    hw.second_resized = true;
+}
+
+void texel_hw_set_crops(const float *main_crop, const float *second_crop) {
+    static const float whole[4] = { 0, 0, 1, 1 };
+    pthread_mutex_lock(&hw.crop_lock);
+    memcpy(hw.crops[0], main_crop ? main_crop : whole, sizeof whole);
+    memcpy(hw.crops[1], second_crop ? second_crop : whole, sizeof whole);
+    pthread_mutex_unlock(&hw.crop_lock);
+    atomic_store(&hw.cropping, main_crop != NULL || second_crop != NULL);
 }
 
 bool texel_hw_frame_size(uint32_t *width, uint32_t *height) {
@@ -579,6 +621,136 @@ static bool create_swapchain(void) {
     return true;
 }
 
+// MARK: - Second output (TV mode)
+
+static void destroy_second_views(void) {
+    for (uint32_t i = 0; i < hw.second_image_count; i++) {
+        if (hw.second_framebuffers[i]) vkDestroyFramebuffer(hw.device, hw.second_framebuffers[i], NULL);
+        if (hw.second_views[i]) vkDestroyImageView(hw.device, hw.second_views[i], NULL);
+        hw.second_framebuffers[i] = VK_NULL_HANDLE;
+        hw.second_views[i] = VK_NULL_HANDLE;
+    }
+    hw.second_image_count = 0;
+}
+
+/// The device must be idle.
+static void destroy_second_output(void) {
+    if (hw.device) {
+        destroy_second_views();
+        if (hw.second_swapchain) vkDestroySwapchainKHR(hw.device, hw.second_swapchain, NULL);
+    }
+    if (hw.instance && hw.second_surface) vkDestroySurfaceKHR(hw.instance, hw.second_surface, NULL);
+    hw.second_swapchain = VK_NULL_HANDLE;
+    hw.second_surface = VK_NULL_HANDLE;
+    hw.second_layer = NULL;
+}
+
+/// A swapchain on the second surface in the main swapchain's format, so the same render pass and pipeline draw to it.
+static bool create_second_swapchain(void) {
+    VkSurfaceCapabilitiesKHR capabilities;
+    if (vkGetPhysicalDeviceSurfaceCapabilitiesKHR(hw.gpu, hw.second_surface, &capabilities) != VK_SUCCESS)
+        return fail("Second surface capabilities unavailable");
+    VkSurfaceFormatKHR formats[32];
+    uint32_t format_count = 32;
+    vkGetPhysicalDeviceSurfaceFormatsKHR(hw.gpu, hw.second_surface, &format_count, formats);
+    bool found = false;
+    VkSurfaceFormatKHR chosen = { 0 };
+    for (uint32_t i = 0; i < format_count; i++) {
+        if (formats[i].format == hw.format) { chosen = formats[i]; found = true; break; }
+    }
+    if (!found) return fail("Second surface lacks format %d", hw.format);
+
+    VkExtent2D extent = capabilities.currentExtent;
+    if (extent.width == UINT32_MAX || extent.width == 0 || extent.height == 0) {
+        extent.width = hw.second_wanted_width;
+        extent.height = hw.second_wanted_height;
+    }
+    if (extent.width == 0 || extent.height == 0) return fail("Second surface has no size yet");
+
+    uint32_t count = capabilities.minImageCount < 3 ? 3 : capabilities.minImageCount;
+    if (capabilities.maxImageCount && count > capabilities.maxImageCount) count = capabilities.maxImageCount;
+    VkSwapchainKHR previous = hw.second_swapchain;
+    VkSwapchainCreateInfoKHR info = {
+        .sType = VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR, .surface = hw.second_surface, .minImageCount = count,
+        .imageFormat = chosen.format, .imageColorSpace = chosen.colorSpace, .imageExtent = extent,
+        .imageArrayLayers = 1, .imageUsage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT,
+        .imageSharingMode = VK_SHARING_MODE_EXCLUSIVE, .preTransform = VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR,
+        .compositeAlpha = VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR, .presentMode = VK_PRESENT_MODE_FIFO_KHR,
+        .clipped = VK_TRUE, .oldSwapchain = previous,
+    };
+    VkResult result = vkCreateSwapchainKHR(hw.device, &info, NULL, &hw.second_swapchain);
+    if (result != VK_SUCCESS) { hw.second_swapchain = previous; return fail("Second swapchain failed (%d)", result); }
+    destroy_second_views();
+    if (previous) vkDestroySwapchainKHR(hw.device, previous, NULL);
+    hw.second_extent = extent;
+
+    VkImage images[MAX_SWAPCHAIN_IMAGES];
+    uint32_t image_count = MAX_SWAPCHAIN_IMAGES;
+    vkGetSwapchainImagesKHR(hw.device, hw.second_swapchain, &image_count, images);
+    for (uint32_t i = 0; i < image_count; i++) {
+        VkImageViewCreateInfo view = {
+            .sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO, .image = images[i], .viewType = VK_IMAGE_VIEW_TYPE_2D,
+            .format = hw.format, .subresourceRange = { VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1 },
+        };
+        if (vkCreateImageView(hw.device, &view, NULL, &hw.second_views[i]) != VK_SUCCESS) return fail("Second view failed");
+        VkFramebufferCreateInfo framebuffer = {
+            .sType = VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO, .renderPass = hw.render_pass, .attachmentCount = 1,
+            .pAttachments = &hw.second_views[i], .width = extent.width, .height = extent.height, .layers = 1,
+        };
+        if (vkCreateFramebuffer(hw.device, &framebuffer, NULL, &hw.second_framebuffers[i]) != VK_SUCCESS)
+            return fail("Second framebuffer failed");
+        hw.second_image_count = i + 1;
+    }
+    note("texel-hw: second output %ux%u, %u images", extent.width, extent.height, hw.second_image_count);
+    return true;
+}
+
+/// Applies a change of second layer or size. Emulation thread, between frames.
+static void update_second_output(void) {
+    bool changed = atomic_load_explicit(&hw.second_changed, memory_order_relaxed) && atomic_exchange(&hw.second_changed, false);
+    void *wanted = atomic_load(&hw.second_wanted);
+    if (changed && wanted != hw.second_layer) {
+        pthread_mutex_lock(&hw.queue_lock);
+        vkDeviceWaitIdle(hw.device);
+        pthread_mutex_unlock(&hw.queue_lock);
+        destroy_second_output();
+        if (!wanted) return;
+        VkMetalSurfaceCreateInfoEXT surface = { .sType = VK_STRUCTURE_TYPE_METAL_SURFACE_CREATE_INFO_EXT, .pLayer = wanted };
+        if (vkCreateMetalSurfaceEXT(hw.instance, &surface, NULL, &hw.second_surface) != VK_SUCCESS) {
+            hw.second_surface = VK_NULL_HANDLE;
+            note("texel-hw: no second output: the surface failed");
+            return;
+        }
+        hw.second_layer = wanted;
+        VkBool32 presents = VK_FALSE;
+        vkGetPhysicalDeviceSurfaceSupportKHR(hw.gpu, hw.queue_family, hw.second_surface, &presents);
+        hw.second_resized = false;
+        if (!presents) {
+            note("texel-hw: no second output: the queue cannot present to it");
+            destroy_second_output();
+            hw.second_layer = wanted; // asked for and refused: not tried again until the layer changes
+        } else if (!create_second_swapchain()) {
+            // Usually the layer has no size yet; the surface stays and its next size change tries again.
+            note("texel-hw: second output waits: %s", last_error);
+        }
+        return;
+    }
+    if (hw.second_resized && hw.second_surface) {
+        hw.second_resized = false;
+        pthread_mutex_lock(&hw.queue_lock);
+        vkDeviceWaitIdle(hw.device);
+        pthread_mutex_unlock(&hw.queue_lock);
+        if (!create_second_swapchain()) note("texel-hw: second output not rebuilt: %s", last_error);
+    }
+}
+
+/// A viewport that puts `crop` (x, y, width, height in 0...1 of the picture) over the whole drawable.
+static VkViewport cropped_viewport(VkExtent2D extent, const float *crop) {
+    float width = crop[2] < 0.05f ? 1 : crop[2], height = crop[3] < 0.05f ? 1 : crop[3];
+    float full_width = (float)extent.width / width, full_height = (float)extent.height / height;
+    return (VkViewport){ -crop[0] * full_width, -crop[1] * full_height, full_width, full_height, 0, 1 };
+}
+
 static bool create_pipeline(void) {
     if (hw.pipeline) return true;
     if (!hw.set_layout) {
@@ -684,6 +856,8 @@ static bool create_frame_resources(void) {
             vkAllocateDescriptorSets(hw.device, &sets, &slot->descriptors) != VK_SUCCESS ||
             vkCreateSemaphore(hw.device, &semaphore, NULL, &slot->acquired) != VK_SUCCESS ||
             vkCreateSemaphore(hw.device, &semaphore, NULL, &slot->rendered) != VK_SUCCESS ||
+            vkCreateSemaphore(hw.device, &semaphore, NULL, &slot->second_acquired) != VK_SUCCESS ||
+            vkCreateSemaphore(hw.device, &semaphore, NULL, &slot->second_rendered) != VK_SUCCESS ||
             vkCreateFence(hw.device, &fence, NULL, &slot->fence) != VK_SUCCESS)
             return fail("Frame resources failed");
         slot->submitted = false;
@@ -887,12 +1061,17 @@ void texel_hw_context_destroy(void) {
         destroy_capture_buffer();
         destroy_ambient();
         destroy_upscaler();
+        destroy_second_output();
+        // A layer still wanted (the next game in TV mode) gets its output on the next context.
+        atomic_store(&hw.second_changed, atomic_load(&hw.second_wanted) != NULL);
 
         for (int i = 0; i < FRAME_SLOTS; i++) {
             struct frame_slot *slot = &hw.slots[i];
             if (slot->fence) vkDestroyFence(hw.device, slot->fence, NULL);
             if (slot->acquired) vkDestroySemaphore(hw.device, slot->acquired, NULL);
             if (slot->rendered) vkDestroySemaphore(hw.device, slot->rendered, NULL);
+            if (slot->second_acquired) vkDestroySemaphore(hw.device, slot->second_acquired, NULL);
+            if (slot->second_rendered) vkDestroySemaphore(hw.device, slot->second_rendered, NULL);
             *slot = (struct frame_slot){ 0 };
         }
         if (hw.command_pool) vkDestroyCommandPool(hw.device, hw.command_pool, NULL);
@@ -1385,6 +1564,7 @@ void texel_hw_present(void) {
         pthread_mutex_unlock(&hw.queue_lock);
         if (!create_swapchain()) return;
     }
+    if (atomic_load_explicit(&hw.second_changed, memory_order_relaxed) || hw.second_resized) update_second_output();
 
     struct frame_slot *slot = &hw.slots[hw.slot];
     if (slot->submitted) {
@@ -1400,6 +1580,23 @@ void texel_hw_present(void) {
     VkResult result = vkAcquireNextImageKHR(hw.device, hw.swapchain, UINT64_MAX, slot->acquired, VK_NULL_HANDLE, &index);
     if (result == VK_ERROR_OUT_OF_DATE_KHR) { hw.resized = true; return; }
     if (result != VK_SUCCESS && result != VK_SUBOPTIMAL_KHR) return;
+
+    // TV mode's second output. A short wait at most: the main picture must not stall on it.
+    uint32_t second_index = 0;
+    bool second = false;
+    if (hw.second_swapchain) {
+        VkResult acquired = vkAcquireNextImageKHR(hw.device, hw.second_swapchain, 50000000ull, slot->second_acquired,
+                                                  VK_NULL_HANDLE, &second_index);
+        second = acquired == VK_SUCCESS || acquired == VK_SUBOPTIMAL_KHR;
+        if (acquired == VK_ERROR_OUT_OF_DATE_KHR) hw.second_resized = true;
+    }
+    float crops[2][4] = { { 0, 0, 1, 1 }, { 0, 0, 1, 1 } };
+    bool cropping = atomic_load_explicit(&hw.cropping, memory_order_relaxed);
+    if (cropping) {
+        pthread_mutex_lock(&hw.crop_lock);
+        memcpy(crops, hw.crops, sizeof crops);
+        pthread_mutex_unlock(&hw.crop_lock);
+    }
 
     void *scaler = NULL, *scaler_input = NULL;
     // A screen effect draws the picture at the drawable's size, so it takes MetalFX's place.
@@ -1427,7 +1624,8 @@ void texel_hw_present(void) {
         .framebuffer = hw.framebuffers[index], .renderArea = { { 0, 0 }, hw.extent },
     };
     vkCmdBeginRenderPass(commands, &pass, VK_SUBPASS_CONTENTS_INLINE);
-    VkViewport viewport = { 0, 0, (float)hw.extent.width, (float)hw.extent.height, 0, 1 };
+    VkViewport viewport = cropping ? cropped_viewport(hw.extent, crops[0])
+                                   : (VkViewport){ 0, 0, (float)hw.extent.width, (float)hw.extent.height, 0, 1 };
     VkRect2D scissor = { { 0, 0 }, hw.extent };
     vkCmdSetViewport(commands, 0, 1, &viewport);
     vkCmdSetScissor(commands, 0, 1, &scissor);
@@ -1435,6 +1633,21 @@ void texel_hw_present(void) {
     vkCmdBindDescriptorSets(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, hw.pipeline_layout, 0, 1, &slot->descriptors, 0, NULL);
     vkCmdDraw(commands, 3, 1, 0, 0);
     vkCmdEndRenderPass(commands);
+    if (second) {
+        VkRenderPassBeginInfo second_pass = {
+            .sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO, .renderPass = hw.render_pass,
+            .framebuffer = hw.second_framebuffers[second_index], .renderArea = { { 0, 0 }, hw.second_extent },
+        };
+        vkCmdBeginRenderPass(commands, &second_pass, VK_SUBPASS_CONTENTS_INLINE);
+        VkViewport second_viewport = cropped_viewport(hw.second_extent, crops[1]);
+        VkRect2D second_scissor = { { 0, 0 }, hw.second_extent };
+        vkCmdSetViewport(commands, 0, 1, &second_viewport);
+        vkCmdSetScissor(commands, 0, 1, &second_scissor);
+        vkCmdBindPipeline(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, hw.pipeline);
+        vkCmdBindDescriptorSets(commands, VK_PIPELINE_BIND_POINT_GRAPHICS, hw.pipeline_layout, 0, 1, &slot->descriptors, 0, NULL);
+        vkCmdDraw(commands, 3, 1, 0, 0);
+        vkCmdEndRenderPass(commands);
+    }
     // When a copy was asked for, read the finished picture back before it is shown.
     bool capturing = atomic_load_explicit(&hw.capture_wanted, memory_order_relaxed) &&
                      atomic_exchange(&hw.capture_wanted, false) && hw.can_capture &&
@@ -1488,8 +1701,8 @@ void texel_hw_present(void) {
     batch[batch_count++] = commands;
     hw.core_command_count = 0;
 
-    VkSemaphore waits[MAX_CORE_SEMAPHORES + 1];
-    VkPipelineStageFlags stages[MAX_CORE_SEMAPHORES + 1];
+    VkSemaphore waits[MAX_CORE_SEMAPHORES + 2];
+    VkPipelineStageFlags stages[MAX_CORE_SEMAPHORES + 2];
     uint32_t wait_count = 0;
     for (uint32_t i = 0; i < hw.core_semaphore_count; i++) {
         waits[wait_count] = hw.core_semaphores[i];
@@ -1498,10 +1711,16 @@ void texel_hw_present(void) {
     uint32_t core_wait_count = wait_count;
     waits[wait_count] = slot->acquired;
     stages[wait_count++] = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
+    if (second) {
+        waits[wait_count] = slot->second_acquired;
+        stages[wait_count++] = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
+    }
     hw.core_semaphore_count = 0;
 
-    VkSemaphore signals[2] = { slot->rendered, hw.signal_semaphore };
-    uint32_t signal_count = hw.signal_semaphore ? 2 : 1;
+    VkSemaphore signals[3] = { slot->rendered };
+    uint32_t signal_count = 1;
+    if (second) signals[signal_count++] = slot->second_rendered;
+    if (hw.signal_semaphore) signals[signal_count++] = hw.signal_semaphore;
     hw.signal_semaphore = VK_NULL_HANDLE;
 
     VkSubmitInfo submit = {
@@ -1520,9 +1739,14 @@ void texel_hw_present(void) {
         submit.commandBufferCount = 1;
         submit.pCommandBuffers = batch + core_batch_count;
     }
+    VkSemaphore present_waits[2] = { slot->rendered, slot->second_rendered };
+    VkSwapchainKHR swapchains[2] = { hw.swapchain, hw.second_swapchain };
+    uint32_t indices[2] = { index, second_index };
+    VkResult results[2] = { VK_SUCCESS, VK_SUCCESS };
     VkPresentInfoKHR present = {
-        .sType = VK_STRUCTURE_TYPE_PRESENT_INFO_KHR, .waitSemaphoreCount = 1, .pWaitSemaphores = &slot->rendered,
-        .swapchainCount = 1, .pSwapchains = &hw.swapchain, .pImageIndices = &index,
+        .sType = VK_STRUCTURE_TYPE_PRESENT_INFO_KHR, .waitSemaphoreCount = second ? 2 : 1, .pWaitSemaphores = present_waits,
+        .swapchainCount = second ? 2 : 1, .pSwapchains = swapchains, .pImageIndices = indices,
+        .pResults = second ? results : NULL,
     };
     pthread_mutex_lock(&hw.queue_lock);
     result = VK_SUCCESS;
@@ -1556,7 +1780,12 @@ void texel_hw_present(void) {
         result = vkQueuePresentKHR(hw.queue, &present);
     }
     pthread_mutex_unlock(&hw.queue_lock);
-    if (result == VK_ERROR_OUT_OF_DATE_KHR || result == VK_SUBOPTIMAL_KHR) hw.resized = true;
+    if (second && slot->submitted) {
+        if (results[0] == VK_ERROR_OUT_OF_DATE_KHR || results[0] == VK_SUBOPTIMAL_KHR) hw.resized = true;
+        if (results[1] == VK_ERROR_OUT_OF_DATE_KHR || results[1] == VK_SUBOPTIMAL_KHR) hw.second_resized = true;
+    } else if (result == VK_ERROR_OUT_OF_DATE_KHR || result == VK_SUBOPTIMAL_KHR) {
+        hw.resized = true;
+    }
 
     if (capturing && slot->submitted) {
         vkWaitForFences(hw.device, 1, &slot->fence, VK_TRUE, UINT64_MAX);
