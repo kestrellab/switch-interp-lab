@@ -542,9 +542,11 @@ static int cmd_bench(const char *kernels_path, int reps, double target_ms, const
             if (!name[c]) break;
         }
         if (only && strcmp(only, name) != 0) continue;
-        // Pick n so the first build takes at least target_ms.
+        // Pick n so the first build takes at least target_ms, warm: one run of every build first, so the
+        // decoding of a big kernel's code (bigcode) doesn't count towards the calibration and leave n at 1.
         long n = 1;
         KernelRun k;
+        for (int i = 0; i < g_lib_count; i++) (void)run_kernel(&m[i], entry[1], h.stub, 1);
         for (;;) {
             k = run_kernel(&m[0], entry[1], h.stub, n);
             if (k.err) { fprintf(stderr, "%s: %s stopped early\n", g_libs[0].name, name); return 2; }
