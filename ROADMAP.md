@@ -10,13 +10,13 @@ Ideas to add over time, in the order agreed. Checked items are done; the rest ar
 5. [ ] **Online play**: netplay for retro consoles (later with rollback), and Switch local-wireless play over an internet relay.
 
 ## More consoles
-- [ ] Sega 32X — in progress
+- [ ] Sega 32X: no usable emulator (PicoDrive and Genesis Plus GX are non-commercial; MAME's 32X is marked not working; ares isn't libretro)
 - [x] Atari Jaguar cartridges (Virtual Jaguar, build 65)
 - [ ] Atari Jaguar CD: waiting for an open-source emulator that runs it (BigPEmu is closed; MAME's is not working)
-- [ ] Atari 7800 and 5200 — in progress
-- [ ] ColecoVision and Intellivision — in progress
-- [ ] 3DO — in progress
-- [ ] PC-FX and Pokémon Mini — in progress
+- [x] Atari 7800 and 5200
+- [x] ColecoVision and Intellivision
+- [ ] 3DO: no usable emulator (Opera carries FreeDO's non-commercial licence)
+- [x] PC-FX and Pokémon Mini
 - [ ] Home computers: MSX, Commodore 64, Amiga, DOS (DOSBox Pure) — in progress
 
 ## Arcade
@@ -51,6 +51,8 @@ Ideas to add over time, in the order agreed. Checked items are done; the rest ar
 - [ ] Add tests for Arcade (needs a simulator build of MAME), Neo Geo, Lynx, Neo Geo Pocket, Virtual Boy, PSP, Saturn (Yabause), PS2 (Play!)
 
 ## Smaller follow-ups
+- [ ] RetroAchievements for Intellivision and Atari 5200
+- [ ] PC-FX CHD files recognised (now filed as PC Engine)
 - [ ] RetroAchievements for PC Engine CD games
 - [ ] Atari 2600 games named `.bin` recognised automatically
 - [ ] Sega CD CHD files compressed with zstd recognised (now filed as Saturn)
