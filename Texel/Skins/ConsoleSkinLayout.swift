@@ -128,7 +128,8 @@ struct ConsoleSkinLayout {
         case .virtualBoy: 384 / 224
         case .ngp: 160 / 152
         case .wonderSwan: 14 / 9
-        case .supervision, .pico8, .wasm4, .megaDuck, .vectrex, .tic80, .lowResNX, .arduboy, .chip8, .vircon32: system.thirdBatchScreenAspect ?? 4 / 3
+        case .supervision, .pico8, .wasm4, .megaDuck, .vectrex, .tic80, .lowResNX, .arduboy, .chip8, .vircon32, .vmu, .gameTank, .uxn:
+            system.thirdBatchScreenAspect ?? 4 / 3
         case .gba: 3 / 2
         case .psp, .wiiu, .nintendoSwitch: 16 / 9
         case .vita: 960 / 544

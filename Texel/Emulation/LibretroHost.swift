@@ -69,6 +69,8 @@ extension LibretroCore.Kind {
         if self == .flycast || self == .armsx2 { return RetroDevice.joypad }
         // PUAE gives the CD32's own pad (seven buttons) to a joypad plugged in once a CD32 disc has loaded.
         if self == .puae && system == .cd32 { return RetroDevice.joypad }
+        // zcdi: the d-pad moves the CD-i's pointer and B and A are its two buttons.
+        if self == .zcdi { return RetroDevice.joypad }
         if self == .pcsx { return (2 << 8) | RetroDevice.analog } // PCSX DualShock
         guard self == .dolphin else { return nil }
         // Dolphin's ids: 1 is a GameCube pad, (3 << 8) | 1 a Wii Remote with a Nunchuk. With the Nunchuk
@@ -250,6 +252,12 @@ extension LibretroCore.Kind {
             // Its VR option (on by default) would hand both eyes to a frontend that shows stereo; this one doesn't.
             return ["vb_3dmode": "anaglyph", "vb_anaglyph_preset": "disabled", "vb_color_mode": "black & red",
                     "vb_vr": "disabled", "vb_right_analog_to_digital": "enabled"]
+        case .zcdi:
+            // zcdi starts on the NTSC BIOS (cdi200.rom); with only the PAL one (cdi220b.rom) in System files, on that.
+            let folder = URL.applicationSupportDirectory.appending(path: "System", directoryHint: .isDirectory)
+            let ntsc = FileManager.default.fileExists(atPath: folder.appending(path: "cdi200.rom").path)
+            let pal = FileManager.default.fileExists(atPath: folder.appending(path: "cdi220b.rom").path)
+            return ["zcdi_preferred_bios": !ntsc && pal ? "pal" : "ntsc"]
         case .puae where system == .cd32:
             // A CD32 disc starts on a CD32 (PUAE's preset: Kickstart 3.1 with its extended ROM, the CD32 pad), never AROS,
             // which can't run CD32 games; the player's own kick40060.CD32 and kick40060.CD32.ext are in System files.

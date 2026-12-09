@@ -194,6 +194,9 @@ struct MappingSceneView: UIViewRepresentable {
             case .naomi, .atomiswave, .cd32: .genesis
             case .uzebox, .vircon32, .lutro, .superGrafx: .superNintendo
             case .channelF, .odyssey2, .vectrex, .superCassetteVision: .nintendo
+            case .vmu, .gameTank, .microW8, .uxn: .handheld
+            case .cdi, .creatiVision, .myVision, .playdia: .nintendo
+            case .hyperScan: .playStation
             }
         }
 

@@ -281,6 +281,30 @@ targets:
       - framework: Cores/jaxe_libretro.xcframework
         embed: true
         link: false
+      - framework: Cores/zcdi_libretro.xcframework
+        embed: true
+        link: false
+      - framework: Cores/jollycv_libretro.xcframework
+        embed: true
+        link: false
+      - framework: Cores/vemulator_libretro.xcframework
+        embed: true
+        link: false
+      - framework: Cores/hyperscanemu_libretro.xcframework
+        embed: true
+        link: false
+      - framework: Cores/playdiaemu_libretro.xcframework
+        embed: true
+        link: false
+      - framework: Cores/uw8_libretro.xcframework
+        embed: true
+        link: false
+      - framework: Cores/gametank_libretro.xcframework
+        embed: true
+        link: false
+      - framework: Cores/uxn_libretro.xcframework
+        embed: true
+        link: false
       - framework: Cores/mgba_libretro.xcframework
         embed: true
         link: false

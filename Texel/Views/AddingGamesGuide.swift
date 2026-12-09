@@ -90,12 +90,22 @@ struct AddingGamesGuide: View {
         Console(system: .vircon32, files: "V32", needs: "Nothing: the engine includes Vircon32's free BIOS."),
         Console(system: .lutro, files: "LUTRO, LOVE", needs: "Nothing."),
         Console(system: .chip8, files: "CH8, SC8 (SUPER-CHIP), XO8 (XO-CHIP)", needs: "Nothing. The hex keypad is spread over the pad: the d-pad is 5, 7, 8 and 9."),
+        // The fourth batch.
+        Console(system: .cdi, files: "CHD, BIN/CUE, ISO, M3U",
+                needs: "The BIOS from your own CD-i player (cdi200.rom, or cdi220b.rom for PAL, 512 KB). Films and Digital Video games also need vmpega.rom. The d-pad moves the pointer."),
+        Console(system: .creatiVision, files: "ROM, BIN (pick CreatiVision with Change system)", needs: "The BIOS from your own console (bioscv.rom, 2 KB)."),
+        Console(system: .myVision, files: "MYV", needs: "Nothing."),
+        Console(system: .vmu, files: "VMS, DCI", needs: "Nothing: VMU games run without the VMU's own BIOS."),
+        Console(system: .hyperScan, files: "BIN/CUE, ZIP (pick HyperScan with Change system)", needs: "Nothing: the engine starts discs without the console's BIOS."),
+        Console(system: .playdia, files: "BIN/CUE, ISO, ZIP (pick Playdia with Change system)", needs: "Nothing."),
+        Console(system: .microW8, files: "UW8", needs: "Nothing."),
+        Console(system: .gameTank, files: "GTR", needs: "Nothing."),
+        Console(system: .uxn, files: "ROM (pick Uxn with Change system)", needs: "Nothing. Programs that need a mouse or keyboard won't be playable with the pad."),
     ]
 
     /// Consoles Kestrel Lab can't run yet, and why, so players know they aren't missing a setting.
     private static let notYet: [(String, String)] = [
         ("3DO", "The only 3DO emulator includes code whose licence doesn't allow commercial use, so it can't ship in Kestrel Lab."),
-        ("Philips CD-i", "Its only free emulator is built on MAME, and still needs work to run without JIT on iPhone. It's planned."),
         ("Sega 32X", "Both 32X emulators that run well are for non-commercial use only. MAME's 32X support is marked not working and would be too slow without JIT."),
     ]
 

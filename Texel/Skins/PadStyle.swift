@@ -294,6 +294,29 @@ struct PadStyle: Identifiable, Equatable {
         case .chip8:
             // The COSMAC VIP's hex keypad: black keys with white print on a pale board.
             return make(shell: [0xD9D3C2, 0xB9B2A0], corner: 16, dpad: 0x2A2A2E, face: 0x2A2A2E, faceText: 0xFFFFFF, key: 0x2A2A2E, label: 0x2A2A2E)
+        // MARK: The fourth batch
+        case .cdi:
+            // The CD-i's remote: black with grey buttons.
+            return make(shell: [0x2A2B30, 0x121316], corner: 36, dpad: 0x4A4C54, face: 0x5E6069, faceText: 0xEDEDF0, key: 0x4A4C54, label: 0xC9CACF)
+        case .creatiVision:
+            // The CreatiVision's black with red fire buttons.
+            return make(shell: [0x2C2C30, 0x121214], corner: 18, dpad: 0x1C1C1F, face: 0xC8312B, key: 0x3A3A3F, label: 0xE9E9EC)
+        case .myVision:
+            return make(shell: [0xE6E2D8, 0xC9C3B5], corner: 18, dpad: 0x2A2A2E, face: 0x2A2A2E, faceText: 0xEDEDF0, key: 0x55565C, label: 0x2A2A2E)
+        case .vmu:
+            // The VMU: white, grey d-pad, A and B.
+            return make(shell: [0xF2F2F4, 0xD5D6DA], corner: 40, dpad: 0x8E9096, face: 0x8E9096, faceText: 0xFFFFFF, key: 0xB4B5BA, label: 0x2A2A2E)
+        case .hyperScan:
+            // The HyperScan's blue and silver, its buttons in their own colours.
+            return make(shell: [0x2F5FB8, 0x1C3C7A], corner: 50, dpad: 0xB4B5BA, face: 0xD8343A, key: 0xB4B5BA, keyText: 0x1E1E22, label: 0xEDEDF0)
+        case .playdia:
+            return make(shell: [0xE9E4D6, 0xCFC8B6], corner: 50, dpad: 0x3A3B40, face: 0xD8343A, key: 0x6A6C73, label: 0x2A2A2E)
+        case .microW8:
+            return make(shell: [0x1B1B26, 0x0B0B12], corner: 30, dpad: 0x34344A, face: 0x7A5CFF, key: 0x34344A, label: 0xEDEDF0)
+        case .gameTank:
+            return make(shell: [0x3A6B3A, 0x22431F], corner: 24, dpad: 0x1C1C1F, face: 0xE8C547, faceText: 0x1C1C1F, key: 0x1C1C1F, label: 0xF2EFE6)
+        case .uxn:
+            return make(shell: [0x101010, 0x000000], corner: 30, dpad: 0x333333, face: 0x77DDCC, faceText: 0x000000, key: 0x333333, label: 0xFFFFFF)
         }
     }
 
@@ -330,7 +353,7 @@ struct PadStyle: Identifiable, Equatable {
         case .c64: "Competition Pro"
         case .amiga: "Amiga Beige"
         case .dos: "PC Gamepad"
-        case .channelF, .odyssey2, .gameAndWatch, .vectrex, .superCassetteVision, .superGrafx, .supervision, .megaDuck, .cd32, .naomi, .atomiswave, .pico8, .tic80, .wasm4, .lowResNX, .arduboy, .uzebox, .vircon32, .lutro, .chip8: system.thirdBatchOriginalName
+        case .channelF, .odyssey2, .gameAndWatch, .vectrex, .superCassetteVision, .superGrafx, .supervision, .megaDuck, .cd32, .naomi, .atomiswave, .pico8, .tic80, .wasm4, .lowResNX, .arduboy, .uzebox, .vircon32, .lutro, .chip8, .cdi, .creatiVision, .myVision, .vmu, .hyperScan, .playdia, .microW8, .gameTank, .uxn: system.thirdBatchOriginalName
         }
     }
 
@@ -873,7 +896,7 @@ struct PadSpec {
                 faces: diamond(top: ("4", .x), right: ("2", .a), bottom: ("1", .b), left: ("3", .y), size: 48, spread: 42),
                 keys: [])
         // MARK: The third batch and the fantasy consoles (ThirdBatch.swift)
-        case .channelF, .odyssey2, .gameAndWatch, .vectrex, .superCassetteVision, .superGrafx, .supervision, .megaDuck, .cd32, .naomi, .atomiswave, .pico8, .tic80, .wasm4, .lowResNX, .arduboy, .uzebox, .vircon32, .lutro, .chip8:
+        case .channelF, .odyssey2, .gameAndWatch, .vectrex, .superCassetteVision, .superGrafx, .supervision, .megaDuck, .cd32, .naomi, .atomiswave, .pico8, .tic80, .wasm4, .lowResNX, .arduboy, .uzebox, .vircon32, .lutro, .chip8, .cdi, .creatiVision, .myVision, .vmu, .hyperScan, .playdia, .microW8, .gameTank, .uxn:
             return thirdBatchSpec(for: system)
         }
     }
@@ -950,6 +973,43 @@ struct PadSpec {
             return PadSpec(
                 faces: diamond(top: ("X", .x), right: ("A", .a), bottom: ("B", .b), left: ("Y", .y), size: 48, spread: 44),
                 leftShoulders: lr.0, rightShoulders: lr.1, keys: selectStart)
+        case .cdi:
+            // The d-pad moves the pointer; buttons 1 and 2 as on the CD-i's remote.
+            return PadSpec(
+                faces: [Face(label: "1", pad: .b, x: -40, y: 26, size: 64), Face(label: "2", pad: .a, x: 40, y: -26, size: 64)],
+                keys: [Key(label: "1 + 2", pad: .y)])
+        case .creatiVision:
+            return PadSpec(
+                faces: [Face(label: "Left", pad: .b, x: -40, y: 26, size: 60), Face(label: "Right", pad: .a, x: 40, y: -26, size: 60)],
+                leftShoulders: [Key(label: "Shift", pad: .l2)],
+                keys: [Key(label: "Start 1", pad: .select), Key(label: "Start 2", pad: .start)])
+        case .myVision:
+            return PadSpec(
+                faces: diamond(top: ("4", .x), right: ("2", .a), bottom: ("1", .b), left: ("3", .y), size: 48, spread: 44),
+                leftShoulders: [Key(label: "Shift 1", pad: .l2)], rightShoulders: [Key(label: "Shift 2", pad: .r2), Key(label: "13", pad: .r)],
+                keys: [Key(label: "E", pad: .select), Key(label: "14", pad: .start)])
+        case .vmu:
+            return PadSpec(faces: ab, keys: [])
+        case .hyperScan:
+            return PadSpec(
+                faces: diamond(top: ("Blue", .x), right: ("Green", .a), bottom: ("Red", .b), left: ("Yellow", .y),
+                               colors: [Color(hex: 0x2F6FDE), Color(hex: 0x2FA35A), Color(hex: 0xD8343A), Color(hex: 0xF2C230)],
+                               text: [.white, .white, .white, Color(hex: 0x1E1E22)]),
+                leftShoulders: [Key(label: "L", pad: .l), Key(label: "L2", pad: .l2)], rightShoulders: [Key(label: "R2", pad: .r2), Key(label: "R", pad: .r)],
+                keys: selectStart)
+        case .playdia:
+            return PadSpec(faces: ab, keys: selectStart)
+        case .microW8:
+            return PadSpec(
+                faces: diamond(top: ("Y", .x), right: ("B", .a), bottom: ("A", .b), left: ("X", .y), size: 48, spread: 44),
+                keys: [])
+        case .gameTank:
+            return PadSpec(
+                faces: [Face(label: "C", pad: .x, x: -62, y: 30, size: 54), Face(label: "B", pad: .b, x: 0, y: 0, size: 54),
+                        Face(label: "A", pad: .a, x: 62, y: -30, size: 54)],
+                keys: [Key(label: "Start", pad: .start)])
+        case .uxn:
+            return PadSpec(faces: ab, keys: selectStart)
         case .vircon32:
             return PadSpec(
                 faces: diamond(top: ("Y", .y), right: ("B", .b), bottom: ("A", .a), left: ("X", .x), size: 48, spread: 44),

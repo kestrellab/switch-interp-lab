@@ -180,6 +180,24 @@ final class LibretroCore {
         /// CHIP-8, SUPER-CHIP and XO-CHIP: JAXE.
         case jaxe = "jaxe_libretro"
 
+        // MARK: The fourth batch (Tools/build_core_consoles4.sh on cores/consoles-4)
+        /// Philips CD-i: zcdi, with the player's own CD-i BIOS.
+        case zcdi = "zcdi_libretro"
+        /// VTech CreatiVision (with the player's own BIOS) and Nichibutsu My Vision: JollyCV.
+        case jollycv = "jollycv_libretro"
+        /// The Dreamcast's Visual Memory Unit: VeMUlator.
+        case vemulator = "vemulator_libretro"
+        /// Mattel HyperScan: HyperScanEmu.
+        case hyperscanemu = "hyperscanemu_libretro"
+        /// Bandai Playdia: PlaydiaEmu.
+        case playdiaemu = "playdiaemu_libretro"
+        /// MicroW8.
+        case uw8 = "uw8_libretro"
+        /// GameTank.
+        case gametank = "gametank_libretro"
+        /// Uxn / Varvara.
+        case uxn = "uxn_libretro"
+
         /// The computer cores: a keyboard device, disk control and, for some, a mouse.
         var isComputer: Bool { self == .blueMSX || self == .vice || self == .puae || self == .dosboxPure }
 

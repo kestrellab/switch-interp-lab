@@ -27,6 +27,11 @@ enum GameSystem: String, Codable, CaseIterable, Identifiable {
     /// Fantasy consoles and homebrew systems: machines made for new games (PICO-8 carts, TIC-80, WASM-4, LowRes NX,
     /// Arduboy, Uzebox, Vircon32, Lutro and CHIP-8). After the computers, with colours of their own.
     case pico8, tic80, wasm4, lowResNX, arduboy, uzebox, vircon32, lutro, chip8
+    // MARK: The fourth batch (ThirdBatch.swift)
+    /// The Philips CD-i, VTech CreatiVision, Nichibutsu My Vision, the Dreamcast's VMU, Mattel's HyperScan and Bandai's
+    /// Playdia, placed in the tabs by release like the third batch; then MicroW8, GameTank and Uxn with the fantasy consoles.
+    case cdi, creatiVision, myVision, vmu, hyperScan, playdia
+    case microW8, gameTank, uxn
 
     /// Home computers: a keyboard (on screen or attached), disks to change, and for some a mouse.
     var isComputer: Bool { [.msx, .c64, .amiga, .dos].contains(self) }
@@ -47,6 +52,7 @@ enum GameSystem: String, Codable, CaseIterable, Identifiable {
         case .msx, .c64, .amiga: 2
         case .channelF, .odyssey2, .vectrex, .superCassetteVision, .superGrafx, .cd32, .naomi, .atomiswave, .uzebox, .pico8, .lutro: 2
         case .tic80, .wasm4, .vircon32: 4
+        case .cdi, .creatiVision, .hyperScan, .microW8, .gameTank: 2
         default: 1
         }
     }
@@ -98,7 +104,7 @@ enum GameSystem: String, Codable, CaseIterable, Identifiable {
         case .c64: "Commodore 64"
         case .amiga: "Amiga"
         case .dos: "DOS"
-        case .channelF, .odyssey2, .gameAndWatch, .vectrex, .superCassetteVision, .superGrafx, .supervision, .megaDuck, .cd32, .naomi, .atomiswave, .pico8, .tic80, .wasm4, .lowResNX, .arduboy, .uzebox, .vircon32, .lutro, .chip8: thirdBatchName
+        case .channelF, .odyssey2, .gameAndWatch, .vectrex, .superCassetteVision, .superGrafx, .supervision, .megaDuck, .cd32, .naomi, .atomiswave, .pico8, .tic80, .wasm4, .lowResNX, .arduboy, .uzebox, .vircon32, .lutro, .chip8, .cdi, .creatiVision, .myVision, .vmu, .hyperScan, .playdia, .microW8, .gameTank, .uxn: thirdBatchName
         }
     }
 
@@ -148,7 +154,7 @@ enum GameSystem: String, Codable, CaseIterable, Identifiable {
         case .c64: "C64"
         case .amiga: "AMIGA"
         case .dos: "DOS"
-        case .channelF, .odyssey2, .gameAndWatch, .vectrex, .superCassetteVision, .superGrafx, .supervision, .megaDuck, .cd32, .naomi, .atomiswave, .pico8, .tic80, .wasm4, .lowResNX, .arduboy, .uzebox, .vircon32, .lutro, .chip8: thirdBatchTag
+        case .channelF, .odyssey2, .gameAndWatch, .vectrex, .superCassetteVision, .superGrafx, .supervision, .megaDuck, .cd32, .naomi, .atomiswave, .pico8, .tic80, .wasm4, .lowResNX, .arduboy, .uzebox, .vircon32, .lutro, .chip8, .cdi, .creatiVision, .myVision, .vmu, .hyperScan, .playdia, .microW8, .gameTank, .uxn: thirdBatchTag
         }
     }
 
@@ -228,7 +234,7 @@ enum GameSystem: String, Codable, CaseIterable, Identifiable {
         case .pokemonMini: 0.78
         // Computer games came in upright boxes (or big-box PC boxes, about as tall).
         case .msx, .c64, .amiga, .dos: 0.71
-        case .channelF, .odyssey2, .gameAndWatch, .vectrex, .superCassetteVision, .superGrafx, .supervision, .megaDuck, .cd32, .naomi, .atomiswave, .pico8, .tic80, .wasm4, .lowResNX, .arduboy, .uzebox, .vircon32, .lutro, .chip8: thirdBatchBoxAspect
+        case .channelF, .odyssey2, .gameAndWatch, .vectrex, .superCassetteVision, .superGrafx, .supervision, .megaDuck, .cd32, .naomi, .atomiswave, .pico8, .tic80, .wasm4, .lowResNX, .arduboy, .uzebox, .vircon32, .lutro, .chip8, .cdi, .creatiVision, .myVision, .vmu, .hyperScan, .playdia, .microW8, .gameTank, .uxn: thirdBatchBoxAspect
         }
     }
 
@@ -259,6 +265,7 @@ enum GameSystem: String, Codable, CaseIterable, Identifiable {
         // The third batch's 8-bit consoles and handhelds: states of a few to a few tens of kilobytes. Beetle SuperGrafx's
         // are about the PC Engine's (32 KB of RAM instead of 8).
         case .channelF, .odyssey2, .vectrex, .supervision, .megaDuck, .superGrafx, .chip8: true
+        case .creatiVision, .myVision, .gameTank: true
         // Not the Sega CD: it runs on the Genesis core, whose states then also carry the Mega CD's 768 KB of RAM and its
         // second 68000, so continuous capture would cost far more there than on the cartridge consoles.
         default: false

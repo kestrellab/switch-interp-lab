@@ -850,6 +850,9 @@ struct GameDetailView: View {
         case .cd32: return SystemFile.cd32ROMs.installed.count < 2 ? .cd32ROMs : nil
         case .naomi: return NaomiSets.installedBIOS.contains { $0.hasPrefix("naomi") || !$0.hasPrefix("awbios") } ? nil : .naomiBIOS
         case .atomiswave: return NaomiSets.installedBIOS.contains { $0.hasPrefix("awbios") } ? nil : .naomiBIOS
+        // The fourth batch: zcdi runs the CD-i's own BIOS, JollyCV the CreatiVision's.
+        case .cdi: return Set(SystemFile.cdiBIOS.installed).isDisjoint(with: ["cdi200.rom", "cdi220b.rom"]) ? .cdiBIOS : nil
+        case .creatiVision: return SystemFile.creatiVisionBIOS.installed.isEmpty ? .creatiVisionBIOS : nil
         default: return nil
         }
     }

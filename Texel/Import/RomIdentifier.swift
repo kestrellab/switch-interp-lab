@@ -34,6 +34,8 @@ enum RomIdentifier {
     static let thirdBatchExtensions: Set<String> = [
         "vec", "mgw", "sgx", "chf", "sv", "duck", "cart", "p8", "tic", "wasm", "nx", "hex", "arduboy", "uze", "v32", "lutro", "love",
         "ch8", "sc8", "xo8",
+        // The fourth batch: My Vision (.myv), VMU (.vms, .dci), MicroW8 (.uw8) and GameTank (.gtr).
+        "myv", "vms", "dci", "uw8", "gtr",
     ]
 
     /// Names other programs use too, taken only when the file's own header says it is a game: PlayStation executables
@@ -101,6 +103,9 @@ enum RomIdentifier {
         .megaDuck: ["duck", "bin"], .cd32: ["cue", "chd", "iso", "ccd", "nrg", "mds", "m3u"], .naomi: ["zip", "7z"], .atomiswave: ["zip", "7z"],
         .pico8: ["p8", "png"], .tic80: ["tic"], .wasm4: ["wasm"], .lowResNX: ["nx"], .arduboy: ["hex", "arduboy"], .uzebox: ["uze"],
         .vircon32: ["v32"], .lutro: ["lutro", "love"], .chip8: ["ch8", "sc8", "xo8"],
+        // The fourth batch.
+        .cdi: ["chd", "cue", "bin", "iso", "m3u"], .creatiVision: ["rom", "bin"], .myVision: ["myv"], .vmu: ["vms", "dci", "bin"],
+        .hyperScan: ["bin", "cue", "zip"], .playdia: ["cue", "iso", "bin", "zip"], .microW8: ["uw8"], .gameTank: ["gtr"], .uxn: ["rom"],
     ]
 
     /// The consoles whose engines open this kind of file, in library order.
@@ -212,6 +217,8 @@ enum RomIdentifier {
         // The third batch.
         "o2rom.bin", "c52.bin", "g7400.bin", "jopac.bin", "sl31253.bin", "sl31254.bin", "sl90025.bin", "upd7801g.s01",
         "kick40060.cd32", "kick40060.cd32.ext", "dmg_boot.bin", "cgb_boot.bin", "sgb_boot.bin", "disksys.rom",
+        // The fourth batch.
+        "cdi200.rom", "cdi220b.rom", "vmpega.rom", "bioscv.rom",
     ]
 
     private static func isSystemFile(_ url: URL) -> Bool {
@@ -256,6 +263,11 @@ enum RomIdentifier {
         case "v32": return (.vircon32, true)
         case "lutro", "love": return (.lutro, true)
         case "ch8", "sc8", "xo8": return (.chip8, true)
+        // The fourth batch's own extensions. Their .bin, .rom and disc images are shared with other systems.
+        case "myv": return (.myVision, true)
+        case "vms", "dci": return (.vmu, true)
+        case "uw8": return (.microW8, true)
+        case "gtr": return (.gameTank, true)
         case "a26": return (.atari2600, true)
         case "lnx", "lyx": return (.lynx, true)
         case "o": return isLynxHomebrew(url) ? (GameSystem.lynx, true) : nil
@@ -287,7 +299,7 @@ enum RomIdentifier {
             if let computer = computer(for: first) { return (computer.system, true) }
             // Only follow disc images here. A playlist can name itself or another playlist.
             if ["gcm", "gcz", "rvz", "wia", "iso", "ciso", "gdi", "cdi", "chd", "cue", "ccd"].contains(first.pathExtension.lowercased()),
-               let console = classify(first)?.system, [.gamecube, .dreamcast, .saturn, .segaCD, .pcEngine, .neoGeoCD, .pcfx, .ps2, .wii, .cd32].contains(console) { return (console, true) }
+               let console = classify(first)?.system, [.gamecube, .dreamcast, .saturn, .segaCD, .pcEngine, .neoGeoCD, .pcfx, .ps2, .wii, .cd32, .cdi].contains(console) { return (console, true) }
             return (.ps1, true)
         case "chd":
             if isGDROM(url) { return (.dreamcast, true) }
@@ -325,6 +337,11 @@ enum RomIdentifier {
             // An Amiga CD32 (or CDTV) disc names its system in the ISO volume descriptor.
             if let type = cueTrackTypes(url).first, type.hasPrefix("MODE1"), let first = (try? DiscFiles.companions(of: url))?.first,
                isAmigaCD(first, sectorBytes: type.hasSuffix("2048") ? 2048 : 2352) { return (.cd32, true) }
+            // A CD-i disc names its standard ("CD-I ") in the disc label at sector 16.
+            if let type = cueTrackTypes(url).first, let first = (try? DiscFiles.companions(of: url))?.first,
+               isCDiDisc(first, mode2: type.hasPrefix("MODE2"), sectorBytes: type.hasSuffix("2048") || type.hasSuffix("2336") ? 2048 : 2352) {
+                return (.cdi, true)
+            }
             // PlayStation discs name their boot program in SYSTEM.CNF: BOOT2 on the PS2 (its CD games), BOOT on the PS1.
             // A disc with neither is still most likely a PS1 one, marked for the player to check.
             switch (try? DiscFiles.companions(of: url))?.first.flatMap(GameIdentifier.playStationSystem) {
@@ -502,6 +519,13 @@ enum RomIdentifier {
               Array(volume[1..<6]) == Array("CD001".utf8) else { return false }
         let systemID = String(decoding: volume[8..<40], as: UTF8.self).uppercased()
         return systemID.contains("CDTV") || systemID.contains("AMIGA")
+    }
+
+    /// A Philips CD-i disc: its disc label (sector 16) holds record type 1 and the standard identifier "CD-I ".
+    private static func isCDiDisc(_ track: URL, mode2: Bool, sectorBytes: Int) -> Bool {
+        let skip = sectorBytes == 2352 ? (mode2 ? 24 : 16) : 0
+        guard let label = read(track, at: UInt64(16 * sectorBytes + skip), count: 8), label.count == 8 else { return false }
+        return label[0] == 1 && Array(label[1..<6]) == Array("CD-I ".utf8)
     }
 
     /// The six SuperGrafx games, by the CRC-32 Beetle SuperGrafx knows them by (mednafen's pce_fast/pce.cpp, sgx_table).
@@ -682,6 +706,8 @@ enum RomIdentifier {
             // Amiga CD32 and CDTV discs.
             if systemID.contains("CDTV") || systemID.contains("AMIGA") { return .cd32 }
         }
+        // A CD-i disc label: record type 1, then "CD-I ".
+        if let label = image.read(at: 0x8000, count: 6), label.count == 6, label[0] == 1, Array(label[1..<6]) == Array("CD-I ".utf8) { return .cdi }
         // The Saturn's and the Sega CD's boot headers open sector zero.
         if let head = image.read(at: 0, count: 32) { return segaDiscSystem([UInt8](head)) }
         return nil

@@ -9,18 +9,20 @@ import SwiftUI
 extension GameSystem {
     /// The consoles, handhelds and arcade boards of the third batch, placed in the tabs by release (`thirdBatchFollows`).
     static let thirdBatch: Set<GameSystem> = [.channelF, .odyssey2, .gameAndWatch, .vectrex, .superCassetteVision, .superGrafx,
-                                              .supervision, .megaDuck, .cd32, .naomi, .atomiswave]
+                                              .supervision, .megaDuck, .cd32, .naomi, .atomiswave,
+                                              .cdi, .creatiVision, .myVision, .vmu, .hyperScan, .playdia]
     /// Machines made for new games rather than sold with a library: they sit together after the computers.
-    static let fantasyConsoles: Set<GameSystem> = [.pico8, .tic80, .wasm4, .lowResNX, .arduboy, .uzebox, .vircon32, .lutro, .chip8]
+    static let fantasyConsoles: Set<GameSystem> = [.pico8, .tic80, .wasm4, .lowResNX, .arduboy, .uzebox, .vircon32, .lutro, .chip8,
+                                                   .microW8, .gameTank, .uxn]
     var isFantasy: Bool { Self.fantasyConsoles.contains(self) }
 
     /// Systems whose engine keeps no save states (gw-libretro, LowRes NX and Lutro answer with none).
-    static let withoutStates: Set<GameSystem> = [.gameAndWatch, .lowResNX, .lutro]
+    static let withoutStates: Set<GameSystem> = [.gameAndWatch, .lowResNX, .lutro, .vmu, .uxn]
 
     /// The fantasy consoles' own family of greens, off the consoles' teal-to-rose arc and the computers' oranges.
     static let fantasyHues: [GameSystem: Double] = [
         .pico8: 0.22, .tic80: 0.245, .wasm4: 0.27, .lowResNX: 0.295, .arduboy: 0.32, .uzebox: 0.345, .vircon32: 0.37,
-        .lutro: 0.395, .chip8: 0.42,
+        .lutro: 0.395, .chip8: 0.42, .microW8: 0.445, .gameTank: 0.47, .uxn: 0.495,
     ]
 
     /// The console each of the third batch follows in the tabs, by release. Nil puts it first (the Channel F, 1976, came
@@ -37,6 +39,13 @@ extension GameSystem {
         (.cd32, .jaguar),                     // 1993
         (.naomi, .neoGeoCD),                  // 1998, an arcade board: beside the other arcade systems
         (.atomiswave, .naomi),                // 2003
+        // The fourth batch.
+        (.creatiVision, .gameAndWatch),       // 1981
+        (.myVision, .superCassetteVision),    // 1983
+        (.cdi, .supervision),                 // 1991
+        (.playdia, .cd32),                    // 1994
+        (.vmu, .dreamcast),                   // 1998
+        (.hyperScan, .wii),                   // 2006
     ]
 
     static func placeThirdBatch(in order: inout [GameSystem]) {
@@ -63,6 +72,13 @@ extension GameSystem {
         between(.cd32, .jaguar, .gameGear, 0.5)
         // After the Neo Geo CD, the last on the arc.
         if let last = result[.neoGeoCD] { result[.naomi] = last + 0.15; result[.atomiswave] = last + 0.3 }
+        // The fourth batch.
+        between(.creatiVision, .atari2600, .nes, 0.5)
+        between(.myVision, .sg1000, .masterSystem, 0.75)
+        between(.cdi, .gameGear, .virtualBoy, 0.85)
+        between(.playdia, .jaguar, .gameGear, 0.75)
+        between(.vmu, .dreamcast, .nintendoSwitch, 0.2)
+        between(.hyperScan, .wii, .n3ds, 0.5)
     }
 
     var thirdBatchName: String {
@@ -87,6 +103,15 @@ extension GameSystem {
         case .vircon32: "Vircon32"
         case .lutro: "Lutro"
         case .chip8: "CHIP-8"
+        case .cdi: "CD-i"
+        case .creatiVision: "CreatiVision"
+        case .myVision: "My Vision"
+        case .vmu: "VMU"
+        case .hyperScan: "HyperScan"
+        case .playdia: "Playdia"
+        case .microW8: "MicroW8"
+        case .gameTank: "GameTank"
+        case .uxn: "Uxn"
         default: ""
         }
     }
@@ -113,6 +138,15 @@ extension GameSystem {
         case .vircon32: "V32"
         case .lutro: "LUTRO"
         case .chip8: "CHIP-8"
+        case .cdi: "CD-i"
+        case .creatiVision: "CRV"
+        case .myVision: "MYV"
+        case .vmu: "VMU"
+        case .hyperScan: "HS"
+        case .playdia: "PLAYDIA"
+        case .microW8: "UW8"
+        case .gameTank: "GT"
+        case .uxn: "UXN"
         default: ""
         }
     }
@@ -122,7 +156,9 @@ extension GameSystem {
     var thirdBatchBoxAspect: CGFloat {
         switch self {
         case .gameAndWatch, .supervision, .megaDuck, .arduboy: 0.78
-        case .cd32: 1.0
+        case .cd32, .cdi, .playdia, .hyperScan: 1.0
+        case .vmu: 0.78
+        case .microW8, .gameTank, .uxn: 1.0
         case .pico8, .tic80, .wasm4, .lowResNX, .vircon32, .lutro, .chip8: 1.0
         default: 0.71
         }
@@ -150,6 +186,15 @@ extension GameSystem {
         case .vircon32: (640, 360, 16.0 / 9, 0, 10)
         case .lutro: (320, 240, 4.0 / 3, 0, 1)
         case .chip8: (128, 64, 2, 2, 0.004)
+        case .cdi: (384, 280, 4.0 / 3, 0, 600)
+        case .creatiVision: (256, 192, 4.0 / 3, 16, 0.02)
+        case .myVision: (256, 192, 4.0 / 3, 16, 0.02)
+        case .vmu: (48, 32, 1.5, 2, 0.06)
+        case .hyperScan: (320, 240, 4.0 / 3, 0, 300)
+        case .playdia: (256, 240, 4.0 / 3, 0, 300)
+        case .microW8: (320, 240, 4.0 / 3, 0, 0.01)
+        case .gameTank: (128, 128, 1, 0, 0.5)
+        case .uxn: (512, 320, 1.6, 4, 0.03)
         default: (256, 224, 4.0 / 3, 0, 1)
         }
     }
@@ -164,6 +209,9 @@ extension GameSystem {
         case .lowResNX: 5.0 / 4
         case .arduboy, .chip8: 2
         case .vircon32: 16.0 / 9
+        case .vmu: 1.5
+        case .gameTank: 1
+        case .uxn: 1.6
         default: nil
         }
     }
@@ -187,6 +235,8 @@ extension GameSystem {
         case .arduboy: "Arduboy_Inc_-_Arduboy"
         case .vircon32: "Vircon32"
         case .lutro: "Lutro"
+        case .cdi: "Philips_-_CD-i"
+        case .creatiVision: "VTech_-_CreatiVision"
         default: nil
         }
     }
@@ -201,6 +251,7 @@ extension GameSystem {
         case .superGrafx: "metadat/no-intro/NEC - PC Engine SuperGrafx.dat"
         case .supervision: "metadat/no-intro/Watara - Supervision.dat"
         case .arduboy: "metadat/no-intro/Arduboy Inc - Arduboy.dat"
+        case .creatiVision: "metadat/no-intro/VTech - CreatiVision.dat"
         default: nil
         }
     }
@@ -227,6 +278,15 @@ extension GameSystem {
         case .vircon32: "Vircon32"
         case .lutro: "Lutro"
         case .chip8: "COSMAC"
+        case .cdi: "Philips Black"
+        case .creatiVision: "Classic"
+        case .myVision: "Classic"
+        case .vmu: "VMU White"
+        case .hyperScan: "Classic"
+        case .playdia: "Classic"
+        case .microW8: "MicroW8"
+        case .gameTank: "GameTank"
+        case .uxn: "Varvara"
         default: ""
         }
     }
@@ -293,6 +353,34 @@ extension GameSystem {
         case .chip8:
             return [(.a, "Key 6"), (.b, "Key 0"), (.x, "Key C"), (.y, "Key 2"), (.start, "Key 1"), (.select, "Key 3"), (.l, "Key 4"),
                     (.r, "Key A"), (.l2, "Key B"), (.r2, "Key D"), (.l3, "Key E"), (.r3, "Key F")]
+        // zcdi (input_mapping.cpp): the d-pad moves the pointer; button 1 on B (and X), button 2 on A, both on Y.
+        case .cdi:
+            return [(.b, "Button 1"), (.a, "Button 2"), (.y, "Both buttons")]
+        // JollyCV (libretro.c).
+        case .creatiVision:
+            return [(.b, "Fire (left)"), (.a, "Fire (right)"), (.l2, "Shift"), (.select, "Start 1 / Reset"), (.start, "Start 2 / Reset")]
+        case .myVision:
+            return [(.b, "1 / 5 / 9"), (.a, "2 / 6 / 10"), (.y, "3 / 7 / 11"), (.x, "4 / 8 / 12"), (.r, "13"), (.l2, "Shift 1"),
+                    (.r2, "Shift 2"), (.select, "E"), (.start, "14")]
+        // VeMUlator (main.cpp): the VMU's A and B.
+        case .vmu:
+            return [(.a, "A"), (.b, "B")]
+        // HyperScanEmu (lib.rs): the controller's coloured buttons, shoulders and triggers.
+        case .hyperScan:
+            return [(.b, "Red"), (.a, "Green"), (.y, "Yellow"), (.x, "Blue"), (.l, "L"), (.r, "R"), (.l2, "L2"), (.r2, "R2"),
+                    (.select, "Select"), (.start, "Start")]
+        // PlaydiaEmu (api.rs).
+        case .playdia:
+            return [(.a, "A"), (.b, "B"), (.select, "Select"), (.start, "Start")]
+        // MicroW8 (uw8.c): its A, B, X and Y.
+        case .microW8:
+            return [(.b, "A"), (.a, "B"), (.y, "X"), (.x, "Y")]
+        // GameTank (libretro.cpp): A, B, C (on X or Y) and Start.
+        case .gameTank:
+            return [(.a, "A"), (.b, "B"), (.x, "C"), (.start, "Start")]
+        // Uxn (libretro.zig): Varvara's controller: A is Ctrl, B is Alt, Select is Shift, Start is Home.
+        case .uxn:
+            return [(.a, "A (Ctrl)"), (.b, "B (Alt)"), (.select, "Select (Shift)"), (.start, "Start (Home)")]
         default:
             return []
         }
@@ -322,19 +410,28 @@ extension LibretroCore.Kind {
         case .vircon32: .vircon32
         case .lutro: .lutro
         case .chip8: .jaxe
+        case .cdi: .zcdi
+        case .creatiVision, .myVision: .jollycv
+        case .vmu: .vemulator
+        case .hyperScan: .hyperscanemu
+        case .playdia: .playdiaemu
+        case .microW8: .uw8
+        case .gameTank: .gametank
+        case .uxn: .uxn
         default: nil
         }
     }
 
     /// The third batch's cores that open the game file themselves (they ask for the path, `need_fullpath`).
-    static let thirdBatchFullPath: Set<Self> = [.supergrafx, .emuscv, .vircon32, .lutro, .sameduck]
+    static let thirdBatchFullPath: Set<Self> = [.supergrafx, .emuscv, .vircon32, .lutro, .sameduck, .zcdi, .vemulator, .hyperscanemu, .playdiaemu]
 
     /// Cores whose picture isn't square-pixelled and that say so.
-    static let thirdBatchReportedAspect: Set<Self> = [.supergrafx, .vecx, .o2em, .freechaf, .emuscv, .uzem, .gw]
+    static let thirdBatchReportedAspect: Set<Self> = [.supergrafx, .vecx, .o2em, .freechaf, .emuscv, .uzem, .gw, .zcdi, .jollycv, .playdiaemu, .hyperscanemu]
 
     /// Each game keeps the files its core writes beside it (Vircon32's memory card, fake-08's cart data, Lutro's saves,
     /// Uzebox EEPROM) in a folder of its own.
-    static let thirdBatchSaveFolder: Set<Self> = [.vircon32, .fake08, .lutro, .uzem, .tic80, .wasm4, .emuscv, .sameduck, .o2em, .freechaf]
+    static let thirdBatchSaveFolder: Set<Self> = [.vircon32, .fake08, .lutro, .uzem, .tic80, .wasm4, .emuscv, .sameduck, .o2em, .freechaf,
+                                                  .zcdi, .vemulator, .uw8, .gametank, .uxn, .hyperscanemu, .playdiaemu]
 }
 
 /// What the engines of the third batch need from System files: the console's BIOS from the player's own machine, where
@@ -350,6 +447,11 @@ enum ThirdBatchBIOS {
     static let superCassetteVision = "upd7801g.s01"
     /// The CD32's 512 KB Kickstart 3.1 and its 512 KB extended ROM (CD file system and the CD32's start-up).
     static let cd32: [(file: String, size: Int)] = [("kick40060.CD32", 524_288), ("kick40060.CD32.ext", 524_288)]
+    /// The CD-i's 512 KB system ROM: cdi200.rom (Mono-I, NTSC) or cdi220b.rom (PAL); vmpega.rom for the Digital Video
+    /// Cartridge's films.
+    static let cdi: [String] = ["cdi200.rom", "cdi220b.rom", "vmpega.rom"]
+    /// The CreatiVision's 2 KB BIOS.
+    static let creatiVision = "bioscv.rom"
 
     static func installed(_ names: [String]) -> [String] {
         names.filter { FileManager.default.fileExists(atPath: system.appending(path: $0).path) }

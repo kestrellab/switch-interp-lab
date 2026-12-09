@@ -36,11 +36,12 @@ enum ScreenEffect: String, Codable, CaseIterable, Identifiable {
     static func supports(_ system: GameSystem) -> Bool { handhelds.contains(system) || tvConsoles.contains(system) }
 
     static let handhelds: Set<GameSystem> = [.gb, .lynx, .gameGear, .gbc, .ngp, .wonderSwan, .gba, .nds, .psp, .pokemonMini,
-                                             .gameAndWatch, .supervision, .megaDuck, .arduboy]
+                                             .gameAndWatch, .supervision, .megaDuck, .arduboy, .vmu]
     static let tvConsoles: Set<GameSystem> = [.atari2600, .nes, .sg1000, .masterSystem, .snes, .pcEngine, .genesis, .segaCD, .jaguar, .n64, .saturn, .ps1, .arcade, .neoGeo, .neoGeoCD,
                                               .intellivision, .colecoVision, .atari5200, .atari7800, .pcfx,
                                               .msx, .c64, .amiga, .dos,
-                                              .channelF, .odyssey2, .superCassetteVision, .superGrafx, .cd32, .naomi, .atomiswave, .uzebox]
+                                              .channelF, .odyssey2, .superCassetteVision, .superGrafx, .cd32, .naomi, .atomiswave, .uzebox,
+                                              .cdi, .creatiVision, .myVision, .hyperScan, .playdia]
 
     /// Where Settings keeps the default for each group of consoles.
     static let handheldPreferenceKey = "screenEffect.handheld"
