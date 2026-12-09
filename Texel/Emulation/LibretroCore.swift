@@ -142,6 +142,62 @@ final class LibretroCore {
         /// DOS: DOSBox Pure.
         case dosboxPure = "dosbox_pure_libretro"
 
+        // MARK: The third batch (ThirdBatch.swift; Tools/build_core_consoles3.sh on cores/consoles-3)
+        /// Fairchild Channel F: FreeChaF, with the player's own BIOS.
+        case freechaf = "freechaf_libretro"
+        /// Magnavox Odyssey² and Philips Videopac: O2EM, with the player's own BIOS.
+        case o2em = "o2em_libretro"
+        /// Game & Watch: gw-libretro, which plays the .mgw packages made from MAME's artwork and simulations.
+        case gw = "gw_libretro"
+        /// Vectrex: vecx.
+        case vecx = "vecx_libretro"
+        /// Epoch Super Cassette Vision: EmuSCV, with the player's own BIOS.
+        case emuscv = "emuscv_libretro"
+        /// PC Engine SuperGrafx: Beetle SuperGrafx (only SuperGrafx games: PC Engine games stay on Beetle PCE Fast).
+        case supergrafx = "mednafen_supergrafx_libretro"
+        /// Watara Supervision: Potator.
+        case potator = "potator_libretro"
+        /// Mega Duck / Cougar Boy: SameDuck.
+        case sameduck = "sameduck_libretro"
+        /// Game Boy and Game Boy Color, the second engine a game can choose (with Super Game Boy borders): SameBoy.
+        case sameboy = "sameboy_libretro"
+        /// PICO-8 carts: fake-08.
+        case fake08 = "fake08_libretro"
+        /// TIC-80.
+        case tic80 = "tic80_libretro"
+        /// WASM-4.
+        case wasm4 = "wasm4_libretro"
+        /// LowRes NX.
+        case lowresnx = "lowresnx_libretro"
+        /// Arduboy: Arduous.
+        case arduous = "arduous_libretro"
+        /// Uzebox: Uzem.
+        case uzem = "uzem_libretro"
+        /// Vircon32.
+        case vircon32 = "vircon32_libretro"
+        /// Lutro (LÖVE-style Lua games).
+        case lutro = "lutro_libretro"
+        /// CHIP-8, SUPER-CHIP and XO-CHIP: JAXE.
+        case jaxe = "jaxe_libretro"
+
+        // MARK: The fourth batch (Tools/build_core_consoles4.sh on cores/consoles-4)
+        /// Philips CD-i: zcdi, with the player's own CD-i BIOS.
+        case zcdi = "zcdi_libretro"
+        /// VTech CreatiVision (with the player's own BIOS) and Nichibutsu My Vision: JollyCV.
+        case jollycv = "jollycv_libretro"
+        /// The Dreamcast's Visual Memory Unit: VeMUlator.
+        case vemulator = "vemulator_libretro"
+        /// Mattel HyperScan: HyperScanEmu.
+        case hyperscanemu = "hyperscanemu_libretro"
+        /// Bandai Playdia: PlaydiaEmu.
+        case playdiaemu = "playdiaemu_libretro"
+        /// MicroW8.
+        case uw8 = "uw8_libretro"
+        /// GameTank.
+        case gametank = "gametank_libretro"
+        /// Uxn / Varvara.
+        case uxn = "uxn_libretro"
+
         /// The computer cores: a keyboard device, disk control and, for some, a mouse.
         var isComputer: Bool { self == .blueMSX || self == .vice || self == .puae || self == .dosboxPure }
 
@@ -220,7 +276,8 @@ final class LibretroCore {
             case .c64: .vice
             case .amiga: .puae
             case .dos: .dosboxPure
-            default: nil
+            // The third batch and the fantasy consoles (ThirdBatch.swift).
+            default: thirdBatch(system)
             }
         }
     }

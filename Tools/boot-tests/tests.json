@@ -89,6 +89,23 @@
     {"id": "dos", "system": "DOS", "core": "dosbox_pure_libretro", "content": ["stripes-dos.zip"], "fullpath": true,
      "frames": 600, "require": ["loaded", "frames", "picture", "audio", "state"],
      "options": {"dosbox_pure_mouse_input": "virtual", "dosbox_pure_voodoo_perf": "1", "dosbox_pure_savestate": "on",
-                 "dosbox_pure_auto_mapping": "true"}}
+                 "dosbox_pure_auto_mapping": "true"}},
+    {"id": "sameboy", "system": "Game Boy (SameBoy, Super Game Boy)", "core": "sameboy_libretro", "content": ["gb-240p.gb.gz"],
+     "options": {"sameboy_model": "Auto (SGB)", "sameboy_border": "Super Game Boy only"},
+     "require": ["loaded", "frames", "picture", "audio", "tone", "state", "state_same"]},
+    {"id": "supergrafx", "system": "SuperGrafx (a PC Engine card)", "core": "mednafen_supergrafx_libretro", "content": ["pce-240psuite.pce.gz"],
+     "fullpath": true},
+    {"id": "chip8", "system": "CHIP-8", "core": "jaxe_libretro", "content": ["stripes.ch8"], "allow_fail": true,
+     "require": ["loaded", "frames", "picture", "state"]},
+    {"id": "lutro", "system": "Lutro", "core": "lutro_libretro", "content": ["stripes.lutro"], "fullpath": true, "allow_fail": true,
+     "require": ["loaded", "frames", "picture"]},
+    {"id": "pico8", "system": "PICO-8 (fake-08)", "core": "fake08_libretro", "content": ["stripes.p8"], "allow_fail": true,
+     "require": ["loaded", "frames", "picture", "state"]},
+    {"id": "tic80", "system": "TIC-80", "core": "tic80_libretro", "content": ["stripes.tic"], "allow_fail": true,
+     "require": ["loaded", "frames", "picture", "state"]},
+    {"id": "lowresnx", "system": "LowRes NX", "core": "lowresnx_libretro", "content": ["stripes.nx"], "allow_fail": true,
+     "require": ["loaded", "frames", "picture"]},
+    {"id": "wasm4", "system": "WASM-4", "core": "wasm4_libretro", "content": ["stripes.wasm"], "allow_fail": true,
+     "require": ["loaded", "frames", "picture", "state"]}
   ]
 }

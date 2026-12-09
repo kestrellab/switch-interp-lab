@@ -52,6 +52,8 @@ actor GameIdentifier {
         // Home computers: MSX cartridges by checksum; disks, tapes and DOS folders are named from the file.
         case .msx: ("metadat/no-intro/Microsoft - MSX.dat", .checksum)
         case .c64, .amiga, .dos: nil
+        // The third batch: cartridge lists by checksum where No-Intro has one (ThirdBatch.swift).
+        case .channelF, .odyssey2, .gameAndWatch, .vectrex, .superCassetteVision, .superGrafx, .supervision, .megaDuck, .cd32, .naomi, .atomiswave, .pico8, .tic80, .wasm4, .lowResNX, .arduboy, .uzebox, .vircon32, .lutro, .chip8, .cdi, .creatiVision, .myVision, .vmu, .hyperScan, .playdia, .microW8, .gameTank, .uxn: system.thirdBatchChecksumList.map { (path: $0, method: Method.checksum) }
         }
     }
 
@@ -138,7 +140,7 @@ actor GameIdentifier {
         case .snes where data.count % 1024 == 512:
             // Copier header.
             data = data.dropFirst(512)
-        case .pcEngine where data.count % 8192 == 512:
+        case .pcEngine where data.count % 8192 == 512, .superGrafx where data.count % 8192 == 512:
             // A copier header, too.
             data = data.dropFirst(512)
         case .n64:

@@ -189,7 +189,14 @@ private let inputStateCallback: RetroInputState = { port, device, index, id in
     if device == RetroDevice.keyboard { return session.computer?.key(id) ?? input.keypadKey(id) }
     if device == RetroDevice.mouse { return port == 0 ? session.computer?.mouse(id) ?? 0 : 0 }
     // Arcade light-gun games: player 1's gun is the finger on the picture.
-    if device == RetroDevice.lightgun { return session.usesLightgun && port == 0 ? input.lightgunValue(id: id) : 0 }
+    if device == RetroDevice.lightgun {
+        guard session.usesLightgun && port == 0 else { return 0 }
+        // Flycast reads Start and the coin from the gun as well (its START and SELECT): the pad's Start and Select.
+        if input.system == .naomi || input.system == .atomiswave, id == 6 || id == 7 {
+            return input.current & (1 << (id == 6 ? 3 : 2)) != 0 ? 1 : 0
+        }
+        return input.lightgunValue(id: id)
+    }
     // Device 1 is the standard joypad.
     guard device == RetroDevice.joypad else { return 0 }
     if id == RetroDevice.joypadMask { return Int16(truncatingIfNeeded: input.current) }
@@ -325,7 +332,10 @@ final class EmulatorSession {
 
     private func connectPort(_ index: Int, core: LibretroCore) {
         let system = input.system
-        let type = system == .wii && core.kind == .dolphin ? wiiController.device(motionPlus: motionPlus) : core.kind.controllerDevice(for: system)
+        let type = system == .wii && core.kind == .dolphin ? wiiController.device(motionPlus: motionPlus)
+            // A NAOMI or Atomiswave gun game: player 1 holds the light gun (a finger on the picture).
+            : core.kind == .flycast && usesLightgun && index == 0 ? RetroDevice.lightgun
+            : core.kind.controllerDevice(for: system)
         if index == 0 && type == nil { return }
         let connected = index == 0 || seats[index] != nil
         core.setControllerPortDevice?(UInt32(index), connected ? type ?? RetroDevice.joypad : 0)
@@ -591,7 +601,10 @@ final class EmulatorSession {
         #else
         let stillPicture = false
         #endif
-        guard let kind = stillPicture ? LibretroCore.Kind.mgba : LibretroCore.Kind.forSystem(game.system, file: fileURL) else {
+        // Game Boy games can choose SameBoy (with Super Game Boy borders) over mGBA in their settings.
+        let chosenEngine = [.gb, .gbc].contains(game.system) && GamePreferences.read(game.id).gameBoySameBoy == true
+            ? LibretroCore.Kind.sameboy : LibretroCore.Kind.forSystem(game.system, file: fileURL)
+        guard let kind = stillPicture ? LibretroCore.Kind.mgba : chosenEngine else {
             phase = .failed(String(format: "The %@ core isn't in this build yet.".localized, game.system.name))
             return
         }
@@ -638,6 +651,10 @@ final class EmulatorSession {
                 // PokeMini writes the console's EEPROM (.eep) to the save directory under the game's name when the game
                 // closes, so each game gets its own folder.
                 gameSaveDirectory = try CoreSaveDirectory(support.appendingPathComponent("MemoryCards/PokemonMini/" + game.id.uuidString))
+            } else if LibretroCore.Kind.thirdBatchSaveFolder.contains(kind) {
+                // The third batch's engines that write their own files to the save directory under the game's name
+                // (Vircon32's memory card, fake-08's cart data, Uzebox EEPROM...): each game gets its own folder.
+                gameSaveDirectory = try CoreSaveDirectory(support.appendingPathComponent("MemoryCards/More/" + game.id.uuidString))
             } else if let folder = Computers.saveFolder(for: kind, game: game.id) {
                 // Home computers: saves, disk writes and the cores' own files (Computers).
                 gameSaveDirectory = try CoreSaveDirectory(folder)
@@ -646,7 +663,10 @@ final class EmulatorSession {
             coreSystemDirectory = try Computers.systemFolder(for: kind).map { try CoreSaveDirectory($0) }
             if let problem = Computers.loadProblem(for: kind, file: fileURL) { throw LibretroError.guest(problem) }
             // The file the core opens: a C64 game plays its own copy of its disks (Computers.c64WorkingCopy).
-            let launchURL = kind == .vice ? Computers.c64WorkingCopy(of: fileURL, in: Computers.saveFolder(for: kind, game: game.id)!) : fileURL
+            // A NAOMI or Atomiswave game opens from a folder beside its parent, BIOS and GD-ROM disc images (NaomiSets).
+            let launchURL = kind == .vice ? Computers.c64WorkingCopy(of: fileURL, in: Computers.saveFolder(for: kind, game: game.id)!)
+                : kind == .flycast && [.naomi, .atomiswave].contains(game.system)
+                    ? NaomiSets.stage(fileURL, gamesFolder: fileURL.deletingLastPathComponent().deletingLastPathComponent()) : fileURL
             computer = kind.isComputer ? ComputerInput() : nil
             if kind == .mame {
                 // MAME finds a clone's parent set, BIOS and device ROMs by name in its ROM folders, while each library game
@@ -690,7 +710,8 @@ final class EmulatorSession {
             input.system = game.system
             usesReportedAspect = kind.usesReportedAspect || stillPicture
             usesPointer = kind.usesPointer
-            usesLightgun = kind == .mame && ArcadeSets.set(for: fileURL)?.usesLightgun == true
+            usesLightgun = (kind == .mame && ArcadeSets.set(for: fileURL)?.usesLightgun == true)
+                || (kind == .flycast && NaomiSets.usesLightgun(fileURL))
             runsCoreWorkOnThread = kind == .dolphin
             input.pointerCalibration = kind.pointerCalibration
             input.stickDrivesPointer = kind == .dolphin && game.system == .wii && wiiController != .classic
