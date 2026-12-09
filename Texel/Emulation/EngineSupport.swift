@@ -20,7 +20,10 @@ enum Engines {
         case .tyrquake: name = "Quake"
         case .ecwolf: name = "Wolf3D"
         case .nxengine: name = "CaveStory"
-        default: return nil
+        default:
+            // Doom 3 and Quake II (ExtrasBatch.swift).
+            guard let extra = extrasSaveName(kind) else { return nil }
+            name = extra
         }
         return support.appendingPathComponent("MemoryCards/\(name)/" + game.uuidString, isDirectory: true)
     }
@@ -70,6 +73,7 @@ enum Engines {
     /// (id1, or a mission pack's hipnotic or rogue); a Quake folder imported without its id1 level is opened through a
     /// hidden id1 folder of links beside it.
     static func launchURL(for kind: LibretroCore.Kind, file: URL) -> URL {
+        if LibretroCore.Kind.extrasEngines.contains(kind) && kind != .boom3 { return Quake2.launchURL(for: kind, file: file) }
         guard kind == .tyrquake else { return file }
         let parent = file.deletingLastPathComponent()
         if quakeGameFolders.contains(parent.lastPathComponent.lowercased()) { return file }
@@ -100,7 +104,7 @@ enum Engines {
         case .nxengine where !FileManager.default.fileExists(atPath: file.deletingLastPathComponent().appendingPathComponent("data").path):
             return "Cave Story needs its whole folder: Doukutsu.exe and the data folder beside it. Import the folder (or a ZIP of it).".localized
         default:
-            return nil
+            return extrasLoadProblem(for: kind, file: file)
         }
     }
 

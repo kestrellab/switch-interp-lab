@@ -221,11 +221,47 @@ final class LibretroCore {
         case gametank = "gametank_libretro"
         /// Uxn / Varvara.
         case uxn = "uxn_libretro"
+        // MARK: The extras batch (ExtrasBatch.swift)
+        /// FM Towns.
+        case geartowns = "geartowns_libretro"
+        /// BBC Micro (built without Acorn's ROMs).
+        case b2 = "b2_libretro"
+        /// Commander X16.
+        case x16emu = "x16emu_libretro"
+        /// IBM PC/XT (built without its FreeDOS disk).
+        case virtualxt = "virtualxt_libretro"
+        /// Philips P2000T (built without its ROMs).
+        case m2000 = "m2000_libretro"
+        /// Elektronika BK-0010 and BK-0011M.
+        case bk = "bk_libretro"
+        /// Enterprise 64 and 128 (built without its ROMs).
+        case ep128emu = "ep128emu_core_libretro"
+        /// Epoch Cassette Vision.
+        case pd777 = "pd777_libretro"
+        /// TI-83.
+        case numero = "numero_libretro"
+        /// DICE: discrete-logic arcade games.
+        case dice = "dice_libretro"
+        /// Doom 3 and Resurrection of Evil.
+        case boom3 = "boom3_libretro"
+        /// Quake II and its mission packs, one build each.
+        case vitaquake2 = "vitaquake2_libretro"
+        case vitaquake2Rogue = "vitaquake2_rogue_libretro"
+        case vitaquake2Xatrix = "vitaquake2_xatrix_libretro"
+        case vitaquake2Zaero = "vitaquake2_zaero_libretro"
+        /// The free games: Mr. Boom, Jump 'n Bump, Craft and 2048.
+        case mrboom = "mrboom_libretro"
+        case jumpnbump = "jumpnbump_libretro"
+        case craft = "craft_libretro"
+        case game2048 = "2048_libretro"
+        /// Game Music Emu.
+        case gme = "gme_libretro"
 
         /// The computer cores: a keyboard device, disk control and, for some, a mouse.
         var isComputer: Bool { self == .blueMSX || self == .vice || self == .puae || self == .dosboxPure || isSecondComputer }
         var isSecondComputer: Bool {
             [.fuse, .cap32, .atari800, .hatari, .viceVIC20, .viceC128, .vicePlus4, .vicePET, .zx81, .minivmac, .xmil, .np2kai, .applewin].contains(self)
+                || Self.extrasComputers.contains(self)
         }
         /// VICE, any machine: the same options, ROM folder and disk handling.
         var isVICE: Bool { [.vice, .viceVIC20, .viceC128, .vicePlus4, .vicePET].contains(self) }
@@ -245,7 +281,7 @@ final class LibretroCore {
         case easyrpg = "easyrpg_libretro"
 
         /// The game-engine cores: each opens its game's own data files from the game's folder.
-        var isEngine: Bool { [.scummvm, .prboom, .tyrquake, .ecwolf, .nxengine, .easyrpg].contains(self) }
+        var isEngine: Bool { [.scummvm, .prboom, .tyrquake, .ecwolf, .nxengine, .easyrpg].contains(self) || Self.extrasEngines.contains(self) }
 
         /// PlayStation 2 has two cores. ARMSX2 is the more compatible one but needs a BIOS file from the
         /// player's own console in System/pcsx2/bios; Play! needs none, so it runs when there is no BIOS.
@@ -342,7 +378,7 @@ final class LibretroCore {
             case .pc98: .np2kai
             case .appleII: .applewin
             // The third batch and the fantasy consoles (ThirdBatch.swift).
-            default: thirdBatch(system)
+            default: thirdBatch(system) ?? extras(system, file: file)
             }
         }
     }

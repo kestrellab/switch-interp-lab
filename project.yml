@@ -375,6 +375,66 @@ targets:
       - framework: Cores/uxn_libretro.xcframework
         embed: true
         link: false
+      - framework: Cores/geartowns_libretro.xcframework
+        embed: true
+        link: false
+      - framework: Cores/b2_libretro.xcframework
+        embed: true
+        link: false
+      - framework: Cores/x16emu_libretro.xcframework
+        embed: true
+        link: false
+      - framework: Cores/virtualxt_libretro.xcframework
+        embed: true
+        link: false
+      - framework: Cores/m2000_libretro.xcframework
+        embed: true
+        link: false
+      - framework: Cores/bk_libretro.xcframework
+        embed: true
+        link: false
+      - framework: Cores/ep128emu_core_libretro.xcframework
+        embed: true
+        link: false
+      - framework: Cores/pd777_libretro.xcframework
+        embed: true
+        link: false
+      - framework: Cores/numero_libretro.xcframework
+        embed: true
+        link: false
+      - framework: Cores/dice_libretro.xcframework
+        embed: true
+        link: false
+      - framework: Cores/boom3_libretro.xcframework
+        embed: true
+        link: false
+      - framework: Cores/vitaquake2_libretro.xcframework
+        embed: true
+        link: false
+      - framework: Cores/vitaquake2_rogue_libretro.xcframework
+        embed: true
+        link: false
+      - framework: Cores/vitaquake2_xatrix_libretro.xcframework
+        embed: true
+        link: false
+      - framework: Cores/vitaquake2_zaero_libretro.xcframework
+        embed: true
+        link: false
+      - framework: Cores/mrboom_libretro.xcframework
+        embed: true
+        link: false
+      - framework: Cores/jumpnbump_libretro.xcframework
+        embed: true
+        link: false
+      - framework: Cores/craft_libretro.xcframework
+        embed: true
+        link: false
+      - framework: Cores/2048_libretro.xcframework
+        embed: true
+        link: false
+      - framework: Cores/gme_libretro.xcframework
+        embed: true
+        link: false
       - framework: Cores/mgba_libretro.xcframework
         embed: true
         link: false

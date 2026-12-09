@@ -55,6 +55,8 @@ enum EngineGames {
 
         if let database = file("rpg_rt.ldb") { return (.rpgMaker, database) }
         if let program = file("doukutsu.exe"), subfolder("data") != nil { return (.caveStory, program) }
+        // Doom 3 and Quake II (ExtrasBatch.swift), before Quake: their packs open with "PACK" too.
+        if let extra = extrasGame(inFolder: folder) { return extra }
         if let id1 = subfolder("id1"),
            let pak = ((try? fm.contentsOfDirectory(at: id1, includingPropertiesForKeys: nil)) ?? []).first(where: { $0.lastPathComponent.lowercased() == "pak0.pak" }),
            isQuakePak(pak) { return (.quake, pak) }
@@ -99,6 +101,7 @@ enum EngineGames {
         }
         if names.contains("rpg_rt.ldb") { return .rpgMaker }
         if names.contains("doukutsu.exe") && folders.contains("data") { return .caveStory }
+        if let extra = extrasSystem(forArchiveNames: names, folders: folders) { return extra }
         if names.contains("pak0.pak") { return .quake }
         if names.contains(where: { $0.hasPrefix("vswap.") && wolfExtensions.contains(($0 as NSString).pathExtension) }) { return .wolf3d }
         if names.contains(where: { gameWADNames.contains($0) }) { return .doom }

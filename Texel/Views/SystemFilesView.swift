@@ -26,6 +26,8 @@ enum SystemFile: String, CaseIterable, Identifiable {
     case fdsBIOS
     /// The fourth batch: the CD-i's BIOS (and the Digital Video Cartridge's ROM) and the CreatiVision's BIOS.
     case cdiBIOS, creatiVisionBIOS
+    /// The extras batch: the computers' ROMs (Computers.extrasROMs), all needed, and the TI-83's.
+    case fmTownsROMs, bbcMicroROMs, x16ROM, p2000tROMs, bkROMs, enterpriseROMs, ti83ROM
 
     var id: String { rawValue }
 
@@ -43,6 +45,12 @@ enum SystemFile: String, CaseIterable, Identifiable {
         case .x1ROM: .x1
         case .pc98BIOS: .pc98
         case .appleIIROMs: .appleII
+        case .fmTownsROMs: .fmTowns
+        case .bbcMicroROMs: .bbcMicro
+        case .x16ROM: .commanderX16
+        case .p2000tROMs: .p2000t
+        case .bkROMs: .bk
+        case .enterpriseROMs: .enterprise
         default: nil
         }
     }
@@ -79,7 +87,7 @@ enum SystemFile: String, CaseIterable, Identifiable {
         case .msxBIOS: .msx
         case .amigaKickstart: .amiga
         case .c64ROMs: .c64
-        case .vic20ROMs, .c128ROMs, .plus4ROMs, .petROMs, .spectrumROMs, .atari8bitROMs, .atariSTTOS, .macROM, .x1ROM, .pc98BIOS, .appleIIROMs:
+        case .vic20ROMs, .c128ROMs, .plus4ROMs, .petROMs, .spectrumROMs, .atari8bitROMs, .atariSTTOS, .macROM, .x1ROM, .pc98BIOS, .appleIIROMs, .fmTownsROMs, .bbcMicroROMs, .x16ROM, .p2000tROMs, .bkROMs, .enterpriseROMs:
             computerSystem ?? .c64
         case .odyssey2BIOS: .odyssey2
         case .channelFBIOS: .channelF
@@ -89,6 +97,7 @@ enum SystemFile: String, CaseIterable, Identifiable {
         case .fdsBIOS: .nes
         case .cdiBIOS: .cdi
         case .creatiVisionBIOS: .creatiVision
+        case .ti83ROM: .ti83
         }
     }
 
@@ -141,6 +150,13 @@ enum SystemFile: String, CaseIterable, Identifiable {
         case .fdsBIOS: "Disk System BIOS (disksys.rom)"
         case .cdiBIOS: "BIOS (cdi200.rom, cdi220b.rom, vmpega.rom)"
         case .creatiVisionBIOS: "BIOS (bioscv.rom)"
+        case .fmTownsROMs: "FM Towns ROMs (FMT_SYS, FMT_DOS, FMT_FNT, FMT_DIC)"
+        case .bbcMicroROMs: "BBC Micro ROMs (MOS 1.20, BASIC II, DFS)"
+        case .x16ROM: "KERNAL ROM (rom.bin)"
+        case .p2000tROMs: "P2000T ROMs (P2000ROM.bin, BASIC.bin)"
+        case .bkROMs: "BK ROMs (MONIT10, FOCAL10, BASIC10…)"
+        case .enterpriseROMs: "Enterprise ROMs (EXOS, IS-BASIC, EXDOS)"
+        case .ti83ROM: "ROM (ti83plus.rom or ti83.rom)"
         }
     }
 
@@ -154,6 +170,7 @@ enum SystemFile: String, CaseIterable, Identifiable {
         case .pc98BIOS: .recommended
         case .odyssey2BIOS, .channelFBIOS, .scvBIOS, .cd32ROMs, .naomiBIOS: .required
         case .cdiBIOS, .creatiVisionBIOS: .required
+        case .fmTownsROMs, .bbcMicroROMs, .x16ROM, .p2000tROMs, .bkROMs, .enterpriseROMs, .ti83ROM: .required
         case .switchFirmware, .atari5200BIOS: .recommended
         default: .optional
         }
@@ -208,6 +225,13 @@ enum SystemFile: String, CaseIterable, Identifiable {
         case .fdsBIOS: "Needed for Famicom Disk System games (FDS): the 8 KB BIOS from your own Disk System. Cartridge games don't need it."
         case .cdiBIOS: "Needed for CD-i games: the 512 KB system ROM from your own CD-i player, cdi200.rom (a Mono-I NTSC player) or cdi220b.rom (PAL). Films and games that need the Digital Video Cartridge also need its 256 KB ROM (vmpega.rom)."
         case .creatiVisionBIOS: "Needed for CreatiVision games: the 2 KB BIOS from your own console (bioscv.rom). My Vision games need nothing."
+        case .fmTownsROMs: "Needed for FM Towns games: FMT_SYS.ROM (256 KB), FMT_DOS.ROM (512 KB), FMT_FNT.ROM (256 KB) and FMT_DIC.ROM (512 KB) from your own FM Towns; FMT_F20.ROM (the 20-dot font) helps some games. Kestrel Lab doesn't include them."
+        case .bbcMicroROMs: "Needed for BBC Micro games: MOS 1.20 (os12.rom), BASIC II (basic2.rom) and Acorn's 1770 DFS (dfs226.rom), 16 KB each, from your own Model B. Kestrel Lab's engine is built without Acorn's ROMs."
+        case .x16ROM: "Needed for Commander X16 programs: rom.bin from an x16-rom release you downloaded yourself. It holds parts that aren't free software, so Kestrel Lab doesn't include it."
+        case .p2000tROMs: "Needed for P2000T tapes: the 4 KB monitor ROM (P2000ROM.bin) and the 16 KB BASIC cartridge (BASIC.bin) from your own P2000T. Kestrel Lab's engine is built without them."
+        case .bkROMs: "Needed for BK games: the 8 KB monitor (MONIT10.ROM) with FOCAL (FOCAL10.ROM) for a BK-0010, or BASIC (BASIC10.ROM) for a BK-0010.01. Disk models need DISK_327.ROM; the BK-0011M its own four ROMs. bk-emulator's names."
+        case .enterpriseROMs: "Needed for Enterprise programs: EXOS 2.1 (exos21.rom, 32 KB) and IS-BASIC 2.1 (basic21.rom, 16 KB) from your own Enterprise 128, and EXDOS (exdos13.rom, 32 KB) for disks. Kestrel Lab's engine is built without them."
+        case .ti83ROM: "Needed for TI-83 programs: the ROM from your own calculator. A TI-83 Plus (512 KB), TI-83 Plus Silver Edition (2 MB) or TI-83 (256 KB) ROM, named by its size."
         case .amigaKickstart: "Not needed: games start on AROS, a free replacement. Some games only run on the real one, from your own Amiga: Kickstart 1.3 (kick34005.A500) for floppy games, 3.1 (kick40068.A1200) for WHDLoad and hard disk games."
         }
     }
@@ -219,6 +243,7 @@ enum SystemFile: String, CaseIterable, Identifiable {
     private var takesSeveralComputerROMs: Bool {
         switch self {
         case .vic20ROMs, .c128ROMs, .plus4ROMs, .petROMs, .spectrumROMs, .atari8bitROMs, .pc98BIOS, .appleIIROMs: true
+        case .fmTownsROMs, .bbcMicroROMs, .p2000tROMs, .bkROMs, .enterpriseROMs: true
         default: false
         }
     }
@@ -285,7 +310,7 @@ enum SystemFile: String, CaseIterable, Identifiable {
         case .msxBIOS: return Computers.installedMSXBIOS
         case .amigaKickstart: return Computers.installedKickstarts
         case .c64ROMs: return Computers.installedC64ROMs
-        case .vic20ROMs, .c128ROMs, .plus4ROMs, .petROMs, .spectrumROMs, .atari8bitROMs, .atariSTTOS, .macROM, .x1ROM, .pc98BIOS, .appleIIROMs:
+        case .vic20ROMs, .c128ROMs, .plus4ROMs, .petROMs, .spectrumROMs, .atari8bitROMs, .atariSTTOS, .macROM, .x1ROM, .pc98BIOS, .appleIIROMs, .fmTownsROMs, .bbcMicroROMs, .x16ROM, .p2000tROMs, .bkROMs, .enterpriseROMs:
             return computerSystem.map(Computers.installedROMs(for:)) ?? []
         case .odyssey2BIOS: return ThirdBatchBIOS.installed(ThirdBatchBIOS.odyssey2.map(\.file))
         case .channelFBIOS: return ThirdBatchBIOS.installed(ThirdBatchBIOS.channelF.map(\.file))
@@ -295,6 +320,7 @@ enum SystemFile: String, CaseIterable, Identifiable {
         case .fdsBIOS: return file(Self.system.appending(path: "disksys.rom"))
         case .cdiBIOS: return ThirdBatchBIOS.installed(ThirdBatchBIOS.cdi)
         case .creatiVisionBIOS: return ThirdBatchBIOS.installed([ThirdBatchBIOS.creatiVision])
+        case .ti83ROM: return TI83ROM.installed
         }
     }
 
@@ -457,6 +483,11 @@ enum SystemFile: String, CaseIterable, Identifiable {
                     throw ImportError.wrongFile(String(format: "%@ isn't a CreatiVision BIOS. That dump is exactly 2 KB.".localized, url.lastPathComponent))
                 }
                 try Self.publish(Data(contentsOf: url), to: Self.system.appending(path: ThirdBatchBIOS.creatiVision))
+            case .ti83ROM:
+                guard let name = TI83ROM.name(for: url) else {
+                    throw ImportError.wrongFile(String(format: "%@ isn't a TI-83 ROM. A TI-83 Plus ROM is 512 KB, a Silver Edition's 2 MB and a TI-83's 256 KB.".localized, url.lastPathComponent))
+                }
+                try Self.publish(Data(contentsOf: url), to: TI83ROM.folder.appending(path: name))
             case .fdsBIOS:
                 guard Self.size(url) == 8 << 10 else {
                     throw ImportError.wrongFile(String(format: "%@ isn't the Disk System BIOS. That dump is exactly 8 KB.".localized, url.lastPathComponent))
@@ -518,7 +549,7 @@ enum SystemFile: String, CaseIterable, Identifiable {
                    !FileManager.default.fileExists(atPath: Computers.c64ROMURL(Computers.drive1541II).path) {
                     try Self.publish(data, to: Computers.c64ROMURL(Computers.drive1541II))
                 }
-            case .vic20ROMs, .c128ROMs, .plus4ROMs, .petROMs, .spectrumROMs, .atari8bitROMs, .atariSTTOS, .macROM, .x1ROM, .pc98BIOS, .appleIIROMs:
+            case .vic20ROMs, .c128ROMs, .plus4ROMs, .petROMs, .spectrumROMs, .atari8bitROMs, .atariSTTOS, .macROM, .x1ROM, .pc98BIOS, .appleIIROMs, .fmTownsROMs, .bbcMicroROMs, .x16ROM, .p2000tROMs, .bkROMs, .enterpriseROMs:
                 // By the core's own name, then the part number or a word in the name, then the size (Computers.romName).
                 guard let system = computerSystem, let rom = Computers.romName(for: url, system: system) else {
                     throw ImportError.wrongFile(String(format: "Kestrel Lab can't tell which %@ ROM %@ is. Name it as in the list (%@), then add it again.".localized,
@@ -600,9 +631,9 @@ enum SystemFile: String, CaseIterable, Identifiable {
         case .msxBIOS: for name in installed { try? fm.removeItem(at: Computers.msxROMFolder.appending(path: name)) }
         case .amigaKickstart: for name in installed { try? fm.removeItem(at: Self.system.appending(path: name)) }
         case .c64ROMs: for name in installed { try? fm.removeItem(at: Computers.c64ROMURL(name)) }
-        case .vic20ROMs, .c128ROMs, .plus4ROMs, .petROMs, .spectrumROMs, .atari8bitROMs, .atariSTTOS, .macROM, .x1ROM, .pc98BIOS, .appleIIROMs:
+        case .vic20ROMs, .c128ROMs, .plus4ROMs, .petROMs, .spectrumROMs, .atari8bitROMs, .atariSTTOS, .macROM, .x1ROM, .pc98BIOS, .appleIIROMs, .fmTownsROMs, .bbcMicroROMs, .x16ROM, .p2000tROMs, .bkROMs, .enterpriseROMs:
             if let system = computerSystem { Computers.removeROMs(for: system) }
-        case .odyssey2BIOS, .channelFBIOS, .scvBIOS, .cd32ROMs, .cdiBIOS, .creatiVisionBIOS:
+        case .odyssey2BIOS, .channelFBIOS, .scvBIOS, .cd32ROMs, .cdiBIOS, .creatiVisionBIOS, .ti83ROM:
             for name in installed { try? fm.removeItem(at: Self.system.appending(path: name)) }
         case .naomiBIOS: NaomiSets.removeAll()
         case .fdsBIOS: try? fm.removeItem(at: Self.system.appending(path: "disksys.rom"))
@@ -737,7 +768,8 @@ struct SystemFilesView: View {
     private let rightSystems: [GameSystem] = [.n3ds, .nds, .ps1, .saturn, .gba, .masterSystem, .gameGear, .pcEngine, .lynx, .arcade, .neoGeo, .neoGeoCD,
                                               .intellivision, .colecoVision, .atari5200, .atari7800, .pcfx, .pokemonMini, .msx, .c64, .amiga,
                                               .pet, .appleII, .atari8bit, .vic20, .zxSpectrum, .x1, .pc98, .plus4, .mac, .c128, .atariST,
-                                              .channelF, .odyssey2, .superCassetteVision, .cd32, .naomi, .nes, .cdi, .creatiVision]
+                                              .channelF, .odyssey2, .superCassetteVision, .cd32, .naomi, .nes, .cdi, .creatiVision,
+                                              .fmTowns, .bbcMicro, .commanderX16, .p2000t, .bk, .enterprise, .ti83]
 
     var body: some View {
         AdaptiveForm {

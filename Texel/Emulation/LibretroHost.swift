@@ -41,14 +41,21 @@ extension LibretroCore.Kind {
     var usesHardwareRender: Bool { self == .armsx2 || self == .ppsspp || self == .dolphin || self == .azahar }
 
     /// Cores that open the game file themselves. Their content is too large to load into memory first.
-    var needsFullPath: Bool { self == .flycast || self == .vita || self == .mesen || self == .clownmdemu || self == .pceFast || self == .ngp || self == .pcsx || self == .armsx2 || self == .ppsspp || self == .play || self == .dolphin || self == .azahar
+    /// The extras batch (ExtrasBatch.swift): the BK reads its game from memory; PD777, DICE and Game Music Emu open theirs.
+    var needsFullPath: Bool {
+        if Self.extrasInMemory.contains(self) { return false }
+        return Self.extrasFullPath.contains(self) || opensGameFile
+    }
+
+    private var opensGameFile: Bool { self == .flycast || self == .vita || self == .mesen || self == .clownmdemu || self == .pceFast || self == .ngp || self == .pcsx || self == .armsx2 || self == .ppsspp || self == .play || self == .dolphin || self == .azahar
         || self == .beetleSaturn || self == .yabause || self == .mame || self == .geolith || self == .freeintv || self == .pcfx || isComputer
         || Self.thirdBatchFullPath.contains(self) || isEngine }
 
     /// Cores whose console has a touch screen inside the game picture: touches on the picture reach the
     /// core as the libretro pointer device.
     /// ScummVM's mouse is the finger too: a tap on the picture clicks there (Engines.optionDefaults).
-    var usesPointer: Bool { self == .melonds || self == .azahar || self == .dolphin || self == .vita || self == .scummvm }
+    /// Numero's calculator keys are on its picture: a tap presses the key under the finger.
+    var usesPointer: Bool { self == .melonds || self == .azahar || self == .dolphin || self == .vita || self == .scummvm || self == .numero }
 
     /// Where the core centres its pointer on the picture and how far half its range reaches. Measured for
     /// Dolphin on Super Mario Galaxy's file select: with the sensor bar "below the TV" the centre sits low

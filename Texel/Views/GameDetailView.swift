@@ -887,6 +887,8 @@ struct GameDetailView: View {
         // The fourth batch: zcdi runs the CD-i's own BIOS, JollyCV the CreatiVision's.
         case .cdi: return Set(SystemFile.cdiBIOS.installed).isDisjoint(with: ["cdi200.rom", "cdi220b.rom"]) ? .cdiBIOS : nil
         case .creatiVision: return SystemFile.creatiVisionBIOS.installed.isEmpty ? .creatiVisionBIOS : nil
+        // The extras batch: Numero runs the player's own TI-83 ROM.
+        case .ti83: return SystemFile.ti83ROM.installed.isEmpty ? .ti83ROM : nil
         default: return nil
         }
     }

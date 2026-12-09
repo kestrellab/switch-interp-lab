@@ -3,6 +3,8 @@ import SwiftUI
 /// Settings → Adding games: which files each console takes, and which need keys, a BIOS or firmware.
 /// The facts here were checked on an iPhone 18 Pro (28 Nov 2026); keep them in step with `SystemFile` and `RomIdentifier`.
 struct AddingGamesGuide: View {
+    @Environment(AppModel.self) private var app
+
     private struct Console: Identifiable {
         let system: GameSystem
         let files: String
@@ -140,6 +142,30 @@ struct AddingGamesGuide: View {
         Console(system: .microW8, files: "UW8", needs: "Nothing."),
         Console(system: .gameTank, files: "GTR", needs: "Nothing."),
         Console(system: .uxn, files: "ROM (pick Uxn with Change system)", needs: "Nothing. Programs that need a mouse or keyboard won't be playable with the pad."),
+        // The extras batch.
+        Console(system: .fmTowns, files: "CUE, CHD, ISO discs; D77, D88, HDM, XDF, MFM floppies; M3U for several discs",
+                needs: "Your own FM Towns ROMs: FMT_SYS.ROM, FMT_DOS.ROM, FMT_FNT.ROM and FMT_DIC.ROM (Kestrel Lab doesn't include them). Drag on the picture to move the mouse."),
+        Console(system: .bbcMicro, files: "SSD, DSD discs", needs: "Your own BBC Micro ROMs: MOS 1.20, BASIC II and the 1770 DFS (os12.rom, basic2.rom, dfs226.rom). Discs start by themselves."),
+        Console(system: .commanderX16, files: "PRG programs, IMG SD card images, CRT cartridges (pick Commander X16 with Change system)",
+                needs: "rom.bin from an x16-rom release you downloaded yourself (it isn't all free software, so Kestrel Lab doesn't include it)."),
+        Console(system: .pcXT, files: "IMG bootable floppy or hard disk images (pick IBM PC/XT with Change system)",
+                needs: "Nothing: the engine has its own free BIOS. The disk has to boot by itself (a DOS of your own, or FreeDOS)."),
+        Console(system: .p2000t, files: "CAS tapes (pick Philips P2000T with Change system)", needs: "Your own P2000T monitor ROM and BASIC cartridge (P2000ROM.bin, BASIC.bin)."),
+        Console(system: .bk, files: "BIN programs, IMG, DSK, BKD disks (pick Elektronika BK with Change system)",
+                needs: "Your own BK ROMs: MONIT10.ROM with FOCAL10.ROM (BK-0010) or BASIC10.ROM (BK-0010.01); the disk models need DISK_327.ROM. Pick the model per game."),
+        Console(system: .enterprise, files: "TAP, DTF tapes; COM, TRN, 128 programs; IMG, DSK disks",
+                needs: "Your own Enterprise ROMs: EXOS 2.1 and IS-BASIC 2.1 (exos21.rom, basic21.rom), and EXDOS (exdos13.rom) for disks."),
+        Console(system: .cassetteVision, files: "BIN777 programs with their PTN777 pattern file beside them", needs: "Nothing."),
+        Console(system: .ti83, files: "8XP, 8XK, 8XG programs, apps and groups",
+                needs: "The ROM from your own TI-83 or TI-83 Plus. Tap the calculator's keys on the picture."),
+        Console(system: .dice, files: "DMY launchers (the games with no ROM: Pong, Breakout and more, added with Add the free games); ZIP for the games that have ROMs",
+                needs: "Nothing for the games with no ROM. The few with ROMs need MAME's ROM set from your own board."),
+        Console(system: .doom3, files: "The Doom 3 folder, or a ZIP of it, with base/pak000.pk4 to pak004.pk4 (and d3xp for Resurrection of Evil)",
+                needs: "Nothing. The left stick moves, the right stick looks; R2 fires. Save from the game's menu."),
+        Console(system: .quake2, files: "The Quake II folder, or a ZIP of it, with baseq2/pak0.pak (xatrix, rogue or zaero beside it for the mission packs)",
+                needs: "Nothing. Pick a mission pack per game in Game settings. The left stick moves, the right stick looks; R2 fires. Save from the game's menu."),
+        Console(system: .freeGames, files: "Mr. Boom, Jump 'n Bump, Craft and 2048, built into Kestrel Lab: tap Add the free games", needs: "Nothing."),
+        Console(system: .gameMusic, files: "NSF, NSFE, SPC, GBS, HES, KSS, AY, SAP, GYM, VGM, VGZ", needs: "Nothing. L and R change tracks."),
     ]
 
     /// Consoles Kestrel Lab can't run yet, and why, so players know they aren't missing a setting.
@@ -156,6 +182,18 @@ struct AddingGamesGuide: View {
                 step(3, "Tap + in the library", "Choose Add games, pick one or more files, and Kestrel Lab files each one under its console with its artwork. When a file type is shared by several consoles and the file doesn't say which it is for, the game shows Check the console: pick the right one from its console menu.")
             } header: {
                 Text("Adding a game")
+            }
+            Section {
+                Button {
+                    // Add games opens from the library, so Settings closes first.
+                    let launchers = FreeGames.launchers()
+                    app.showSettings = false
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { app.importGames(launchers) }
+                } label: {
+                    Label("Add the free games", systemImage: "gift")
+                }
+            } footer: {
+                Text("Mr. Boom, Jump 'n Bump, Craft, 2048 and DICE's discrete-logic games (Pong, Breakout and more) are free software built into Kestrel Lab. This adds them to the library.")
             }
             Section {
                 NavigationLink { SystemFilesView() } label: { Label("System files", systemImage: "key") }

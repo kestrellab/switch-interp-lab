@@ -119,6 +119,8 @@ extension ScreenshotMode {
         case .c128: (384, 272, 4.0 / 3, 16, 0.2)
         case .atariST: (640, 400, 4.0 / 3, 0, 1)
         case .channelF, .odyssey2, .gameAndWatch, .vectrex, .superCassetteVision, .superGrafx, .supervision, .megaDuck, .cd32, .naomi, .atomiswave, .pico8, .tic80, .wasm4, .lowResNX, .arduboy, .uzebox, .vircon32, .lutro, .chip8, .cdi, .creatiVision, .myVision, .vmu, .hyperScan, .playdia, .microW8, .gameTank, .uxn: system.thirdBatchPicture
+        // The extras batch (ExtrasBatch.swift).
+        case .fmTowns, .bbcMicro, .commanderX16, .pcXT, .p2000t, .bk, .enterprise, .cassetteVision, .ti83, .dice, .doom3, .quake2, .freeGames, .gameMusic: system.extrasPicture
         // Game engines.
         case .scummvm: (320, 200, 4.0 / 3, 0, 20)
         case .doom: (320, 200, 4.0 / 3, 0, 12)

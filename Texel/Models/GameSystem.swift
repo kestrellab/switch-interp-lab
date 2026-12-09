@@ -44,14 +44,22 @@ enum GameSystem: String, Codable, CaseIterable, Identifiable {
     /// Cave Story (NXEngine) and RPG Maker 2000/2003 (EasyRPG Player). The player brings the game's data files.
     case scummvm, doom, quake, wolf3d, caveStory, rpgMaker
 
+    // MARK: The extras batch (ExtrasBatch.swift)
+    /// Home computers (FM Towns, BBC Micro, Commander X16, IBM PC/XT, P2000T, Elektronika BK, Enterprise), Epoch's
+    /// Cassette Vision, the TI-83 and DICE's discrete-logic arcade games, placed in the tabs by release; then Doom 3,
+    /// Quake II, the free games and game music with the engines.
+    case fmTowns, bbcMicro, commanderX16, pcXT, p2000t, bk, enterprise
+    case cassetteVision, ti83, dice
+    case doom3, quake2, freeGames, gameMusic
+
     /// Game engines: the game is its own data files, played on a re-creation of its engine.
-    var isEngine: Bool { [.scummvm, .doom, .quake, .wolf3d, .caveStory, .rpgMaker].contains(self) }
+    var isEngine: Bool { [.scummvm, .doom, .quake, .wolf3d, .caveStory, .rpgMaker].contains(self) || GameSystem.extrasEngines.contains(self) }
     /// Home computers: a keyboard (on screen or attached), disks to change, and for some a mouse.
     var isComputer: Bool { [.msx, .c64, .amiga, .dos].contains(self) || GameSystem.secondComputers.contains(self) }
-    static let secondComputers: Set<GameSystem> = [.pet, .appleII, .atari8bit, .vic20, .zx81, .zxSpectrum, .x1, .pc98, .amstradCPC, .plus4,
-                                                   .mac, .c128, .atariST]
+    static let secondComputers: Set<GameSystem> = Set<GameSystem>([.pet, .appleII, .atari8bit, .vic20, .zx81, .zxSpectrum, .x1, .pc98, .amstradCPC, .plus4,
+                                                   .mac, .c128, .atariST]).union(extrasComputers)
     /// Computers whose games are played with a mouse as often as a joystick: a drag on the picture moves it.
-    var usesMouse: Bool { self == .amiga || self == .dos || self == .atariST || self == .mac || self == .pc98 }
+    var usesMouse: Bool { self == .amiga || self == .dos || self == .atariST || self == .mac || self == .pc98 || self == .fmTowns }
     /// Systems with a keyboard, on screen or attached: the computers, and ScummVM, whose games ask for names and save
     /// titles and take keys of their own.
     var hasKeyboard: Bool { isComputer || self == .scummvm }
@@ -72,6 +80,8 @@ enum GameSystem: String, Codable, CaseIterable, Identifiable {
         case .channelF, .odyssey2, .vectrex, .superCassetteVision, .superGrafx, .cd32, .naomi, .atomiswave, .uzebox, .pico8, .lutro: 2
         case .tic80, .wasm4, .vircon32: 4
         case .cdi, .creatiVision, .hyperScan, .microW8, .gameTank: 2
+        case .cassetteVision, .dice, .commanderX16, .enterprise, .bbcMicro, .fmTowns: 2
+        case .freeGames: 4
         default: 1
         }
     }
@@ -143,6 +153,7 @@ enum GameSystem: String, Codable, CaseIterable, Identifiable {
         case .c128: "Commodore 128"
         case .atariST: "Atari ST"
         case .channelF, .odyssey2, .gameAndWatch, .vectrex, .superCassetteVision, .superGrafx, .supervision, .megaDuck, .cd32, .naomi, .atomiswave, .pico8, .tic80, .wasm4, .lowResNX, .arduboy, .uzebox, .vircon32, .lutro, .chip8, .cdi, .creatiVision, .myVision, .vmu, .hyperScan, .playdia, .microW8, .gameTank, .uxn: thirdBatchName
+        case .fmTowns, .bbcMicro, .commanderX16, .pcXT, .p2000t, .bk, .enterprise, .cassetteVision, .ti83, .dice, .doom3, .quake2, .freeGames, .gameMusic: extrasName
         }
     }
 
@@ -212,6 +223,7 @@ enum GameSystem: String, Codable, CaseIterable, Identifiable {
         case .c128: "C128"
         case .atariST: "ST"
         case .channelF, .odyssey2, .gameAndWatch, .vectrex, .superCassetteVision, .superGrafx, .supervision, .megaDuck, .cd32, .naomi, .atomiswave, .pico8, .tic80, .wasm4, .lowResNX, .arduboy, .uzebox, .vircon32, .lutro, .chip8, .cdi, .creatiVision, .myVision, .vmu, .hyperScan, .playdia, .microW8, .gameTank, .uxn: thirdBatchTag
+        case .fmTowns, .bbcMicro, .commanderX16, .pcXT, .p2000t, .bk, .enterprise, .cassetteVision, .ti83, .dice, .doom3, .quake2, .freeGames, .gameMusic: extrasTag
         }
     }
 
@@ -220,10 +232,12 @@ enum GameSystem: String, Codable, CaseIterable, Identifiable {
     var colors: [Color] {
         // The game engines: one muted family of their own (the vivid hues all belong to consoles, computers and fantasy
         // consoles).
-        if let hue = GameSystem.engineHues[self] {
+        if let hue = GameSystem.engineHues[self] ?? GameSystem.extrasEngineHues[self] {
             return [Color(hue: hue, saturation: 0.30, brightness: 0.92), Color(hue: min(hue + 0.05, 1), saturation: 0.50, brightness: 0.42)]
         }
-        let hue = GameSystem.computerHues[self] ?? GameSystem.fantasyHues[self] ?? 0.47 + 0.48 * (GameSystem.hueIndex[self] ?? 0) / Double(GameSystem.firstConsoles.count - 1)
+        let familyHue: Double? = GameSystem.computerHues[self] ?? GameSystem.extrasComputerHues[self] ?? GameSystem.fantasyHues[self]
+        let arcHue: Double = 0.47 + 0.48 * (GameSystem.hueIndex[self] ?? 0) / Double(GameSystem.firstConsoles.count - 1)
+        let hue = familyHue ?? arcHue
         return [
             Color(hue: hue, saturation: 0.62, brightness: 1.0),
             Color(hue: min(hue + 0.07, 1), saturation: 0.86, brightness: 0.50),
@@ -251,7 +265,7 @@ enum GameSystem: String, Codable, CaseIterable, Identifiable {
         }
         for system in GameSystem.allCases {
             // Placed by hand below, so adding it moved no other console's colour.
-            if system == .jaguar || GameSystem.secondBatch.contains(system) || GameSystem.thirdBatch.contains(system) { continue }
+            if system == .jaguar || GameSystem.secondBatch.contains(system) || GameSystem.thirdBatch.contains(system) || GameSystem.extrasBatch.contains(system) { continue }
             // The computers have their own warm hues (below), off the consoles' arc, and so do the fantasy consoles.
             if system.isComputer || system.isFantasy { continue }
             // So do the game engines (below).
@@ -271,6 +285,7 @@ enum GameSystem: String, Codable, CaseIterable, Identifiable {
             if let low = result[after], let high = result[before] { result[system] = low + (high - low) * place }
         }
         GameSystem.placeThirdBatchHues(&result)
+        GameSystem.placeExtrasHues(&result)
         return result
     }()
 
@@ -307,6 +322,7 @@ enum GameSystem: String, Codable, CaseIterable, Identifiable {
         case .msx, .c64, .amiga, .dos: 0.71
         case .pet, .appleII, .atari8bit, .vic20, .zx81, .zxSpectrum, .x1, .pc98, .amstradCPC, .plus4, .mac, .c128, .atariST: 0.71
         case .channelF, .odyssey2, .gameAndWatch, .vectrex, .superCassetteVision, .superGrafx, .supervision, .megaDuck, .cd32, .naomi, .atomiswave, .pico8, .tic80, .wasm4, .lowResNX, .arduboy, .uzebox, .vircon32, .lutro, .chip8, .cdi, .creatiVision, .myVision, .vmu, .hyperScan, .playdia, .microW8, .gameTank, .uxn: thirdBatchBoxAspect
+        case .fmTowns, .bbcMicro, .commanderX16, .pcXT, .p2000t, .bk, .enterprise, .cassetteVision, .ti83, .dice, .doom3, .quake2, .freeGames, .gameMusic: extrasBoxAspect
         // Big-box PC games, upright.
         case .scummvm, .doom, .quake, .wolf3d, .caveStory, .rpgMaker: 0.71
         }
@@ -315,7 +331,7 @@ enum GameSystem: String, Codable, CaseIterable, Identifiable {
     /// Mini vMac (the Macintosh) can't save states. Nor can ScummVM, TyrQuake, NXEngine or EasyRPG Player: their games
     /// save in their own menus.
     var supportsSaveStates: Bool { self != .wiiu && self != .vita && self != .nintendoSwitch && self != .mac && !GameSystem.withoutStates.contains(self)
-        && ![.scummvm, .quake, .caveStory, .rpgMaker].contains(self) }
+        && !GameSystem.extrasWithoutStates.contains(self) && ![.scummvm, .quake, .caveStory, .rpgMaker].contains(self) }
 
     /// Continuous capture is enabled only on lightweight cores. New cores start with it off.
     var supportsRewind: Bool {
@@ -380,12 +396,13 @@ extension GameSystem {
 
     /// Every system in tab order: `allCases` with each later addition moved to its place in release order.
     static let tabOrder: [GameSystem] = {
-        var order = allCases.filter { !secondBatch.contains($0) && !thirdBatch.contains($0) }
+        var order = allCases.filter { !secondBatch.contains($0) && !thirdBatch.contains($0) && !extrasPlaced.contains($0) }
         for (system, follows) in secondBatchFollows {
             let index = order.firstIndex(of: follows).map { $0 + 1 } ?? order.count
             order.insert(system, at: index)
         }
         placeThirdBatch(in: &order)
+        placeExtras(in: &order)
         return order
     }()
 }
