@@ -112,6 +112,8 @@ struct OpenSourceComponent: Identifiable, Hashable {
               sourceURL: "https://github.com/libretro/libretro-handy", frameworkName: "handy_libretro"),
         .init(id: "stella", name: "Stella", role: "Atari 2600 core", license: "GPL-2.0-or-later",
               sourceURL: "https://github.com/stella-emu/stella", frameworkName: "stella_libretro"),
+        .init(id: "virtualjaguar", name: "Virtual Jaguar", role: "Atari Jaguar core", license: "GPL-3.0",
+              sourceURL: "https://github.com/libretro/virtualjaguar-libretro", frameworkName: "virtualjaguar_libretro"),
         .init(id: "mame", name: "MAME", role: "Arcade core (libretro port, chosen drivers)", license: "GPL-2.0-or-later",
               sourceURL: "https://github.com/libretro/mame", frameworkName: "mame_libretro"),
         .init(id: "geolith", name: "Geolith", role: "Neo Geo and Neo Geo CD core", license: "BSD-3-Clause",

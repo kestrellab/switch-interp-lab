@@ -33,6 +33,8 @@ struct AddingGamesGuide: View {
         Console(system: .wonderSwan, files: "WS, WSC", needs: "Nothing."),
         Console(system: .virtualBoy, files: "VB, VBOY", needs: "Nothing. Games show flat, one eye's picture, in the console's red."),
         Console(system: .lynx, files: "LNX, LYX", needs: "Nothing. A boot ROM from your own Lynx (lynxboot.img) is used when you add it."),
+        Console(system: .jaguar, files: "J64, JAG (a .rom, .abs or .bin can be moved here with Change system)",
+                needs: "Nothing: the engine has its own stand-in BIOS. Cartridges only, not the Jaguar CD. The keypad is the keypad button at the top of the screen."),
         Console(system: .atari2600, files: "A26 (a .bin can be moved here with Change system)", needs: "Nothing."),
         Console(system: .pcEngine, files: "PCE; BIN/CUE, CHD, CCD/IMG for CD-ROM² games", needs: "Nothing for HuCards. CD-ROM² games need a System Card from your own console (syscard3.pce)."),
         Console(system: .segaCD, files: "BIN/CUE, CHD, ISO", needs: "Nothing: the engine has its own stand-in BIOS. Its Sega CD support is still incomplete, so some games may not work."),

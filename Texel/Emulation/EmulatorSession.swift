@@ -173,6 +173,8 @@ private let inputStateCallback: RetroInputState = { port, device, index, id in
     }
     if device == RetroDevice.analog { return input.axis(stick: index, axis: id) }
     if device == RetroDevice.pointer { return session.usesPointer && index == 0 ? input.pointerValue(id: id) : 0 }
+    // Only the Jaguar's on-screen keypad presses keys; with it closed (and on every other console) nothing is down.
+    if device == RetroDevice.keyboard { return input.keypadKey(id) }
     // Device 1 is the standard joypad.
     guard device == RetroDevice.joypad else { return 0 }
     if id == RetroDevice.joypadMask { return Int16(truncatingIfNeeded: input.current) }

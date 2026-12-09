@@ -116,6 +116,11 @@ extension GameSystem {
         // Handy: A, B, the two option buttons on L and R, Start is Pause.
         case .lynx:
             [(.a, "A"), (.b, "B"), (.l, "Option 1"), (.r, "Option 2"), (.start, "Pause")]
+        // Virtual Jaguar (libretro.c): A, B and C on libretro A, B and Y; Select is Pause and Start is Option; X, L, R, L2, R2,
+        // L3 and R3 are keypad 0 to 6. The whole keypad is also on screen (the keypad button while playing).
+        case .jaguar:
+            [(.a, "A"), (.b, "B"), (.y, "C"), (.select, "Pause"), (.start, "Option"), (.x, "Keypad 0"), (.l, "Keypad 1"),
+             (.r, "Keypad 2"), (.l2, "Keypad 3"), (.r2, "Keypad 4"), (.l3, "Keypad 5"), (.r3, "Keypad 6")]
         // Beetle NeoPop: libretro B is the console's A, A its B, Start its Option.
         case .ngp:
             [(.b, "A"), (.a, "B"), (.start, "Option")]
@@ -177,7 +182,7 @@ extension GameSystem {
 
     /// Consoles without sticks whose cores still need L2, R2, L3 and R3 apart from L and R (the 2600's switches, the
     /// WonderSwan's Y pad, the Virtual Boy's right-hand d-pad). The left stick keeps working as the d-pad on them.
-    var keepsTriggersApart: Bool { hasExtendedPad || [.atari2600, .wonderSwan, .virtualBoy].contains(self) }
+    var keepsTriggersApart: Bool { hasExtendedPad || [.atari2600, .wonderSwan, .virtualBoy, .jaguar].contains(self) }
 
     func padButtonName(_ button: RetroPad?) -> String {
         guard let button else { return "Nothing" }

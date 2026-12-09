@@ -124,6 +124,10 @@ struct PadStyle: Identifiable, Equatable {
             // The CX40 joystick and the wood-grain console: black, with the red fire button and silver switches.
             return make(shell: [0x2A2522, 0x13100E], corner: 20, dpad: 0x1C1C1E, face: 0xC8312B, key: 0x8E8F95, keyText: 0x1E1E22,
                         label: 0xE0B77A)
+        case .jaguar:
+            // The Jaguar pad: black, black C B A buttons with pale letters, grey PAUSE and OPTION, red print.
+            return make(shell: [0x26262A, 0x0D0D0F], corner: 50, dpad: 0x1C1C1F, face: 0x1F1F22, faceText: 0xD9DADF,
+                        key: 0x5A5B61, keyText: 0xEDEDF0, label: 0xD8392F)
         case .virtualBoy:
             // The Virtual Boy pad: dark grey, black d-pads, grey A and B, red print.
             return make(shell: [0x35363B, 0x18191C], corner: 40, dpad: 0x17171A, face: 0x55565C, faceText: 0xEDEDF0, key: 0x232327,
@@ -208,6 +212,7 @@ struct PadStyle: Identifiable, Equatable {
         case .pcEngine: "Classic White"
         case .atari2600: "Wood Grain"
         case .lynx: "Carbon Black"
+        case .jaguar: "Carbon Black"
         case .virtualBoy: "Carbon Black"
         case .ngp: "Carbon Black"
         case .wonderSwan: "Pearl White"
@@ -570,6 +575,15 @@ struct PadSpec {
                 leftShoulders: [Key(label: "Diff A", pad: .l), Key(label: "Diff B", pad: .l2)],
                 rightShoulders: [Key(label: "Diff B", pad: .r2), Key(label: "Diff A", pad: .r)],
                 keys: [Key(label: "Select", pad: .select), Key(label: "Reset", pad: .start)])
+        case .jaguar:
+            // C, B and A in a row rising to the right, as on the pad; Pause and Option between the grips. The keypad is the
+            // keypad button at the top of the screen (JaguarKeypad).
+            return PadSpec(
+                faces: [
+                    Face(label: "C", pad: .y, x: -58, y: 24, size: 56), Face(label: "B", pad: .b, x: 0, y: -8, size: 56),
+                    Face(label: "A", pad: .a, x: 58, y: -20, size: 56),
+                ],
+                keys: [Key(label: "Pause", pad: .select), Key(label: "Option", pad: .start)])
         case .virtualBoy:
             // B and A low on the right; the right-hand d-pad above them, as four small arrows.
             return PadSpec(

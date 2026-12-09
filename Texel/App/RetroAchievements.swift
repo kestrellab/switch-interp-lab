@@ -110,6 +110,8 @@ final class RetroAchievements {
         case .virtualBoy: 28
         case .ngp: 14
         case .atari2600: 25
+        // Cartridges only (.j64, .jag): the whole file's MD5, as rcheevos hashes the Jaguar.
+        case .jaguar: 17
         case .wonderSwan: 53
         case .dreamcast: 40
         case .psp: 41
@@ -120,7 +122,7 @@ final class RetroAchievements {
         }
     }
 
-    static let supportedSystems: [GameSystem] = [.atari2600, .nes, .sg1000, .masterSystem, .snes, .pcEngine, .gb, .lynx, .gameGear, .virtualBoy, .gbc, .ngp, .wonderSwan, .gba, .genesis, .segaCD, .saturn, .n64, .ps1, .nds, .psp, .dreamcast, .neoGeoCD]
+    static let supportedSystems: [GameSystem] = [.atari2600, .nes, .sg1000, .masterSystem, .snes, .pcEngine, .gb, .lynx, .jaguar, .gameGear, .virtualBoy, .gbc, .ngp, .wonderSwan, .gba, .genesis, .segaCD, .saturn, .n64, .ps1, .nds, .psp, .dreamcast, .neoGeoCD]
 
     private init() {
         kra_init(Self.send, Self.event)

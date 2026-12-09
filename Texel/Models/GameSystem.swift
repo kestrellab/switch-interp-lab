@@ -2,7 +2,7 @@ import SwiftUI
 
 /// Every console Texel organises games for. Order is release order and drives tab order.
 enum GameSystem: String, Codable, CaseIterable, Identifiable {
-    case atari2600, nes, sg1000, masterSystem, snes, pcEngine, genesis, segaCD, gb, lynx, gameGear, virtualBoy, gbc, ngp, wonderSwan, n64, saturn, ps1, gba, ps2, gamecube, nds, psp, wii, n3ds, vita,
+    case atari2600, nes, sg1000, masterSystem, snes, pcEngine, genesis, segaCD, gb, lynx, jaguar, gameGear, virtualBoy, gbc, ngp, wonderSwan, n64, saturn, ps1, gba, ps2, gamecube, nds, psp, wii, n3ds, vita,
          wiiu, dreamcast, nintendoSwitch
     /// Arcade boards (MAME). Not a console, so it comes after them.
     case arcade
@@ -18,7 +18,7 @@ enum GameSystem: String, Codable, CaseIterable, Identifiable {
         switch self {
         case .wiiu: 5 // One Wii U GamePad and up to four Pro Controllers.
         case .dreamcast, .gamecube, .wii, .n64: 4
-        case .atari2600, .nes, .sg1000, .masterSystem, .snes, .pcEngine, .genesis, .segaCD, .saturn, .ps1, .ps2, .arcade, .neoGeo, .neoGeoCD: 2
+        case .atari2600, .nes, .sg1000, .masterSystem, .snes, .pcEngine, .genesis, .segaCD, .jaguar, .saturn, .ps1, .ps2, .arcade, .neoGeo, .neoGeoCD: 2
         default: 1
         }
     }
@@ -34,6 +34,7 @@ enum GameSystem: String, Codable, CaseIterable, Identifiable {
         case .gameGear: "Game Gear"
         case .atari2600: "Atari 2600"
         case .lynx: "Lynx"
+        case .jaguar: "Jaguar"
         case .virtualBoy: "Virtual Boy"
         case .ngp: "Neo Geo Pocket"
         case .wonderSwan: "WonderSwan"
@@ -72,6 +73,7 @@ enum GameSystem: String, Codable, CaseIterable, Identifiable {
         case .gameGear: "GG"
         case .atari2600: "2600"
         case .lynx: "LYNX"
+        case .jaguar: "JAG"
         case .virtualBoy: "VB"
         case .ngp: "NGP"
         case .wonderSwan: "WS"
@@ -130,6 +132,8 @@ enum GameSystem: String, Codable, CaseIterable, Identifiable {
             waiting = []
         }
         for system in GameSystem.allCases {
+            // Placed by hand below, so adding it moved no other console's colour.
+            if system == .jaguar { continue }
             guard let index = GameSystem.firstConsoles.firstIndex(of: system) else { waiting.append(system); continue }
             spread(upTo: Double(index))
             result[system] = Double(index)
@@ -138,6 +142,8 @@ enum GameSystem: String, Codable, CaseIterable, Identifiable {
         // Systems after the last first console (Arcade, then the Neo Geo) step on by half a place each, so adding one
         // there never moves the ones before it.
         for (offset, system) in waiting.enumerated() { result[system] = previous + 0.5 * Double(offset + 1) }
+        // The Jaguar sits in its tab place, between the Lynx and the Game Gear (between the Game Boy and Game Boy Color).
+        if let lynx = result[.lynx], let gameGear = result[.gameGear] { result[.jaguar] = (lynx + gameGear) / 2 }
         return result
     }()
 
@@ -149,7 +155,7 @@ enum GameSystem: String, Codable, CaseIterable, Identifiable {
         case .nds, .n3ds: 1.1
         case .lynx, .ngp, .wonderSwan: 0.78
         case .psp, .nintendoSwitch: 0.58
-        case .atari2600, .nes, .sg1000, .masterSystem, .gameGear, .virtualBoy, .genesis, .saturn, .ps2, .gamecube, .wii, .vita, .wiiu: 0.71
+        case .atari2600, .nes, .sg1000, .masterSystem, .gameGear, .virtualBoy, .jaguar, .genesis, .saturn, .ps2, .gamecube, .wii, .vita, .wiiu: 0.71
         // Arcade art is the game's flyer, upright like a box.
         case .arcade: 0.71
         // AES cartridge boxes are upright; Neo Geo CD games came in CD cases.

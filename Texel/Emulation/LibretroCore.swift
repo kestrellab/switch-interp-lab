@@ -108,6 +108,8 @@ final class LibretroCore {
         case handy = "handy_libretro"
         /// Atari 2600: Stella.
         case stella = "stella_libretro"
+        /// Atari Jaguar cartridges: Virtual Jaguar, with its own HLE BIOS (no BIOS file needed).
+        case virtualJaguar = "virtualjaguar_libretro"
         /// Virtual Boy: Beetle VB.
         case vb = "mednafen_vb_libretro"
         /// SG-1000, Master System and Game Gear.
@@ -166,6 +168,7 @@ final class LibretroCore {
             case .wonderSwan: .wswan
             case .lynx: .handy
             case .atari2600: .stella
+            case .jaguar: .virtualJaguar
             case .virtualBoy: .vb
             case .sg1000, .masterSystem, .gameGear: .gearsystem
             case .psp: .ppsspp

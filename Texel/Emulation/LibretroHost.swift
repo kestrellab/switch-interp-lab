@@ -27,6 +27,8 @@ enum RetroDevice {
     static let joypad: UInt32 = 1
     static let analog: UInt32 = 5
     static let pointer: UInt32 = 6
+    /// The keyboard; Virtual Jaguar reads the Jaguar keypad from its number row (`GameInput.keypadKey`).
+    static let keyboard: UInt32 = 3
     static let joypadMask: UInt32 = 256
 }
 
@@ -52,7 +54,7 @@ extension LibretroCore.Kind {
 
     /// Cores whose picture is not square-pixelled: the frame is shown at the aspect ratio the core
     /// reports (4:3 or 16:9 for a 640 x 528 Wii frame) instead of at its pixel size.
-    var usesReportedAspect: Bool { [.flycast, .dolphin, .mesen, .mesens, .pcsx, .clownmdemu, .mupen, .beetleSaturn, .yabause, .gearsystem, .pceFast, .ngp, .wswan, .handy, .stella, .vb, .mame, .geolith].contains(self) }
+    var usesReportedAspect: Bool { [.flycast, .dolphin, .mesen, .mesens, .pcsx, .clownmdemu, .mupen, .beetleSaturn, .yabause, .gearsystem, .pceFast, .ngp, .wswan, .handy, .stella, .vb, .mame, .geolith, .virtualJaguar].contains(self) }
 
     /// The device to plug into port 1 with `retro_set_controller_port_device`, for cores that start with
     /// nothing connected. Nil leaves the core's own default.
@@ -100,6 +102,16 @@ extension LibretroCore.Kind {
             // and the default button order (1 to 6 on B, A, Y, X, L, R), which the on-screen layout labels.
             return ["mame_rotation_mode": "internal", "mame_softlists_enable": "disabled", "mame_mouse_enable": "disabled",
                     "mame_buttons_profiles": "disabled", "mame_cheats_enable": "disabled", "mame_boot_to_osd": "disabled"]
+        case .virtualJaguar:
+            // Speed first: the core's HLE BIOS (no boot animation, never a BIOS file), the Fast blitter (the older one: much
+            // cheaper than the Accurate one, which a few games need), and none of the per-title enhancements that render
+            // at 2x or in true colour. RISC idle-loop skipping stays on (the core's default; bit-exact). The crash watchdog
+            // only writes to the log. Frameskip stays off: this frontend reports no audio buffer state for it to use.
+            return ["virtualjaguar_bios": "disabled", "virtualjaguar_usefastblitter": "enabled",
+                    "virtualjaguar_risc_idle_skip": "enabled", "virtualjaguar_enhancement_profile": "performance",
+                    "virtualjaguar_internal_resolution": "1x", "virtualjaguar_true_color": "disabled",
+                    "virtualjaguar_crash_detect": "disabled", "virtualjaguar_frameskip": "disabled",
+                    "virtualjaguar_alt_inputs": "disabled"]
         case .yabause:
             // Yabause only runs when System has no Saturn BIOS, and then it starts its built-in stand-in BIOS by itself
             // (libretro.c). Forcing that BIOS is left off, the core's default.

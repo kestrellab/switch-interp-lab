@@ -129,6 +129,8 @@ struct PlayerView: View {
     @State private var menuHold: DispatchWorkItem?
     @State private var showRewind = false
     @State private var showQuickRewind = false
+    /// The Jaguar's on-screen keypad (JaguarKeypad), opened from the keypad button.
+    @State private var showJaguarKeypad = false
     @State private var hingeClosed: Bool?
     @State private var hingePartiallyOpen = false
     /// Texel shares a landscape screen with another app (Split View on an iPad or the open iPhone Duo).
@@ -497,6 +499,17 @@ struct PlayerView: View {
                         .background(.black.opacity(0.5), in: Capsule())
                 }
                 Spacer()
+                if game.system == .jaguar {
+                    Button { showJaguarKeypad.toggle() } label: {
+                        Image(systemName: showJaguarKeypad ? "circle.grid.3x3.fill" : "circle.grid.3x3")
+                            .font(.system(size: 15, weight: .bold))
+                            .frame(width: 40, height: 40)
+                            .background(.black.opacity(0.45), in: Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(showJaguarKeypad ? "Hide keypad" : "Show keypad")
+                    .accessibilityIdentifier("jaguar.keypad.toggle")
+                }
                 if pad.isConnected, game.system.rewindAvailable {
                     Button(action: openQuickRewind) {
                         Image(systemName: "backward.fill")
@@ -518,6 +531,14 @@ struct PlayerView: View {
                 }
             }
             .foregroundStyle(.white.opacity(0.85))
+            if game.system == .jaguar && showJaguarKeypad {
+                HStack {
+                    Spacer()
+                    JaguarKeypad(input: session.input)
+                }
+                .padding(.top, 4)
+                .transition(.opacity)
+            }
             Spacer()
             if session.screenEffectSlowdown {
                 ScreenEffectSlowdownBanner(turnOff: turnOffScreenEffect, keep: keepScreenEffect,

@@ -7,6 +7,38 @@ final class GameInput {
     var touchBits: UInt32 = 0
     /// Set from the main thread by hardware keyboard events.
     var keyBits: UInt32 = 0
+    /// The Jaguar keypad's keys held on screen (`JaguarKeypad`), bit `n` for `JaguarKeypad.labels[n]`. Set on the main
+    /// thread; read by the core through the keyboard device.
+    private(set) var keypadBits: UInt16 = 0
+    private var keypadHeld: UInt16 = 0
+
+    /// From the main thread. A released key stays down a few more frames, so a quick tap reaches the core, which reads
+    /// the keypad once a frame.
+    func setKeypad(_ index: Int, pressed: Bool) {
+        guard index >= 0 && index < 12 else { return }
+        let bit = UInt16(1) << UInt16(index)
+        if pressed {
+            keypadHeld |= bit
+            keypadBits |= bit
+        } else {
+            keypadHeld &= ~bit
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self] in
+                guard let self, self.keypadHeld & bit == 0 else { return }
+                self.keypadBits &= ~bit
+            }
+        }
+    }
+
+    /// The keyboard key Virtual Jaguar reads for each keypad key (libretro.c: the number row, minus for * and equals for
+    /// #), in `JaguarKeypad.labels` order: 1 to 9, *, 0, #.
+    private static let keypadKeyCodes: [UInt32] = [49, 50, 51, 52, 53, 54, 55, 56, 57, 45, 48, 61]
+
+    /// 1 while the keypad key the core asks for (a libretro keyboard key code) is down.
+    func keypadKey(_ code: UInt32) -> Int16 {
+        let bits = keypadBits
+        guard bits != 0, let index = Self.keypadKeyCodes.firstIndex(of: code) else { return 0 }
+        return bits & (UInt16(1) << UInt16(index)) != 0 ? 1 : 0
+    }
     /// The mask the core reads, refreshed once per frame by `poll()`.
     private(set) var current: UInt32 = 0
     /// Set for cores with a full twin-stick pad: triggers, stick buttons and analog sticks are reported

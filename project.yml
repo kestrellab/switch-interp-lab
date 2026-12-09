@@ -170,6 +170,10 @@ targets:
       - framework: Cores/stella_libretro.xcframework
         embed: true
         link: false
+      # Atari Jaguar cartridges (Tools/build_core_extra.sh virtualjaguar on cores/jaguar): Virtual Jaguar v3.9.1.
+      - framework: Cores/virtualjaguar_libretro.xcframework
+        embed: true
+        link: false
       # Virtual Boy: Beetle VB.
       - framework: Cores/mednafen_vb_libretro.xcframework
         embed: true
