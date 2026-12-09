@@ -24,6 +24,20 @@ enum GameSystem: String, Codable, CaseIterable, Identifiable {
     /// x128) and the Atari ST (Hatari).
     case pet, appleII, atari8bit, vic20, zx81, zxSpectrum, x1, pc98, amstradCPC, plus4, mac, c128, atariST
 
+    // MARK: The third batch (ThirdBatch.swift)
+    /// Consoles and handhelds added together, kept in a block of their own so additions elsewhere merge cleanly: the
+    /// Channel F, Odyssey², Game & Watch, Vectrex, Super Cassette Vision, SuperGrafx, Supervision, Mega Duck, Amiga CD32,
+    /// and Sega's NAOMI and Atomiswave arcade boards. The library shows them in release order (`tabOrder`).
+    case channelF, odyssey2, gameAndWatch, vectrex, superCassetteVision, superGrafx, supervision, megaDuck, cd32, naomi, atomiswave
+    /// Fantasy consoles and homebrew systems: machines made for new games (PICO-8 carts, TIC-80, WASM-4, LowRes NX,
+    /// Arduboy, Uzebox, Vircon32, Lutro and CHIP-8). After the computers, with colours of their own.
+    case pico8, tic80, wasm4, lowResNX, arduboy, uzebox, vircon32, lutro, chip8
+    // MARK: The fourth batch (ThirdBatch.swift)
+    /// The Philips CD-i, VTech CreatiVision, Nichibutsu My Vision, the Dreamcast's VMU, Mattel's HyperScan and Bandai's
+    /// Playdia, placed in the tabs by release like the third batch; then MicroW8, GameTank and Uxn with the fantasy consoles.
+    case cdi, creatiVision, myVision, vmu, hyperScan, playdia
+    case microW8, gameTank, uxn
+
     /// Home computers: a keyboard (on screen or attached), disks to change, and for some a mouse.
     var isComputer: Bool { [.msx, .c64, .amiga, .dos].contains(self) || GameSystem.secondComputers.contains(self) }
     static let secondComputers: Set<GameSystem> = [.pet, .appleII, .atari8bit, .vic20, .zx81, .zxSpectrum, .x1, .pc98, .amstradCPC, .plus4,
@@ -44,6 +58,9 @@ enum GameSystem: String, Codable, CaseIterable, Identifiable {
         // Two joystick ports; DOS games read one pad through DOSBox Pure's mapper.
         case .msx, .c64, .amiga: 2
         case .atari8bit, .zxSpectrum, .x1, .amstradCPC, .plus4, .c128, .atariST: 2
+        case .channelF, .odyssey2, .vectrex, .superCassetteVision, .superGrafx, .cd32, .naomi, .atomiswave, .uzebox, .pico8, .lutro: 2
+        case .tic80, .wasm4, .vircon32: 4
+        case .cdi, .creatiVision, .hyperScan, .microW8, .gameTank: 2
         default: 1
         }
     }
@@ -108,6 +125,7 @@ enum GameSystem: String, Codable, CaseIterable, Identifiable {
         case .mac: "Macintosh"
         case .c128: "Commodore 128"
         case .atariST: "Atari ST"
+        case .channelF, .odyssey2, .gameAndWatch, .vectrex, .superCassetteVision, .superGrafx, .supervision, .megaDuck, .cd32, .naomi, .atomiswave, .pico8, .tic80, .wasm4, .lowResNX, .arduboy, .uzebox, .vircon32, .lutro, .chip8, .cdi, .creatiVision, .myVision, .vmu, .hyperScan, .playdia, .microW8, .gameTank, .uxn: thirdBatchName
         }
     }
 
@@ -170,13 +188,14 @@ enum GameSystem: String, Codable, CaseIterable, Identifiable {
         case .mac: "MAC"
         case .c128: "C128"
         case .atariST: "ST"
+        case .channelF, .odyssey2, .gameAndWatch, .vectrex, .superCassetteVision, .superGrafx, .supervision, .megaDuck, .cd32, .naomi, .atomiswave, .pico8, .tic80, .wasm4, .lowResNX, .arduboy, .uzebox, .vircon32, .lutro, .chip8, .cdi, .creatiVision, .myVision, .vmu, .hyperScan, .playdia, .microW8, .gameTank, .uxn: thirdBatchTag
         }
     }
 
     /// Two-stop gradient. Systems are spread across the brand's own arc of the hue wheel (teal through blue and
     /// violet to rose), so covers sit together and no system borrows its maker's colours.
     var colors: [Color] {
-        let hue = GameSystem.computerHues[self] ?? 0.47 + 0.48 * (GameSystem.hueIndex[self] ?? 0) / Double(GameSystem.firstConsoles.count - 1)
+        let hue = GameSystem.computerHues[self] ?? GameSystem.fantasyHues[self] ?? 0.47 + 0.48 * (GameSystem.hueIndex[self] ?? 0) / Double(GameSystem.firstConsoles.count - 1)
         return [
             Color(hue: hue, saturation: 0.62, brightness: 1.0),
             Color(hue: min(hue + 0.07, 1), saturation: 0.86, brightness: 0.50),
@@ -204,9 +223,9 @@ enum GameSystem: String, Codable, CaseIterable, Identifiable {
         }
         for system in GameSystem.allCases {
             // Placed by hand below, so adding it moved no other console's colour.
-            if system == .jaguar || GameSystem.secondBatch.contains(system) { continue }
-            // The computers have their own warm hues (below), off the consoles' arc.
-            if system.isComputer { continue }
+            if system == .jaguar || GameSystem.secondBatch.contains(system) || GameSystem.thirdBatch.contains(system) { continue }
+            // The computers have their own warm hues (below), off the consoles' arc, and so do the fantasy consoles.
+            if system.isComputer || system.isFantasy { continue }
             guard let index = GameSystem.firstConsoles.firstIndex(of: system) else { waiting.append(system); continue }
             spread(upTo: Double(index))
             result[system] = Double(index)
@@ -221,6 +240,7 @@ enum GameSystem: String, Codable, CaseIterable, Identifiable {
         for (system, after, before, place) in GameSystem.secondBatchPlaces {
             if let low = result[after], let high = result[before] { result[system] = low + (high - low) * place }
         }
+        GameSystem.placeThirdBatchHues(&result)
         return result
     }()
 
@@ -252,11 +272,12 @@ enum GameSystem: String, Codable, CaseIterable, Identifiable {
         // Computer games came in upright boxes (or big-box PC boxes, about as tall).
         case .msx, .c64, .amiga, .dos: 0.71
         case .pet, .appleII, .atari8bit, .vic20, .zx81, .zxSpectrum, .x1, .pc98, .amstradCPC, .plus4, .mac, .c128, .atariST: 0.71
+        case .channelF, .odyssey2, .gameAndWatch, .vectrex, .superCassetteVision, .superGrafx, .supervision, .megaDuck, .cd32, .naomi, .atomiswave, .pico8, .tic80, .wasm4, .lowResNX, .arduboy, .uzebox, .vircon32, .lutro, .chip8, .cdi, .creatiVision, .myVision, .vmu, .hyperScan, .playdia, .microW8, .gameTank, .uxn: thirdBatchBoxAspect
         }
     }
 
     /// Mini vMac (the Macintosh) can't save states.
-    var supportsSaveStates: Bool { self != .wiiu && self != .vita && self != .nintendoSwitch && self != .mac }
+    var supportsSaveStates: Bool { self != .wiiu && self != .vita && self != .nintendoSwitch && self != .mac && !GameSystem.withoutStates.contains(self) }
 
     /// Continuous capture is enabled only on lightweight cores. New cores start with it off.
     var supportsRewind: Bool {
@@ -284,6 +305,10 @@ enum GameSystem: String, Codable, CaseIterable, Identifiable {
         // The 8-bit machines of the second set: Fuse, Caprice32, Atari800, 81 and VICE keep states of tens to a few hundred
         // KB. Not the ST, PC-98, X1 or Apple II (megabytes of RAM, or states the boot tests haven't checked).
         case .pet, .vic20, .zx81, .zxSpectrum, .amstradCPC, .atari8bit, .plus4, .c128: true
+        // The third batch's 8-bit consoles and handhelds: states of a few to a few tens of kilobytes. Beetle SuperGrafx's
+        // are about the PC Engine's (32 KB of RAM instead of 8).
+        case .channelF, .odyssey2, .vectrex, .supervision, .megaDuck, .superGrafx, .chip8: true
+        case .creatiVision, .myVision, .gameTank: true
         // Not the Sega CD: it runs on the Genesis core, whose states then also carry the Mega CD's 768 KB of RAM and its
         // second 68000, so continuous capture would cost far more there than on the cartridge consoles.
         default: false
@@ -317,11 +342,12 @@ extension GameSystem {
 
     /// Every system in tab order: `allCases` with each later addition moved to its place in release order.
     static let tabOrder: [GameSystem] = {
-        var order = allCases.filter { !secondBatch.contains($0) }
+        var order = allCases.filter { !secondBatch.contains($0) && !thirdBatch.contains($0) }
         for (system, follows) in secondBatchFollows {
             let index = order.firstIndex(of: follows).map { $0 + 1 } ?? order.count
             order.insert(system, at: index)
         }
+        placeThirdBatch(in: &order)
         return order
     }()
 }

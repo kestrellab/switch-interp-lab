@@ -118,6 +118,7 @@ extension ScreenshotMode {
         case .mac: (640, 480, 4.0 / 3, 0, 4)
         case .c128: (384, 272, 4.0 / 3, 16, 0.2)
         case .atariST: (640, 400, 4.0 / 3, 0, 1)
+        case .channelF, .odyssey2, .gameAndWatch, .vectrex, .superCassetteVision, .superGrafx, .supervision, .megaDuck, .cd32, .naomi, .atomiswave, .pico8, .tic80, .wasm4, .lowResNX, .arduboy, .uzebox, .vircon32, .lutro, .chip8, .cdi, .creatiVision, .myVision, .vmu, .hyperScan, .playdia, .microW8, .gameTank, .uxn: system.thirdBatchPicture
         }
     }
 

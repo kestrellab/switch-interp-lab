@@ -235,6 +235,9 @@ enum ArcadeSets {
         return sets
     }()
 
+    /// Any MAME set by its name, whether or not the core runs it (the NAOMI and Atomiswave sets, which Flycast runs).
+    static func knownSet(named name: String) -> KnownSet? { allSets[name.lowercased()] }
+
     /// File types only console games use. A ZIP holding one of these is a ZIP of console games, whatever its name.
     private static let consoleOnlyExtensions: Set<String> = RomIdentifier.romExtensions
         .subtracting(["bin", "rom", "img", "prg", "int", "min", "cv", "col", "abs", "o", "sg", "ws", "gb", "md", "neo", "chd"])

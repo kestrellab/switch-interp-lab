@@ -159,6 +159,8 @@ extension SystemFile {
         case .vic20ROMs, .c128ROMs, .plus4ROMs, .petROMs, .spectrumROMs, .atari8bitROMs, .atariSTTOS, .macROM, .x1ROM, .pc98BIOS, .appleIIROMs:
             let roms = computerSystem.map(Computers.roms(for:)) ?? []
             return existing(installed.map { name in roms.first { $0.file == name }?.url ?? Computers.np2kaiFolder.appendingPathComponent(name) })
+        // Flycast reads the boards' BIOS sets from System/dc; the disc images are kept in NAOMI/disks.
+        case .naomiBIOS: return existing(NaomiSets.installedBIOS.map { NaomiSets.biosFolder.appending(path: $0) }) + NaomiSets.installedDisks
         default:
             // BIOS files kept in the shared System folder under the names `installed` lists.
             return existing(installed.map { Self.system.appending(path: $0) })

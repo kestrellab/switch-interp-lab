@@ -101,6 +101,8 @@ struct ConsoleSave {
                  path: [.extensionOf(["d88", "88d", "2d", "2hd", "hdm", "xdf", "dup", "dx1"])], singleFile: true),
             Self(id: "pc98-disk", title: "PC-98 disk", root: "MemoryCards/PC98/" + id + "/Disks",
                  path: [.extensionOf(["d88", "88d", "d98", "98d", "fdi", "xdf", "hdm", "dup", "2hd", "nfd", "fdd", "hdi", "nhd", "thd", "hdd"])], singleFile: true),
+            // The third batch's engines' own files: Vircon32's memory card, fake-08's cart data, Uzebox EEPROM and the like.
+            Self(id: "more-save", title: "Game save", root: "MemoryCards/More/" + id, path: [.name], singleFile: true),
         ]
     }
 

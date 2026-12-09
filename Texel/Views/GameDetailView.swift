@@ -887,6 +887,20 @@ struct GameDetailView: View {
         case let system where GameSystem.secondComputers.contains(system):
             let missing = Computers.missingROMs(for: system, file: library.fileURL(for: game), model: GamePreferences.read(game.id).computerModel)
             return missing.isEmpty ? nil : SystemFile.computerROMs(for: system)
+        // The third batch: O2EM, FreeChaF and EmuSCV start through the console's own BIOS, the CD32 through its own
+        // Kickstart and extended ROM, and Flycast's NAOMI and Atomiswave games through the board's BIOS set.
+        // Famicom Disk System games start through the Disk System's BIOS.
+        case .nes: return game.fileName.lowercased().hasSuffix(".fds") && SystemFile.fdsBIOS.installed.isEmpty ? .fdsBIOS : nil
+        case .odyssey2: return SystemFile.odyssey2BIOS.installed.contains("o2rom.bin") ? nil : .odyssey2BIOS
+        case .channelF: return SystemFile.channelFBIOS.installed.contains("sl31254.bin")
+            && !Set(SystemFile.channelFBIOS.installed).isDisjoint(with: ["sl31253.bin", "sl90025.bin"]) ? nil : .channelFBIOS
+        case .superCassetteVision: return SystemFile.scvBIOS.installed.isEmpty ? .scvBIOS : nil
+        case .cd32: return SystemFile.cd32ROMs.installed.count < 2 ? .cd32ROMs : nil
+        case .naomi: return NaomiSets.installedBIOS.contains { $0.hasPrefix("naomi") || !$0.hasPrefix("awbios") } ? nil : .naomiBIOS
+        case .atomiswave: return NaomiSets.installedBIOS.contains { $0.hasPrefix("awbios") } ? nil : .naomiBIOS
+        // The fourth batch: zcdi runs the CD-i's own BIOS, JollyCV the CreatiVision's.
+        case .cdi: return Set(SystemFile.cdiBIOS.installed).isDisjoint(with: ["cdi200.rom", "cdi220b.rom"]) ? .cdiBIOS : nil
+        case .creatiVision: return SystemFile.creatiVisionBIOS.installed.isEmpty ? .creatiVisionBIOS : nil
         default: return nil
         }
     }
