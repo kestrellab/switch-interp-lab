@@ -1,0 +1,183 @@
+Kestrel: clamp formatted image stores into 16-bit and 11/10-bit float images to the format's finite range.
+
+Hogwarts Legacy test 4. After test 3 the caves still showed black stair-step blocks, and shadows on rocks were hard,
+blotchy pure black with stair edges.
+
+0033/0034 clamp fragment outputs and SPIR-V image stores whose format is known. On this host every formatted store
+(SUST.P) is declared without a format (ShaderProperties.GetTextureFormat returns Unknown when formatted loads are
+supported), so the store clamp never applied. Test 2's log showed 38 such stores to 3D images in compute, plus 2D
+stores in compute and fragment shaders. Metal rounds overflow to infinity where Maxwell gives the largest finite
+value. A later pass then turns the infinity into NaN, and anything accumulated behind it goes black: a froxel
+volume (fog, lighting) gives blocks with stair edges.
+
+On hosts that need fragment output specialization (MoltenVK), a non-bindless formatted store now reads the bound
+image's format at translation time. If the format is R16/RG16/RGBA16 float or R11G11B10 float, each stored component
+gets the same integer-only clamp as fragment outputs (0034): infinity too, and negatives to 0 for R11G11B10. The
+declaration stays format-less. The format is recorded in the specialization state, and MatchesTexture now checks
+it for shaders that queried it, so binding a different format rebuilds the shader instead of clamping wrongly. The
+translator logs "Kestrel: image store to <format> clamped in <stage>" once per shader. Other hosts, and bindless
+stores, are unchanged. CodeGenVersion 7357.
+
+diff --git a/src/Ryujinx.Graphics.Gpu/Shader/DiskCache/DiskCacheHostStorage.cs b/src/Ryujinx.Graphics.Gpu/Shader/DiskCache/DiskCacheHostStorage.cs
+index 07fcaf5..c52c721 100644
+--- a/src/Ryujinx.Graphics.Gpu/Shader/DiskCache/DiskCacheHostStorage.cs
++++ b/src/Ryujinx.Graphics.Gpu/Shader/DiskCache/DiskCacheHostStorage.cs
+@@ -22,7 +22,7 @@ namespace Ryujinx.Graphics.Gpu.Shader.DiskCache
+         private const ushort FileFormatVersionMajor = 1;
+         private const ushort FileFormatVersionMinor = 2;
+         private const uint FileFormatVersionPacked = ((uint)FileFormatVersionMajor << 16) | FileFormatVersionMinor;
+-        private const uint CodeGenVersion = 7356; // Kestrel Lab: FMZ multiplies, narrow float target clamp v2 (old cached shaders lack them)
++        private const uint CodeGenVersion = 7357; // Kestrel Lab: FMZ multiplies, narrow float target clamp v2, formatted image store clamp (old cached shaders lack them)
+ 
+         private const string SharedTocFileName = "shared.toc";
+         private const string SharedDataFileName = "shared.data";
+diff --git a/src/Ryujinx.Graphics.Gpu/Shader/GpuAccessorBase.cs b/src/Ryujinx.Graphics.Gpu/Shader/GpuAccessorBase.cs
+index d89eeba..1fe10b9 100644
+--- a/src/Ryujinx.Graphics.Gpu/Shader/GpuAccessorBase.cs
++++ b/src/Ryujinx.Graphics.Gpu/Shader/GpuAccessorBase.cs
+@@ -217,6 +217,8 @@ namespace Ryujinx.Graphics.Gpu.Shader
+ 
+         public bool QueryHostSupportsImageLoadFormatted() => _context.Capabilities.SupportsImageLoadFormatted;
+ 
++        public bool QueryHostNeedsNarrowFloatStoreClamp() => _context.Capabilities.NeedsFragmentOutputSpecialization;
++
+         public bool QueryHostSupportsLayerVertexTessellation() => _context.Capabilities.SupportsLayerVertexTessellation;
+ 
+         public bool QueryHostSupportsNonConstantTextureOffset() => _context.Capabilities.SupportsNonConstantTextureOffset;
+diff --git a/src/Ryujinx.Graphics.Gpu/Shader/ShaderSpecializationState.cs b/src/Ryujinx.Graphics.Gpu/Shader/ShaderSpecializationState.cs
+index abe5c98..1aebd7b 100644
+--- a/src/Ryujinx.Graphics.Gpu/Shader/ShaderSpecializationState.cs
++++ b/src/Ryujinx.Graphics.Gpu/Shader/ShaderSpecializationState.cs
+@@ -811,6 +811,14 @@ namespace Ryujinx.Graphics.Gpu.Shader
+                 {
+                     return false;
+                 }
++
++                // Kestrel Lab: formatted image stores pick their float clamp from the bound format (InstEmitSurface),
++                // so a different format needs a rebuilt shader. Only shaders that queried the format check this.
++                if ((specializationState.Value.QueriedFlags & QueriedTextureStateFlags.TextureFormat) == QueriedTextureStateFlags.TextureFormat &&
++                    (specializationState.Value.Format != descriptor.UnpackFormat() || specializationState.Value.FormatSrgb != descriptor.UnpackSrgb()))
++                {
++                    return false;
++                }
+             }
+ 
+             return true;
+diff --git a/src/Ryujinx.Graphics.Shader/IGpuAccessor.cs b/src/Ryujinx.Graphics.Shader/IGpuAccessor.cs
+index 4e6d6ed..d444950 100644
+--- a/src/Ryujinx.Graphics.Shader/IGpuAccessor.cs
++++ b/src/Ryujinx.Graphics.Shader/IGpuAccessor.cs
+@@ -265,6 +265,16 @@ namespace Ryujinx.Graphics.Shader
+             return true;
+         }
+ 
++        /// <summary>
++        /// Kestrel Lab: queries whether float values stored into 16-bit and 11/10-bit float images must be clamped to
++        /// the format's finite range in the shader (the host rounds overflow to infinity, Maxwell to the largest value).
++        /// </summary>
++        /// <returns>True if such stores should be clamped</returns>
++        bool QueryHostNeedsNarrowFloatStoreClamp()
++        {
++            return false;
++        }
++
+         /// <summary>
+         /// Queries host support for readable images without a explicit format declaration on the shader.
+         /// </summary>
+diff --git a/src/Ryujinx.Graphics.Shader/Instructions/InstEmitSurface.cs b/src/Ryujinx.Graphics.Shader/Instructions/InstEmitSurface.cs
+index 2f86f04..714ebfc 100644
+--- a/src/Ryujinx.Graphics.Shader/Instructions/InstEmitSurface.cs
++++ b/src/Ryujinx.Graphics.Shader/Instructions/InstEmitSurface.cs
+@@ -636,11 +636,15 @@ namespace Ryujinx.Graphics.Shader.Instructions
+ 
+             if (useComponents)
+             {
++                AttributeType storeClamp = isBindless ? default : GetNarrowFloatStoreClamp(context, imm);
++
+                 for (int compMask = (int)componentMask, compIndex = 0; compMask != 0; compMask >>= 1, compIndex++)
+                 {
+                     if ((compMask & 1) != 0)
+                     {
+-                        sourcesList.Add(Rb());
++                        Operand value = Rb();
++
++                        sourcesList.Add(storeClamp != default ? context.ClampToTargetFiniteRange(value, storeClamp, compIndex) : value);
+                     }
+                 }
+ 
+@@ -690,6 +694,36 @@ namespace Ryujinx.Graphics.Shader.Instructions
+             context.ImageStore(type, format, flags, setAndBinding, sources);
+         }
+ 
++        // Kestrel Lab: formatted stores are declared without a format on this host, so the SPIR-V store clamp (which
++        // needs the format) never saw them, and Metal turned overflow in 16-bit and 11/10-bit float images into
++        // infinity. The bound image's format is read here; it is recorded in the specialization state, so the shader
++        // is rebuilt if a different format is bound later. In Hogwarts Legacy: black stair-step blocks in caves and
++        // in shadows (froxel volumes written by compute).
++        private static AttributeType GetNarrowFloatStoreClamp(EmitterContext context, int handle)
++        {
++            IGpuAccessor gpuAccessor = context.TranslatorContext.GpuAccessor;
++
++            if (!gpuAccessor.QueryHostNeedsNarrowFloatStoreClamp() || !gpuAccessor.QueryHostSupportsImageLoadFormatted())
++            {
++                return default;
++            }
++
++            TextureFormat bound = gpuAccessor.QueryTextureFormat(handle, TextureOperation.DefaultCbufSlot);
++            AttributeType clamp = bound switch
++            {
++                TextureFormat.R16Float or TextureFormat.R16G16Float or TextureFormat.R16G16B16A16Float => AttributeType.OutputFp16,
++                TextureFormat.R11G11B10Float => AttributeType.OutputUfp11,
++                _ => default,
++            };
++
++            if (clamp != default)
++            {
++                gpuAccessor.Log($"Kestrel: image store to {bound} clamped in {context.TranslatorContext.Definitions.Stage}");
++            }
++
++            return clamp;
++        }
++
+         private static int GetComponentSizeInBytesLog2(SuatomSize size)
+         {
+             return size switch
+diff --git a/src/Ryujinx.Graphics.Shader/Translation/EmitterContext.cs b/src/Ryujinx.Graphics.Shader/Translation/EmitterContext.cs
+index 98d9ecf..dd38d23 100644
+--- a/src/Ryujinx.Graphics.Shader/Translation/EmitterContext.cs
++++ b/src/Ryujinx.Graphics.Shader/Translation/EmitterContext.cs
+@@ -605,7 +605,7 @@ namespace Ryujinx.Graphics.Shader.Translation
+         // can't turn into NaN in later passes. 11/10-bit targets have no sign: negative values become 0, as the
+         // Vulkan and D3D rules say (Metal may not). NaN is kept. Integer compares only, so fast math can't drop
+         // them. In Hogwarts Legacy the sky grew a black (then, with finite-only clamping, saturated blue) patch.
+-        private Operand ClampToTargetFiniteRange(Operand src, AttributeType clamp, int component)
++        internal Operand ClampToTargetFiniteRange(Operand src, AttributeType clamp, int component)
+         {
+             bool unsignedFloat = (clamp & AttributeType.OutputUfp11) != 0;
+             int maxBits;
+diff --git a/src/Ryujinx.Graphics.Vulkan/VulkanRenderer.cs b/src/Ryujinx.Graphics.Vulkan/VulkanRenderer.cs
+index b648e66..19f0992 100644
+--- a/src/Ryujinx.Graphics.Vulkan/VulkanRenderer.cs
++++ b/src/Ryujinx.Graphics.Vulkan/VulkanRenderer.cs
+@@ -1022,7 +1022,7 @@ namespace Ryujinx.Graphics.Vulkan
+ 
+         private unsafe void PrintStorageFormatSupport()
+         {
+-            Logger.Notice.Print(LogClass.Gpu, "Kestrel core: hogwarts-sky test 3 (patches 0033, 0034, 0035)");
++            Logger.Notice.Print(LogClass.Gpu, "Kestrel core: hogwarts-sky test 4 (patches 0033-0036)");
+ 
+             try
+             {
+diff --git a/src/Texel.Switch/KestrelLogFile.cs b/src/Texel.Switch/KestrelLogFile.cs
+index b1f47cf..5cf2710 100644
+--- a/src/Texel.Switch/KestrelLogFile.cs
++++ b/src/Texel.Switch/KestrelLogFile.cs
+@@ -83,7 +83,7 @@ namespace Texel.SwitchCore
+             _dirty = false;
+ 
+             var sb = new StringBuilder();
+-            sb.Append("# Kestrel Lab engine log (core: hogwarts-sky test 3): each message once, first time since start, times seen\n");
++            sb.Append("# Kestrel Lab engine log (core: hogwarts-sky test 4): each message once, first time since start, times seen\n");
+             foreach (var (text, first, count) in _messages)
+             {
+                 sb.Append($"{first:hh\\:mm\\:ss} x{count} {text}\n");
