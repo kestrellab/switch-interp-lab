@@ -435,6 +435,39 @@ targets:
       - framework: Cores/gme_libretro.xcframework
         embed: true
         link: false
+      # Alternative cores (Tools/build_core_alternates.sh), chosen in Settings › Emulator cores: FCEUmm and Nestopia UE
+      # (NES), bsnes (SNES), gpSP (GBA), Gambatte (GB/GBC), SwanStation and Beetle PSX HW (PS1), DeSmuME (DS), Geargrafx
+      # (PC Engine), Beetle Lynx (Lynx).
+      - framework: Cores/fceumm_libretro.xcframework
+        embed: true
+        link: false
+      - framework: Cores/nestopia_libretro.xcframework
+        embed: true
+        link: false
+      - framework: Cores/bsnes_libretro.xcframework
+        embed: true
+        link: false
+      - framework: Cores/gpsp_libretro.xcframework
+        embed: true
+        link: false
+      - framework: Cores/gambatte_libretro.xcframework
+        embed: true
+        link: false
+      - framework: Cores/swanstation_libretro.xcframework
+        embed: true
+        link: false
+      - framework: Cores/mednafen_psx_hw_libretro.xcframework
+        embed: true
+        link: false
+      - framework: Cores/desmume_libretro.xcframework
+        embed: true
+        link: false
+      - framework: Cores/geargrafx_libretro.xcframework
+        embed: true
+        link: false
+      - framework: Cores/mednafen_lynx_libretro.xcframework
+        embed: true
+        link: false
       - framework: Cores/mgba_libretro.xcframework
         embed: true
         link: false

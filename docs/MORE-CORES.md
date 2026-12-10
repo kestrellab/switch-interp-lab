@@ -40,6 +40,25 @@ on-screen keypad (the keyboard number row, as Gearcoleco does).
 
 Not added: BlastEm (x86-only recompiler) and Kronos (needs desktop GL compute), excluded before this branch.
 
+## Sizes (stripped binary per slice, device / simulator)
+
+| Framework | Device | Simulator |
+|---|---|---|
+| fceumm_libretro | 4.1 MB | 4.1 MB |
+| nestopia_libretro | 5.9 MB | 5.9 MB |
+| bsnes_libretro | 5.4 MB | 5.5 MB |
+| gpsp_libretro | 0.5 MB | 0.5 MB |
+| gambatte_libretro | 3.8 MB | 3.8 MB |
+| swanstation_libretro | 4.4 MB | 4.5 MB |
+| mednafen_psx_hw_libretro | 16.5 MB | 16.9 MB |
+| desmume_libretro | 3.0 MB | 3.1 MB |
+| geargrafx_libretro | 2.3 MB | 2.4 MB |
+| mednafen_lynx_libretro | 0.2 MB | 0.2 MB |
+| jollycv_libretro (rebuilt) | 0.2 MB | 0.2 MB |
+
+About 46 MB added to an app download (device slices); about 93 MB in the repository. Beetle PSX HW is the largest (its
+game database and GL renderer); it could be dropped first if size matters.
+
 ## Saves
 
 Battery saves the core exposes in memory stay the app's own and carry over between cores. Files a core writes itself go
