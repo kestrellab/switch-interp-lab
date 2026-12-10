@@ -20,6 +20,19 @@ struct PadFocusRequest: Equatable {
 /// The scroll target id of a focusable control (`ScrollViewReader.scrollTo`).
 struct PadFocusID: Hashable {
     let id: String
+    /// The marker `padScrollTop()` puts at the top of a scroll view's content.
+    static let scrollTop = "__scrollTop"
+}
+
+private struct PadScrollsToTopModifier: ViewModifier {
+    let ids: Set<String>
+    @Environment(\.padFocusScope) private var scope
+
+    func body(content: Content) -> some View {
+        content
+            .onAppear { scope?.scrollTopIDs.formUnion(ids) }
+            .onDisappear { scope?.scrollTopIDs.subtract(ids) }
+    }
 }
 
 /// One screen's focus: which control is focused and where every control is.
@@ -55,6 +68,9 @@ final class PadFocusScope {
     @ObservationIgnored var back: () -> Void = {}
     /// Screen-wide extras (such as Y for Favorite); returns true when it used the command.
     @ObservationIgnored var extra: ((PadCommand) -> Bool)?
+    /// Controls in the screen's top row: focusing one scrolls the page all the way back to its top (`padScrollTop`),
+    /// not just far enough to show the control, so nothing above it stays cut off.
+    @ObservationIgnored var scrollTopIDs: Set<String> = []
 
     init(preferred: String?) {
         self.preferred = preferred
@@ -210,7 +226,13 @@ private struct PadFocusScopeModifier: ViewModifier {
                 .environment(\.padFocusScope, scope)
                 .onChange(of: scope.focused) { _, id in
                     guard let id, scope.ringVisible else { return }
-                    withAnimation(.easeOut(duration: 0.2)) { proxy.scrollTo(PadFocusID(id: id)) }
+                    withAnimation(.easeOut(duration: 0.2)) {
+                        if scope.scrollTopIDs.contains(id) {
+                            proxy.scrollTo(PadFocusID(id: PadFocusID.scrollTop), anchor: .top)
+                        } else {
+                            proxy.scrollTo(PadFocusID(id: id))
+                        }
+                    }
                 }
         }
         .onChange(of: pad.isConnected, initial: true) { _, connected in scope.connected = connected }
@@ -286,6 +308,19 @@ extension View {
     func padFocusScope(_ name: String, initial: String? = nil, suspended: Bool = false,
                        back: @escaping () -> Void, extra: ((PadCommand) -> Bool)? = nil) -> some View {
         modifier(PadFocusScopeModifier(name: name, initial: initial, suspended: suspended, back: back, extra: extra))
+    }
+
+    /// Marks the top of a scroll view's content, for `padScrollsToTop`.
+    func padScrollTop() -> some View {
+        background(alignment: .top) {
+            Color.clear.frame(height: 1).id(PadFocusID(id: PadFocusID.scrollTop))
+        }
+    }
+
+    /// These controls sit in the top row: focusing one scrolls back to `padScrollTop`, so the page returns to where it
+    /// started instead of stopping just above the control.
+    func padScrollsToTop(_ ids: Set<String>) -> some View {
+        modifier(PadScrollsToTopModifier(ids: ids))
     }
 
     /// Ignores the controller in the enclosing scope while `on` (an alert, a menu or a file picker a pad can't drive).

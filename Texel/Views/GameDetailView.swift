@@ -284,6 +284,7 @@ struct GameDetailView: View {
                 gameTip(game)
                 secondaryRow(game)
             }
+            .padScrollTop()
             .padding(.horizontal, 20)
             .padding(.bottom, 20)
             .frame(maxWidth: 560)
@@ -311,6 +312,7 @@ struct GameDetailView: View {
             }
             .buttonStyle(.plain)
             .padFocusable("system", cornerRadius: 12) { changingSystem = true }
+            .padScrollsToTop(["system"])
             .accessibilityLabel("System: \(game.system.name)")
             .accessibilityHint("Change system")
             .accessibilityIdentifier("detail.system")
@@ -329,7 +331,6 @@ struct GameDetailView: View {
                         .background(.white.opacity(0.08), in: Circle())
                 }
                 .buttonStyle(.plain)
-                .padFocusable("rename", cornerRadius: 15) { renaming = game }
                 .accessibilityLabel("Rename game")
                 .accessibilityIdentifier("detail.rename")
             }
@@ -365,6 +366,7 @@ struct GameDetailView: View {
                             .overlay { RoundedRectangle(cornerRadius: wideArt ? 22 : 14, style: .continuous).strokeBorder(.white.opacity(0.18), lineWidth: 1) }
                             .shadow(color: .black.opacity(0.5), radius: 24, y: 12)
                         secondaryRow(game)
+                            .padScrollsToTop(["favorite", "collections", "homeScreen", "delete"])
                     }
                     .frame(width: artWidth)
 
@@ -390,6 +392,7 @@ struct GameDetailView: View {
                 }
                 .padding(.horizontal, padding)
                 .padding(.top, short ? 44 : 16)
+                .padScrollTop()
                 .padding(.bottom, 16)
                 .frame(width: size.width)
                 .frame(minHeight: size.height)
@@ -441,7 +444,6 @@ struct GameDetailView: View {
                 }
             }
             .buttonStyle(.plain)
-            .padFocusable("facts", cornerRadius: 15) { editingFacts = true }
             .accessibilityHint("Edits the release year, genre and number of players")
         }
         .lineLimit(1)
