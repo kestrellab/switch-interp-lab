@@ -57,6 +57,7 @@ extension WhatsNew {
 
     private static let libraryItems: [Item] = [
         Item("A Recent tab in the controller grid with every game you've played, newest first.", isNew: true),
+        Item("In landscape, the controller grid lays your games out on one wide shelf.", isNew: true),
         Item("The grid's bottom bar shows the game, its console and the buttons to press.", isNew: true),
         Item("Hold A on a game in the grid for Open, Favorite, Collections, Game settings and Delete.", isNew: true),
         Item("Move around a game's page with a controller.", isNew: true),
@@ -111,6 +112,7 @@ extension WhatsNew {
 
     private static let playItems: [Item] = [
         Item("Cheats can be set up in Game settings before the game starts.", isNew: true),
+        Item("A fast-forward button next to rewind when you play with a controller.", isNew: true),
         Item("Controller rumble, with a strength slider and an off switch for each game.", isNew: true),
         Item("Sound latency for each game, with a default in Settings.", isNew: true),
         Item("Wii: import your own Wii's system backup and open the Mii Channel.", isNew: true),
