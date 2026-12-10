@@ -78,6 +78,8 @@ struct GamePreferences: Codable, Equatable {
     var switchResolutionScale: String?
     var switchAnisotropy: String?
     var switchDocked: Bool?
+    /// Kestrel Lab graphics test letters for the Switch engine (`SwitchGraphics.gfxTests`); nil is none.
+    var switchGfxTest: String?
     /// True turns controller rumble off for this game (`ControllerRumble`); nil follows Settings.
     var rumbleOff: Bool?
 
@@ -255,7 +257,7 @@ struct GamePreferencesView: View {
         case core
         case online
         case touchPicture, holdButtons
-        case switchResolution, switchAnisotropy, switchDocked, rumble
+        case switchResolution, switchAnisotropy, switchDocked, switchGfxTest, rumble
         case cheats
         var id: Self { self }
         var title: String {
@@ -297,6 +299,7 @@ struct GamePreferencesView: View {
             case .switchResolution: "Resolution scale"
             case .switchAnisotropy: "Anisotropic filtering"
             case .switchDocked: "Console mode"
+            case .switchGfxTest: "Graphics test"
             case .rumble: "Rumble"
             case .cheats: "Cheats"
             }
@@ -441,7 +444,7 @@ struct GamePreferencesView: View {
 
     /// Switch graphics: render scale, filtering and docked mode (`SwitchGraphics`).
     private var switchRows: [Row] {
-        game.system == .nintendoSwitch ? [.switchResolution, .switchAnisotropy, .switchDocked] : []
+        game.system == .nintendoSwitch ? [.switchResolution, .switchAnisotropy, .switchDocked, .switchGfxTest] : []
     }
 
     /// Cheats can be set up before the game starts, the same screen the pause menu opens.
@@ -635,7 +638,7 @@ struct GamePreferencesView: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel(item.title.localized)
                 .accessibilityValue(holdSummary)
-            case .aspect, .touchPicture, .resolution, .wiiuScreens, .dualLayout, .dsBook, .wiiController, .switchController, .ps2EEFloat, .ps2GSQueue, .ps2Speedups, .profile, .gameLanguage, .screenEffect, .runAhead, .soundLatency, .computerModel, .computerJoystick, .switchResolution, .switchAnisotropy, .switchDocked, .core:
+            case .aspect, .touchPicture, .resolution, .wiiuScreens, .dualLayout, .dsBook, .wiiController, .switchController, .ps2EEFloat, .ps2GSQueue, .ps2Speedups, .profile, .gameLanguage, .screenEffect, .runAhead, .soundLatency, .computerModel, .computerJoystick, .switchResolution, .switchAnisotropy, .switchDocked, .switchGfxTest, .core:
                 let current = (choices(item).first { $0.id == selected(item) }?.title ?? "").localized
                 Button {
                     open(item)
@@ -848,6 +851,9 @@ struct GamePreferencesView: View {
             return [Choice(id: "", title: String(format: "Use default (%@)".localized, fallback)),
                     Choice(id: "handheld", title: SwitchGraphics.modeTitle(docked: false), detail: SwitchGraphics.modeDetail(docked: false)),
                     Choice(id: "docked", title: SwitchGraphics.modeTitle(docked: true), detail: SwitchGraphics.modeDetail(docked: true))]
+        case .switchGfxTest:
+            return [Choice(id: "", title: "None", detail: "Normal play. The tests are for finding the cause of black blocks in Hogwarts Legacy.")]
+                + SwitchGraphics.gfxTests.map { Choice(id: $0.id, title: $0.title, detail: $0.detail) }
         case .switchController:
             return [Choice(id: "", title: "Automatic", detail: SwitchController.automaticDetail)]
                 + SwitchController.allCases.map { Choice(id: $0.rawValue, title: $0.title, detail: $0.detail) }
@@ -915,6 +921,7 @@ struct GamePreferencesView: View {
         case .switchResolution: preferences.switchResolutionScale ?? ""
         case .switchAnisotropy: preferences.switchAnisotropy ?? ""
         case .switchDocked: preferences.switchDocked.map { $0 ? "docked" : "handheld" } ?? ""
+        case .switchGfxTest: preferences.switchGfxTest ?? ""
         case .gameLanguage: preferences.gameLanguage?.rawValue ?? ""
         case .screenEffect: preferences.screenEffect?.rawValue ?? ""
         case .runAhead: preferences.runAhead.map { String($0.rawValue) } ?? ""
@@ -975,6 +982,8 @@ struct GamePreferencesView: View {
         case .switchDocked:
             let docked: Bool? = id == "docked" ? true : (id == "handheld" ? false : nil)
             preferences.switchDocked = docked
+        case .switchGfxTest:
+            preferences.switchGfxTest = SwitchGraphics.gfxTests.contains { $0.id == id } ? id : nil
         case .gameLanguage:
             preferences.gameLanguage = GameLanguage(rawValue: id)
         case .screenEffect:
@@ -1111,7 +1120,7 @@ struct GamePreferencesView: View {
         case .back: dismiss()
         case .confirm:
             switch focus {
-            case .performanceProfile, .aspect, .touchPicture, .holdButtons, .resolution, .wiiuScreens, .dualLayout, .dsBook, .wiiController, .switchController, .ps2EEFloat, .ps2GSQueue, .ps2Speedups, .profile, .gameLanguage, .screenEffect, .runAhead, .soundLatency, .computerModel, .computerJoystick, .switchResolution, .switchAnisotropy, .switchDocked, .core: open(focus)
+            case .performanceProfile, .aspect, .touchPicture, .holdButtons, .resolution, .wiiuScreens, .dualLayout, .dsBook, .wiiController, .switchController, .ps2EEFloat, .ps2GSQueue, .ps2Speedups, .profile, .gameLanguage, .screenEffect, .runAhead, .soundLatency, .computerModel, .computerJoystick, .switchResolution, .switchAnisotropy, .switchDocked, .switchGfxTest, .core: open(focus)
             case .smooth: preferences.smoothPixels.toggle()
             case .dsSwap: preferences.dsSwapScreens = preferences.dsSwapScreens != true
             case .tv: tvExpanded.toggle()
@@ -1131,7 +1140,7 @@ struct GamePreferencesView: View {
         case .left, .right:
             let forward = command == .right
             switch focus {
-            case .performanceProfile, .aspect, .touchPicture, .resolution, .wiiuScreens, .dualLayout, .dsBook, .wiiController, .switchController, .ps2EEFloat, .ps2GSQueue, .ps2Speedups, .profile, .gameLanguage, .screenEffect, .runAhead, .soundLatency, .computerModel, .computerJoystick, .switchResolution, .switchAnisotropy, .switchDocked, .core:
+            case .performanceProfile, .aspect, .touchPicture, .resolution, .wiiuScreens, .dualLayout, .dsBook, .wiiController, .switchController, .ps2EEFloat, .ps2GSQueue, .ps2Speedups, .profile, .gameLanguage, .screenEffect, .runAhead, .soundLatency, .computerModel, .computerJoystick, .switchResolution, .switchAnisotropy, .switchDocked, .switchGfxTest, .core:
                 let ids = choices(focus).map(\.id)
                 if let index = ids.firstIndex(of: selected(focus)) {
                     choose(ids[min(max(index + (forward ? 1 : -1), 0), ids.count - 1)], for: focus)

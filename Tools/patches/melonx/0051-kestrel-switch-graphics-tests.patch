@@ -1,0 +1,409 @@
+Kestrel: graphics test switches (KESTREL_SWITCH_GFX_TEST), so one build can try several fixes for the black blocks.
+
+Hogwarts Legacy test 8. The cave walls and rocks behind the characters are covered by black, stair-stepped blocks
+of about 16-32 px (a low-resolution screen-space mask). 0049 did not change them. Rebuilds are slow and only the
+owner can test, so this build carries candidate fixes behind switches. KESTREL_SWITCH_GFX_TEST is a comma list of
+letters, read once when a game starts (Ryujinx.Common.KestrelGfxTest.Load in Core.cs); unset or empty is exactly
+the behaviour before this patch.
+  A  bindless stores into 16-bit float 3D images: overflow and infinity become +-65504 (0037's clamp, 3D only; the
+     sky's 2D stores stay unclamped, see 0038)
+  B  the same 3D stores: NaN becomes 0, infinity kept
+  C  bindless stores into every 16-bit and 11/10-bit float image (2D and 3D): NaN becomes 0, infinity kept
+  D  formatted image loads/stores (SULD.P/SUST.P) on images bound with an integer format (R32Uint, R32Sint, ...) are
+     declared with that format. Without it they are declared without a format, as float, and Metal converts a float
+     written to an integer texture instead of copying the bits as the console does
+  E  a full memory barrier (all stages, all memory) before and after every compute dispatch
+  F  MoltenVK fast math off
+  G  bindless sampled reads whose handle can't be found (2D, 3D, cube) read the whole texture pool by their runtime
+     handle instead of returning 0 (as 0031 did on builds 37/38; slow)
+With any letter on, the disk shader cache goes to cache/vulkan/<title>/shader-gfxtest-<letters> and the pipeline
+cache to cache/vulkan/<title>/gfxtest-<letters>, so variants never mix with each other or with normal play.
+"Kestrel graphics test (0051): ..." in the engine log names the letters on; each test logs what it changed.
+Core label "hogwarts-sky test 8". CodeGenVersion unchanged (with no letter on, shaders are unchanged).
+
+diff --git a/src/Ryujinx.Common/KestrelGfxTest.cs b/src/Ryujinx.Common/KestrelGfxTest.cs
+new file mode 100644
+index 0000000..83337d9
+--- /dev/null
++++ b/src/Ryujinx.Common/KestrelGfxTest.cs
+@@ -0,0 +1,98 @@
++using Ryujinx.Common.Logging;
++using System;
++using System.Text;
++
++namespace Ryujinx.Common
++{
++    /// <summary>
++    /// Kestrel Lab (0051): graphics experiment switches, so one build can try several candidate fixes for Hogwarts
++    /// Legacy's black blocks. KESTREL_SWITCH_GFX_TEST is a comma list of letters, read once when a game starts
++    /// (<see cref="Load"/>); unset or empty is exactly the behaviour without this patch.
++    ///   A  bindless stores into 16-bit float 3D images: overflow and infinity become +-65504 (0037's clamp, 3D only)
++    ///   B  the same stores: NaN becomes 0 (infinity kept)
++    ///   C  bindless stores into every 16-bit and 11/10-bit float image (2D and 3D): NaN becomes 0 (infinity kept)
++    ///   D  formatted image loads and stores on integer images (R32Uint, ...) declared with that format, not as float
++    ///   E  a full GPU memory barrier before and after every compute dispatch
++    ///   F  MoltenVK fast math off
++    ///   G  unresolved bindless sampled reads (2D, 3D, cube) read the whole texture pool (slow)
++    /// Shaders built with any letter on go to their own disk shader cache and pipeline cache folders
++    /// (<see cref="CacheSuffix"/>), so variants never mix with each other or with normal play.
++    /// </summary>
++    public static class KestrelGfxTest
++    {
++        public const string Letters = "ABCDEFG";
++
++        private static volatile int _mask;
++
++        public static bool A => Has('A');
++        public static bool B => Has('B');
++        public static bool C => Has('C');
++        public static bool D => Has('D');
++        public static bool E => Has('E');
++        public static bool F => Has('F');
++        public static bool G => Has('G');
++
++        public static bool Any => _mask != 0;
++
++        public static bool Has(char letter)
++        {
++            int index = Letters.IndexOf(letter);
++
++            return index >= 0 && (_mask & (1 << index)) != 0;
++        }
++
++        /// <summary>The letters on, in order (for example "ABE"), or an empty string.</summary>
++        public static string Active
++        {
++            get
++            {
++                var sb = new StringBuilder();
++
++                for (int index = 0; index < Letters.Length; index++)
++                {
++                    if ((_mask & (1 << index)) != 0)
++                    {
++                        sb.Append(Letters[index]);
++                    }
++                }
++
++                return sb.ToString();
++            }
++        }
++
++        /// <summary>"" with no test on, else "-gfxtest-" and the letters: added to cache folder names.</summary>
++        public static string CacheSuffix => Any ? "-gfxtest-" + Active : string.Empty;
++
++        /// <summary>Reads KESTREL_SWITCH_GFX_TEST. Called once when a game starts, before the renderer is made.</summary>
++        public static void Load()
++        {
++            string text = Environment.GetEnvironmentVariable("KESTREL_SWITCH_GFX_TEST") ?? string.Empty;
++            int mask = 0;
++            string ignored = string.Empty;
++
++            foreach (string part in text.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
++            {
++                foreach (char c in part)
++                {
++                    int index = Letters.IndexOf(char.ToUpperInvariant(c));
++
++                    if (index >= 0)
++                    {
++                        mask |= 1 << index;
++                    }
++                    else
++                    {
++                        ignored += c;
++                    }
++                }
++            }
++
++            _mask = mask;
++
++            Logger.Notice.Print(LogClass.Gpu, mask == 0
++                ? "Kestrel graphics test (0051): none"
++                : $"Kestrel graphics test (0051): {Active} on" + (ignored.Length > 0 ? $" (ignored: {ignored})" : string.Empty) +
++                  "; shaders and pipelines use their own cache folders");
++        }
++    }
++}
+diff --git a/src/Ryujinx.Graphics.Shader/StructuredIr/ShaderProperties.cs b/src/Ryujinx.Graphics.Shader/StructuredIr/ShaderProperties.cs
+index f0f22c0..3c5641c 100644
+--- a/src/Ryujinx.Graphics.Shader/StructuredIr/ShaderProperties.cs
++++ b/src/Ryujinx.Graphics.Shader/StructuredIr/ShaderProperties.cs
+@@ -1,3 +1,4 @@
++using Ryujinx.Graphics.Shader.Translation;
+ using System.Collections.Generic;
+ 
+ namespace Ryujinx.Graphics.Shader.StructuredIr
+@@ -70,6 +71,24 @@ namespace Ryujinx.Graphics.Shader.StructuredIr
+             // specify a format, we can just declare it without a format and the GPU will handle it.
+             if (gpuAccessor.QueryHostSupportsImageLoadFormatted())
+             {
++                // Kestrel Lab (0051): graphics test D. Without a format the image is declared as float, and on Metal a
++                // float value written to (or read from) an integer texture such as R32Uint is converted, not copied
++                // bit for bit as the console's formatted store does (an integer register seen as a tiny float becomes
++                // 0). With D, an image bound with an integer format is declared with that format, so the access is
++                // typed as integers. The format query is recorded in the specialization state (as 0036's).
++                if (Ryujinx.Common.KestrelGfxTest.D)
++                {
++                    TextureFormat bound = gpuAccessor.QueryTextureFormat(handle, cbufSlot);
++                    AggregateType type = bound.GetComponentType();
++
++                    if (bound != TextureFormat.Unknown && (type == AggregateType.U32 || type == AggregateType.S32))
++                    {
++                        gpuAccessor.Log($"Kestrel test D: formatted image access to {bound} typed as {type}");
++
++                        return bound;
++                    }
++                }
++
+                 return TextureFormat.Unknown;
+             }
+ 
+diff --git a/src/Ryujinx.Graphics.Shader/Translation/Optimizations/BindlessElimination.cs b/src/Ryujinx.Graphics.Shader/Translation/Optimizations/BindlessElimination.cs
+index bbe148e..1fab954 100644
+--- a/src/Ryujinx.Graphics.Shader/Translation/Optimizations/BindlessElimination.cs
++++ b/src/Ryujinx.Graphics.Shader/Translation/Optimizations/BindlessElimination.cs
+@@ -70,7 +70,16 @@ namespace Ryujinx.Graphics.Shader.Translation.Optimizations
+ 
+             Operand bindlessHandle = texOp.GetSource(0);
+ 
+-            if (bindlessHandle.AsgOp is PhiNode phi)
++            // Kestrel Lab (0051): graphics test G. A sampled read (not an image access) reads the whole pool by its
++            // runtime handle, whatever the handle is built from, instead of being dropped (read as 0, black). Build 37
++            // and 38 did this for some of them (0031); it costs a lot of GPU-thread time (the pool is rebound per draw).
++            bool poolHandle = Ryujinx.Common.KestrelGfxTest.G && !texOp.Inst.IsImage();
++
++            if (poolHandle)
++            {
++                gpuAccessor.Log($"Kestrel test G: bindless {texOp.Type.GlslTextureTypeName} read bound to the whole texture pool");
++            }
++            else if (bindlessHandle.AsgOp is PhiNode phi)
+             {
+                 for (int srcIndex = 0; srcIndex < phi.SourcesCount; srcIndex++)
+                 {
+@@ -409,7 +418,14 @@ namespace Ryujinx.Graphics.Shader.Translation.Optimizations
+                     return;
+             }
+ 
+-            if (!BindlessStoreClampEnabled)
++            // Kestrel Lab (0051): graphics tests A, B and C (KestrelGfxTest). A clamps only 16-bit float 3D images
++            // (froxel volumes; the sky's 2D images stay unclamped), B turns NaN into 0 in the same stores, C turns NaN
++            // into 0 in every store handled here. With none on, this is 0038 unchanged.
++            bool is3D = (texOp.Type & SamplerType.Mask) == SamplerType.Texture3D;
++            bool clamp = BindlessStoreClampEnabled || (Ryujinx.Common.KestrelGfxTest.A && is3D && !unsignedFloat);
++            bool scrubNan = Ryujinx.Common.KestrelGfxTest.C || (Ryujinx.Common.KestrelGfxTest.B && is3D && !unsignedFloat);
++
++            if (!clamp && !scrubNan)
+             {
+                 gpuAccessor.Log($"Kestrel: bindless image store to {bound} {texOp.Type & SamplerType.Mask} seen, clamp off (0038)");
+                 return;
+@@ -417,6 +433,17 @@ namespace Ryujinx.Graphics.Shader.Translation.Optimizations
+ 
+             int firstValue = texOp.Type.Dimensions + ((texOp.Type & SamplerType.Array) != 0 ? 1 : 0);
+ 
++            if (!clamp)
++            {
++                for (int srcIndex = firstValue; srcIndex < texOp.SourcesCount; srcIndex++)
++                {
++                    texOp.SetSource(srcIndex, NanToZero(block, node, texOp.GetSource(srcIndex)));
++                }
++
++                gpuAccessor.Log($"Kestrel test {(Ryujinx.Common.KestrelGfxTest.C ? "C" : "B")}: bindless image store to {bound} {texOp.Type & SamplerType.Mask}, NaN to 0");
++                return;
++            }
++
+             for (int srcIndex = firstValue; srcIndex < texOp.SourcesCount; srcIndex++)
+             {
+                 int component = srcIndex - firstValue;
+@@ -436,10 +463,36 @@ namespace Ryujinx.Graphics.Shader.Translation.Optimizations
+                     maxBits = 0x477FE000; // 65504
+                 }
+ 
+-                texOp.SetSource(srcIndex, ClampToFiniteRange(block, node, texOp.GetSource(srcIndex), maxBits, unsignedFloat));
++                Operand value = texOp.GetSource(srcIndex);
++
++                if (scrubNan)
++                {
++                    value = NanToZero(block, node, value);
++                }
++
++                texOp.SetSource(srcIndex, ClampToFiniteRange(block, node, value, maxBits, unsignedFloat));
+             }
+ 
+-            gpuAccessor.Log($"Kestrel: bindless image store to {bound} {texOp.Type & SamplerType.Mask} clamped");
++            gpuAccessor.Log($"Kestrel: bindless image store to {bound} {texOp.Type & SamplerType.Mask} clamped" +
++                (BindlessStoreClampEnabled ? string.Empty : " (test A" + (scrubNan ? ", NaN to 0" : string.Empty) + ")"));
++        }
++
++        // Kestrel Lab (0051): NaN becomes 0, anything else (infinity included) is kept. Integer compares only.
++        private static Operand NanToZero(BasicBlock block, LinkedListNode<INode> node, Operand src)
++        {
++            Operand Emit(Instruction inst, params Operand[] sources)
++            {
++                Operand dest = OperandHelper.Local();
++
++                block.Operations.AddBefore(node, new Operation(inst, dest, sources));
++
++                return dest;
++            }
++
++            Operand magnitude = Emit(Instruction.BitwiseAnd, src, OperandHelper.Const(0x7FFFFFFF));
++            Operand isNan = Emit(Instruction.CompareGreaterU32, magnitude, OperandHelper.Const(0x7F800000));
++
++            return Emit(Instruction.ConditionalSelect, isNan, OperandHelper.Const(0), src);
+         }
+ 
+         // Kestrel Lab: the IR form of EmitterContext.ClampToTargetFiniteRange (integer compares only), inserted before node.
+diff --git a/src/Ryujinx.Graphics.Vulkan/MoltenVK/MVKInitialization.cs b/src/Ryujinx.Graphics.Vulkan/MoltenVK/MVKInitialization.cs
+index 59a1494..d9ae702 100644
+--- a/src/Ryujinx.Graphics.Vulkan/MoltenVK/MVKInitialization.cs
++++ b/src/Ryujinx.Graphics.Vulkan/MoltenVK/MVKInitialization.cs
+@@ -27,7 +27,9 @@ namespace Ryujinx.Graphics.Vulkan.MoltenVK
+ 
+             // Handled by Environment Variables.
+             // config.UseMetalArgumentBuffers = true;
+-            config.FastMathEnabled = true;
++            // Kestrel Lab (0051): graphics test F turns fast math off (Metal may then not assume there is no NaN or
++            // infinity, so min/max and compares keep their IEEE meaning).
++            config.FastMathEnabled = !Ryujinx.Common.KestrelGfxTest.F;
+ 
+             config.SemaphoreSupportStyle = MVKVkSemaphoreSupportStyle.MVK_CONFIG_VK_SEMAPHORE_SUPPORT_STYLE_SINGLE_QUEUE;
+             config.SynchronousQueueSubmits = false;
+diff --git a/src/Ryujinx.Graphics.Vulkan/PipelineBase.cs b/src/Ryujinx.Graphics.Vulkan/PipelineBase.cs
+index 8515cdb..8586dbc 100644
+--- a/src/Ryujinx.Graphics.Vulkan/PipelineBase.cs
++++ b/src/Ryujinx.Graphics.Vulkan/PipelineBase.cs
+@@ -146,6 +146,31 @@ namespace Ryujinx.Graphics.Vulkan
+             Gd.Barriers.QueueMemoryBarrier();
+         }
+ 
++        // Kestrel Lab (0051): graphics test E. Every write before is made visible to every read and write after, at
++        // every stage, around each compute dispatch: a missing compute-to-compute or draw-to-compute dependency
++        // (tile light lists built with atomics, froxel volumes) then can't leave stale or half-written tiles.
++        private void KestrelFullBarrier()
++        {
++            MemoryBarrier memoryBarrier = new()
++            {
++                SType = StructureType.MemoryBarrier,
++                SrcAccessMask = AccessFlags.MemoryReadBit | AccessFlags.MemoryWriteBit,
++                DstAccessMask = AccessFlags.MemoryReadBit | AccessFlags.MemoryWriteBit,
++            };
++
++            Gd.Api.CmdPipelineBarrier(
++                CommandBuffer,
++                PipelineStageFlags.AllCommandsBit,
++                PipelineStageFlags.AllCommandsBit,
++                0,
++                1,
++                new ReadOnlySpan<MemoryBarrier>(in memoryBarrier),
++                0,
++                ReadOnlySpan<BufferMemoryBarrier>.Empty,
++                0,
++                ReadOnlySpan<ImageMemoryBarrier>.Empty);
++        }
++
+         public void ComputeBarrier()
+         {
+             MemoryBarrier memoryBarrier = new()
+@@ -308,7 +333,17 @@ namespace Ryujinx.Graphics.Vulkan
+                 return;
+             }
+ 
++            if (Ryujinx.Common.KestrelGfxTest.E)
++            {
++                KestrelFullBarrier();
++            }
++
+             Gd.Api.CmdDispatch(CommandBuffer, (uint)groupsX, (uint)groupsY, (uint)groupsZ);
++
++            if (Ryujinx.Common.KestrelGfxTest.E)
++            {
++                KestrelFullBarrier();
++            }
+         }
+ 
+         public void DispatchComputeIndirect(Auto<DisposableBuffer> indirectBuffer, int indirectBufferOffset)
+@@ -320,7 +355,17 @@ namespace Ryujinx.Graphics.Vulkan
+                 return;
+             }
+ 
++            if (Ryujinx.Common.KestrelGfxTest.E)
++            {
++                KestrelFullBarrier();
++            }
++
+             Gd.Api.CmdDispatchIndirect(CommandBuffer, indirectBuffer.Get(Cbs, indirectBufferOffset, 12).Value, (ulong)indirectBufferOffset);
++
++            if (Ryujinx.Common.KestrelGfxTest.E)
++            {
++                KestrelFullBarrier();
++            }
+         }
+ 
+         public void Draw(int vertexCount, int instanceCount, int firstVertex, int firstInstance)
+diff --git a/src/Ryujinx.Graphics.Vulkan/PipelineCacheManager.cs b/src/Ryujinx.Graphics.Vulkan/PipelineCacheManager.cs
+index ef22002..39a3a40 100644
+--- a/src/Ryujinx.Graphics.Vulkan/PipelineCacheManager.cs
++++ b/src/Ryujinx.Graphics.Vulkan/PipelineCacheManager.cs
+@@ -183,7 +183,11 @@ namespace Ryujinx.Graphics.Vulkan
+                 // filled up with one game's pipelines, and from then on no other game's new pipelines were kept.
+                 string vulkanRoot = Path.Combine(AppDataManager.BaseDirPath, "cache", "vulkan");
+ 
+-                _cacheDirectory = Path.Combine(vulkanRoot, scope);
++                // Kestrel Lab (0051): a graphics test keeps its pipelines in a folder of its own inside the game's, so
++                // its variants never mix with normal play (the app's "Clear Switch graphics cache" removes it too).
++                _cacheDirectory = Ryujinx.Common.KestrelGfxTest.Any
++                    ? Path.Combine(vulkanRoot, scope, "gfxtest-" + Ryujinx.Common.KestrelGfxTest.Active)
++                    : Path.Combine(vulkanRoot, scope);
+ 
+                 // The shared snapshots from before are only a cache: they are deleted, and each game rebuilds its own.
+                 legacyBytes = DeleteSnapshots(vulkanRoot, keep: null);
+diff --git a/src/Ryujinx.Graphics.Vulkan/VulkanRenderer.cs b/src/Ryujinx.Graphics.Vulkan/VulkanRenderer.cs
+index 522869a..50936ef 100644
+--- a/src/Ryujinx.Graphics.Vulkan/VulkanRenderer.cs
++++ b/src/Ryujinx.Graphics.Vulkan/VulkanRenderer.cs
+@@ -1032,7 +1032,7 @@ namespace Ryujinx.Graphics.Vulkan
+ 
+         private unsafe void PrintStorageFormatSupport()
+         {
+-            Logger.Notice.Print(LogClass.Gpu, "Kestrel core: hogwarts-sky test 7 (patches 0033-0038, 0049 texel buffer align, 0050 small blits below 1x)");
++            Logger.Notice.Print(LogClass.Gpu, $"Kestrel core: hogwarts-sky test 8 (patches 0033-0038, 0049 texel buffer align, 0050 small blits below 1x, 0051 graphics tests: {(Ryujinx.Common.KestrelGfxTest.Any ? Ryujinx.Common.KestrelGfxTest.Active : "none")})");
+ 
+             try
+             {
+diff --git a/src/Texel.Switch/Core.cs b/src/Texel.Switch/Core.cs
+index fe12bdf..44cdc19 100644
+--- a/src/Texel.Switch/Core.cs
++++ b/src/Texel.Switch/Core.cs
+@@ -57,7 +57,7 @@ namespace Texel.SwitchCore
+                 return null;
+             }
+ 
+-            return Path.Combine(AppDataManager.BaseDirPath, "cache", "vulkan", baseId.ToString("x16"), "shader");
++            return Path.Combine(AppDataManager.BaseDirPath, "cache", "vulkan", baseId.ToString("x16"), "shader" + Ryujinx.Common.KestrelGfxTest.CacheSuffix);
+         }
+ 
+         private static bool _active;
+@@ -172,6 +172,9 @@ namespace Texel.SwitchCore
+                 Logger.SetEnable(LogLevel.Stub, verbose);
+                 Logger.SetEnable(LogLevel.Guest, true); // the game's own log messages (lm service), a few per second
+                 KestrelLogFile.Attach(System.Environment.GetEnvironmentVariable("TEXEL_LOG_FILE"));
++                // Kestrel Lab (0051): graphics experiment switches (KESTREL_SWITCH_GFX_TEST), read before the renderer and
++                // the shader cache path below, which use them.
++                Ryujinx.Common.KestrelGfxTest.Load();
+                 InitializeStorage(Marshal.PtrToStringUTF8(dataPath), vulkanLibrary);
+                 // Kestrel Lab: the disk shader cache. Without it every session translates each shader again on the GPU
+                 // thread the first time it is drawn, so a new effect (Mario Kart's lightning, say) stutters once per
+diff --git a/src/Texel.Switch/KestrelLogFile.cs b/src/Texel.Switch/KestrelLogFile.cs
+index 26c8d3f..8524d3c 100644
+--- a/src/Texel.Switch/KestrelLogFile.cs
++++ b/src/Texel.Switch/KestrelLogFile.cs
+@@ -83,7 +83,7 @@ namespace Texel.SwitchCore
+             _dirty = false;
+ 
+             var sb = new StringBuilder();
+-            sb.Append("# Kestrel Lab engine log (core: hogwarts-sky test 7, 0049-0050): each message once, first time since start, times seen\n");
++            sb.Append("# Kestrel Lab engine log (core: hogwarts-sky test 8, 0049-0051): each message once, first time since start, times seen\n");
+             foreach (var (text, first, count) in _messages)
+             {
+                 sb.Append($"{first:hh\\:mm\\:ss} x{count} {text}\n");

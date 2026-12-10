@@ -367,7 +367,8 @@ final class SwitchSession {
     }
 
     func start(game: URL, layer: CAMetalLayer, imageLayer: CALayer, renderScale: String = "1", language: String? = nil,
-               controller: SwitchController? = nil, anisotropy: String? = nil, docked: Bool = false, rumble: Bool = false) {
+               controller: SwitchController? = nil, anisotropy: String? = nil, docked: Bool = false, rumble: Bool = false,
+               gfxTest: String? = nil) {
         guard !started, !stopped, !layer.bounds.isEmpty else { return }
         started = true
         Self.needsUpdate = false
@@ -403,6 +404,8 @@ final class SwitchSession {
             // Kestrel Lab's Switch graphics (MeloNX patch 0047): anisotropic filtering (unset is Auto) and docked mode.
             if let anisotropy { setenv("KESTREL_SWITCH_ANISOTROPY", anisotropy, 1) } else { unsetenv("KESTREL_SWITCH_ANISOTROPY") }
             setenv("KESTREL_SWITCH_DOCKED", docked ? "1" : "0", 1)
+            // Graphics test letters (MeloNX patch 0051), e.g. "A,B"; unset is none.
+            if let gfxTest, !gfxTest.isEmpty { setenv("KESTREL_SWITCH_GFX_TEST", gfxTest, 1) } else { unsetenv("KESTREL_SWITCH_GFX_TEST") }
             // Controller rumble (MeloNX patch 0048): without the variable the engine makes no vibration queues.
             if rumble, let handler = core.rumbleHandler {
                 handler(SwitchSession.rumbleCallback)

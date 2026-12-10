@@ -186,7 +186,7 @@ struct SwitchPlayerView: View {
                       language: GameLanguage.environment(for: .nintendoSwitch,
                                                          language: preferences.language(for: .nintendoSwitch))?.value,
                       controller: preferences.switchController, anisotropy: graphics.anisotropy, docked: graphics.docked,
-                      rumble: ControllerRumble.isOn(for: preferences))
+                      rumble: ControllerRumble.isOn(for: preferences), gfxTest: preferences.switchGfxTest)
     }
 
     private var needsKeys: Bool { library.fileURL(for: game).pathExtension.lowercased() != "nro" && !keysReady }

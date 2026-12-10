@@ -44,6 +44,20 @@ enum SwitchGraphics {
         }
     }
 
+    /// Kestrel Lab test switches for Hogwarts Legacy's black blocks (MeloNX patch 0051, KESTREL_SWITCH_GFX_TEST): each
+    /// letter turns on one candidate fix. Per game only, no Settings default. Empty is none, today's behaviour.
+    static let gfxTests: [(id: String, title: String, detail: String)] = [
+        ("A", "A: 3D fog clamp", "Stores into 16-bit 3D images: infinity becomes the largest value."),
+        ("B", "B: 3D fog NaN to 0", "Stores into 16-bit 3D images: NaN becomes 0."),
+        ("C", "C: NaN to 0, all", "Stores into every 16-bit and 11/10-bit image: NaN becomes 0."),
+        ("D", "D: integer images", "Integer images are read and written as integers, not floats."),
+        ("E", "E: compute barriers", "Waits for all GPU work around each compute pass. Slower."),
+        ("F", "F: exact math", "Metal fast math off. May be a little slower."),
+        ("G", "G: missing textures", "Textures the engine can't find are read from the whole pool. Much slower."),
+        ("A,B", "A+B", "Both 3D fog fixes."),
+        ("A,B,D,E,F", "A+B+D+E+F", "Every test except C and G."),
+    ]
+
     static func modeDetail(docked: Bool) -> String {
         docked
             ? "As a Switch in its dock: many games draw more pixels (up to 1080p) and look sharper, but run heavier. Games ignore the touch screen. Not with the Handheld controller."
