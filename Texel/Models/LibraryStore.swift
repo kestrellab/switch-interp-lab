@@ -107,7 +107,9 @@ final class LibraryStore {
     }
 
     func fileURL(for game: Game) -> URL {
-        gamesDirectory.appendingPathComponent(game.folder, isDirectory: true).appendingPathComponent(game.fileName)
+        // The Mii Channel isn't a library game: the Dolphin core boots it from its title.tmd in the Wii NAND.
+        if game.id == WiiNAND.miiChannelGameID { return WiiNAND.miiChannelTMD }
+        return gamesDirectory.appendingPathComponent(game.folder, isDirectory: true).appendingPathComponent(game.fileName)
     }
 
     // MARK: Mutations
