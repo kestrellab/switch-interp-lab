@@ -271,6 +271,7 @@ struct CrashReportsView: View {
                 }
             }
         }
+        .labelStyle(.tealIcon)
         .navigationTitle("Crash reports")
         .onAppear { CrashReporter.shared.reload() }
         .crashReportMail($sending)

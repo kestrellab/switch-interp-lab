@@ -59,6 +59,7 @@ struct AddAppSheet: View {
                     }
                 }
             }
+            .labelStyle(.tealIcon)
             .overlay { if isSearching { ProgressView() } }
             .softScrollEdges()
             .navigationTitle("Add an iOS game")
@@ -283,6 +284,7 @@ struct SettingsView: View {
                     Text("Kestrel Lab plays games you own. Add files from the Files app or open an archive with Kestrel Lab.")
                 }
             }
+            .labelStyle(.tealIcon)
             .fullScreenCover(isPresented: $showOnboarding) { Group {
                 OnboardingView { addGames in
                     guard addGames else { return }
@@ -360,6 +362,7 @@ struct DirectLaunchSheet: View {
                     }
                 }
             }
+            .labelStyle(.tealIcon)
             .navigationTitle("Direct launch")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

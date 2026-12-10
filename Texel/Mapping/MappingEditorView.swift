@@ -34,6 +34,7 @@ struct MappingListView: View {
                 }
             }
         }
+        .labelStyle(.tealIcon)
         .navigationTitle("Controller mapping")
         .navigationBarTitleDisplayMode(.inline)
     }
@@ -135,6 +136,7 @@ struct MappingEditorView: View {
                 Text("The d-pad and sticks keep their jobs. Menu opens Kestrel Lab's in-game menu.")
             }
         }
+        .labelStyle(.tealIcon)
     }
 
     private func model(_ profile: MappingProfile) -> some View {

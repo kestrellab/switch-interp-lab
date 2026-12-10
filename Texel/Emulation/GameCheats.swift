@@ -575,6 +575,7 @@ struct GameCheatsView: View {
             }
             if !message.isEmpty { Text(message.localized).foregroundStyle(.secondary) }
         }
+        .labelStyle(.tealIcon)
     }
 
     private func rowBackground(_ row: Row) -> Color? {

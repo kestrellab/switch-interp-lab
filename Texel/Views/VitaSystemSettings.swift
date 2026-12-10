@@ -41,6 +41,7 @@ struct VitaSystemSettings: View {
                 NavigationLink("Personal firmware (optional)") { personalFirmware }
             }
         }
+        .labelStyle(.tealIcon)
         .navigationTitle("PlayStation Vita")
         .navigationBarTitleDisplayMode(.inline)
         .onAppear(perform: refresh)
@@ -94,6 +95,7 @@ struct VitaSystemSettings: View {
                 Text("Link a folder to read it in place. Keep that folder available in Files while playing.")
             }
         }
+        .labelStyle(.tealIcon)
         .disabled(installing)
         .navigationTitle("Personal Firmware")
         .navigationBarTitleDisplayMode(.inline)

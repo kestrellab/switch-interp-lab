@@ -70,6 +70,7 @@ struct SaveBackupView: View {
                 }
             }
         }
+        .labelStyle(.tealIcon)
         .navigationTitle("Save backup")
         .onAppear(perform: reload)
         .fileImporter(isPresented: $importing, allowedContentTypes: [.zip]) { result in
