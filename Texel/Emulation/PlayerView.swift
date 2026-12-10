@@ -86,6 +86,39 @@ private struct GameScreenSurface: UIViewRepresentable {
     }
 }
 
+/// Each game menu item's frame in the menu, by item, for controller focus that follows the layout.
+struct PauseItemFrames: PreferenceKey {
+    static let space = "pauseMenu"
+    final class Box { var frames: [Int: CGRect] = [:] }
+    static var defaultValue: [Int: CGRect] { [:] }
+    static func reduce(value: inout [Int: CGRect], nextValue: () -> [Int: CGRect]) {
+        value.merge(nextValue()) { _, new in new }
+    }
+}
+
+extension View {
+    func pauseItemFrame(_ id: Int) -> some View {
+        background {
+            GeometryReader { geometry in
+                Color.clear.preference(key: PauseItemFrames.self, value: [id: geometry.frame(in: .named(PauseItemFrames.space))])
+            }
+        }
+    }
+}
+
+/// Touch controls' Fill: the picture, larger than its space, is cut to it. Nothing changes when it isn't cropped.
+private struct CropToSpace: ViewModifier {
+    let size: CGSize?
+
+    func body(content: Content) -> some View {
+        if let size {
+            content.frame(width: size.width, height: size.height).clipped(antialiased: false)
+        } else {
+            content
+        }
+    }
+}
+
 /// The full-screen player: the game picture, an on-screen pad when no controller is connected, and the in-game menu.
 struct PlayerView: View {
     let game: Game
@@ -124,6 +157,10 @@ struct PlayerView: View {
     @State private var layoutSelection: PadGroup?
     @State private var layoutIsLandscape = false
     @State private var menuSelection = MenuItem.resume
+    /// Where each game menu item is, for moving through the menu with a controller as it is laid out. A plain box, so
+    /// scrolling the menu (which moves every frame) doesn't redraw the player.
+    @State private var menuFrameBox = PauseItemFrames.Box()
+    private var menuFrames: [Int: CGRect] { menuFrameBox.frames }
     /// DS: touch screen first, from this game's settings; read again when the settings close.
     @State private var dsSwapScreens = false
     /// DS: played on its side like a book, from this game's settings.
@@ -391,6 +428,10 @@ struct PlayerView: View {
         .onKeyPress(phases: [.down, .up]) { press in
             // Simulator convenience: arrows, Z = B, X = A, A/S = L/R, Return = Start, Tab = Select, Escape = menu.
             guard !showCheats, !showManual else { return .ignored }
+            // On an iPad, iPadOS also hands a game controller's buttons to the focused view as key presses (B arrives as
+            // Escape), which opened the game menu in the middle of play. Without a hardware keyboard every key press here
+            // came from a controller, which the game already reads directly: swallow it.
+            if GCKeyboard.coalesced == nil { return .handled }
             // A computer takes every key as itself (ControllerManager.onRawKey); Command-Escape opens the menu there.
             if game.system.hasKeyboard { return .ignored }
             let button: RetroPad? = switch press.key {
@@ -437,7 +478,7 @@ struct PlayerView: View {
             menuHold?.cancel()
             menuHold = nil
         }
-        .overlay { ExitConfirmationCard(confirmation: exitConfirmation, gameTitle: game.title, exit: exit) }
+        .overlay { ExitConfirmationCard(confirmation: exitConfirmation, gameTitle: game.displayTitle, exit: exit) }
         .onChange(of: showMenu) { if !showMenu { exitConfirmation.dismiss() } }
         .confirmationDialog("Restart this game?", isPresented: $confirmRestart, titleVisibility: .visible) {
             Button("Restart", role: .destructive) { session.restart(); toggleMenu() }
@@ -523,12 +564,17 @@ struct PlayerView: View {
         // Read here so the screen view updates when a hardware-rendered core brings its Metal layer.
         _ = session.hardwareLayer
         let pixelScale = min(available.width * displayScale / size.width, available.height * displayScale / size.height)
+        // With the on-screen controls showing, the player's Fit, Fill or Stretch (this game's, else Settings' default).
+        let touchFit: TouchPicture = showsTouchPad && TouchPicture.supports(game) ? session.gamePreferences.touchPictureFit() : .fit
+        // "Fill screen" (the game's Aspect ratio setting) or Stretch: the picture takes all of the space, out of shape if
+        // need be. Fill: the picture keeps its shape and covers the space, its edges cut off.
+        let fills = (session.gamePreferences.aspect == .fill || touchFit == .stretch) && game.system != .n3ds
+        let crops = !fills && touchFit == .fill
         // Whole-number scaling keeps low-resolution pixel art crisp. Larger pictures (PS2, Wii, 3DS) fill the space instead,
         // and so does the PSP: its 272-line picture is 3D, and whole-number steps left a band below it in landscape.
-        let pixelArt = !fillViewport && size.height <= 272 && pixelScale >= 2 && game.system != .psp
-        let scale = (pixelArt ? floor(pixelScale) : pixelScale) / displayScale
-        // "Fill screen" (the game's Aspect ratio setting): the picture takes all of the space, out of shape if need be.
-        let fills = session.gamePreferences.aspect == .fill && game.system != .n3ds
+        let pixelArt = !fillViewport && !crops && size.height <= 272 && pixelScale >= 2 && game.system != .psp
+        let coverScale = max(available.width / size.width, available.height / size.height)
+        let scale = crops ? coverScale : (pixelArt ? floor(pixelScale) : pixelScale) / displayScale
         return GameScreenView(session: session, acceptsTouch: game.system == .vita ? true : nil,
                               screenName: game.system == .vita ? "Vita touch screen" : (game.system == .n3ds ? "3DS display" : nil))
             .frame(width: fills ? available.width : size.width * scale, height: fills ? available.height : size.height * scale)
@@ -540,6 +586,7 @@ struct PlayerView: View {
             }
             // While the core boots, the game's screen shows the loading view (never the controls around it).
             .overlay { if session.phase == .idle { GameLoadingView(game: game) } }
+            .modifier(CropToSpace(size: crops ? available : nil))
             .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
@@ -650,6 +697,8 @@ struct PlayerView: View {
                 let panel = duo.controls ?? CGRect(origin: .zero, size: geometry.size)
                 let size = CGSize(width: max(1, panel.width - 24), height: max(1, panel.height - 20))
                 menuCard(in: size)
+                    .coordinateSpace(.named(PauseItemFrames.space))
+                    .onPreferenceChange(PauseItemFrames.self) { menuFrameBox.frames = $0 }
                     .onChange(of: menuItems) { _, visible in
                         if !visible.contains(menuSelection) {
                             menuSelection = visible.last { $0.rawValue < menuSelection.rawValue } ?? .resume
@@ -671,9 +720,50 @@ struct PlayerView: View {
         menuSelection = items[min(max(0, current + step), items.count - 1)]
     }
 
+    /// Moves the controller's focus to the menu item next to the focused one on screen, in the direction pressed.
+    /// False leaves the move to the list order: for items whose left and right change a value, for items drawn inside
+    /// the card (music, brightness), and where nothing lies that way.
+    private func moveMenuSpatially(_ command: PadCommand) -> Bool {
+        let items = menuItems
+        guard let index = items.firstIndex(of: menuSelection), let here = menuFrames[menuSelection.rawValue] else { return false }
+        let up = command == .up, down = command == .down, left = command == .left, right = command == .right
+        guard up || down || left || right else { return false }
+        if left || right {
+            let changesValue: Set<MenuItem> = [.rearTouch, .controllerLook, .skinChoice, .wiiController, .sourceLanguage,
+                                               .targetLanguage, .brightness, .playback]
+            guard !changesValue.contains(menuSelection) else { return false }
+        } else {
+            // Through the parts that aren't measured (the music player, the skin row), the list order leads.
+            let neighbour = index + (up ? -1 : 1)
+            guard items.indices.contains(neighbour), menuFrames[items[neighbour].rawValue] != nil else { return false }
+        }
+        var best: (item: MenuItem, gap: CGFloat, offset: CGFloat)?
+        for item in items where item != menuSelection {
+            guard let frame = menuFrames[item.rawValue] else { continue }
+            let gap: CGFloat, offset: CGFloat
+            if up || down {
+                gap = up ? here.minY - frame.maxY : frame.minY - here.maxY
+                offset = abs(frame.midX - here.midX)
+            } else {
+                // Only along the same row.
+                guard frame.minY < here.maxY - 4, frame.maxY > here.minY + 4 else { continue }
+                gap = left ? here.minX - frame.maxX : frame.minX - here.maxX
+                offset = abs(frame.midY - here.midY)
+            }
+            guard gap > -4 else { continue }
+            // The nearest row (or column) first, then the item most in line with this one.
+            let rounded = (gap / 8).rounded()
+            if let current = best, (rounded, offset) >= ((current.gap / 8).rounded(), current.offset) { continue }
+            best = (item, gap, offset)
+        }
+        guard let best else { return false }
+        menuSelection = best.item
+        return true
+    }
+
     private func menuCard(in size: CGSize) -> some View {
         let selected = focusedMenuItem
-        return GamePauseCard(title: game.title, game: game, availableSize: size,
+        return GamePauseCard(title: game.displayTitle, game: game, availableSize: size,
                              musicFocus: selected == .musicSource ? .source : selected == .track ? .track : selected == .playback ? .playback : nil,
                              musicProviders: $showMusicProviders, soundPresented: $showPauseSound,
                              brightnessFocused: selected == .brightness, shoulderBrightness: true, soundFocused: selected == .sound,
@@ -781,6 +871,7 @@ struct PlayerView: View {
                 PauseLookPicker(system: game.system,
                                 focus: focusedMenuItem == .controllerLook ? .display : focusedMenuItem == .skinChoice ? .skin : nil)
                     .id(MenuItem.controllerLook.rawValue)
+                    .pauseItemFrame(MenuItem.controllerLook.rawValue)
             }
             menuRow(.touchControls, "Touch controls", "gamecontroller")
             if showsTouchPad && skins.display(for: game.system) == .skin && !skins.selection(for: game.system).hasPrefix("import:") {
@@ -854,6 +945,7 @@ struct PlayerView: View {
         return PauseToggle(title: title, symbol: symbol, isOn: isOn, focused: focusedMenuItem == item)
             .accessibilityIdentifier("pause.action.\(item)")
             .id(item.rawValue)
+            .pauseItemFrame(item.rawValue)
             .pauseTile()
     }
 
@@ -870,6 +962,7 @@ struct PlayerView: View {
         PauseIconButton(title: title, symbol: symbol, isOn: isOn, value: value, focused: focusedMenuItem == item) { activate(item) }
             .accessibilityIdentifier("pause.action.\(item)")
             .id(item.rawValue)
+            .pauseItemFrame(item.rawValue)
     }
 
     private static let languages = ["en", "es", "ja", "fr", "de", "it", "pt", "ko", "zh-Hans", "zh-Hant"]
@@ -893,6 +986,7 @@ struct PlayerView: View {
         .modifier(PauseSettingFocus(focused: focusedMenuItem == item))
         .accessibilityIdentifier("pause.action.\(item)")
         .id(item.rawValue)
+        .pauseItemFrame(item.rawValue)
     }
 
     private func changeLanguage(_ item: MenuItem, by step: Int) {
@@ -911,6 +1005,7 @@ struct PlayerView: View {
         .buttonStyle(.plain)
         .accessibilityIdentifier("pause.action.\(item)")
         .id(item.rawValue)
+        .pauseItemFrame(item.rawValue)
         .pauseTile()
     }
 
@@ -1214,6 +1309,7 @@ struct PlayerView: View {
         if let side = UserDefaults.standard.string(forKey: "dsBook"), game.system == .nds { dsBook = DSBook(rawValue: side) }
         #endif
         touchPlayerOne = game.system.supportsTouchMultiplayer && preferences.touchPlayerOne == true
+        session.input.holdButtons = preferences.holdButtons ?? 0
         // Game settings can change run-ahead while the game runs.
         session.setRunAhead(preferences.runAhead(for: game.system))
         // Game settings can change the Wii controller while the game runs.
@@ -1222,6 +1318,8 @@ struct PlayerView: View {
     }
 
     private func begin() {
+        // Before the core starts its audio: Game sound in Silent Mode.
+        GameAudioSession.setGameRunning(true)
         // The library's copy has the latest manual choice; no folder listing here (ManualLibrary keeps it in memory).
         manualURL = game.isDemo ? nil : ManualLibrary.shared.url(for: library.games.first { $0.id == game.id } ?? game)
         if game.system == .vita {
@@ -1292,6 +1390,8 @@ struct PlayerView: View {
                 if exitConfirmation.handle(command) { exit() }
                 return
             }
+            // The d-pad follows the menu as it is laid out (tiles side by side, a grid on an iPad), not the list order.
+            if moveMenuSpatially(command) { return }
             switch command {
             case .up: moveMenuSelection(-1)
             case .down: moveMenuSelection(1)
@@ -1415,6 +1515,7 @@ struct PlayerView: View {
         autoSaveTimer?.invalidate()
         autoSaveTimer = nil
         session.stop()
+        GameAudioSession.setGameRunning(false)
         pad.pop("player")
         pad.onRawMenu = nil
         pad.onRawKey = nil

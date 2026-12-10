@@ -1,5 +1,11 @@
 import Foundation
 
+/// How the library shows games.
+enum LibraryDisplay {
+    /// The library grid shows covers only: no name and size under or over them.
+    static let hideNamesKey = "library.hideGameNames"
+}
+
 struct Game: Identifiable, Codable, Hashable {
     var id = UUID()
     var title: String
@@ -38,6 +44,16 @@ struct Game: Identifiable, Codable, Hashable {
     /// Set once the database was asked about this game (found or not), so it isn't asked again and a value the player
     /// cleared stays cleared.
     var factsChecked: Bool?
+    /// The player's own name for the game (Rename on its page or long-press menu). Nil: the name from the file. Shown,
+    /// searched and sorted by; cover art, manuals, cheats and the game's file are still matched by `title` and
+    /// `originalName`.
+    var customTitle: String?
+
+    /// The name shown everywhere in the app: the player's own, else the game's.
+    var displayTitle: String {
+        guard let customTitle, !customTitle.isEmpty else { return title }
+        return customTitle
+    }
 
     /// Time played on every device.
     var totalPlaySeconds: Double { (playSeconds ?? 0) + (otherDevicesPlaySeconds ?? 0) }

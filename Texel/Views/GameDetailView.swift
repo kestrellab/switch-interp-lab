@@ -56,6 +56,9 @@ struct GameDetailView: View {
     @State private var misfiled: (id: UUID, system: GameSystem, name: String)?
     @State private var editingFacts = false
     @State private var naming: CollectionNameRequest?
+    @State private var renaming: Game?
+    /// The system picker is open (the console pill above the title).
+    @State private var changingSystem = false
 
     private var game: Game? { library.games.first { $0.id == gameID } }
 
@@ -87,6 +90,14 @@ struct GameDetailView: View {
             }
         }
         .presentationDragIndicator(.visible)
+        .gameRenamePrompt($renaming)
+        .sheet(isPresented: $changingSystem) { Group {
+            if let game {
+                SystemPickerSheet(current: game.system, suggested: SystemPickerSheet.suggestions(for: game)) { system in
+                    library.setSystem(system, for: game)
+                }
+            }
+        }.texelEnvironment() }
         // A box scan or tall art the game doesn't have yet is fetched when the player picks that style.
         .task(id: coverStyle) {
             if let game, coverKind != .wide, !game.isDemo { await library.fetchMissingArt(for: game, kinds: [coverKind]) }
@@ -283,37 +294,68 @@ struct GameDetailView: View {
     /// The console as a pill above the game's title.
     private func titleBlock(_ game: Game, size: CGFloat) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            // White on the brand colour: the gradient alone as text was too dark on the blurred artwork.
-            Text(game.system.name.uppercased())
-                .font(.caption.weight(.heavy))
-                .tracking(1.2)
+            // White on the brand colour: the gradient alone as text was too dark on the blurred artwork. Tapping it opens
+            // the system picker (Change system).
+            Button { changingSystem = true } label: {
+                HStack(spacing: 4) {
+                    Text(game.system.name.uppercased())
+                        .font(.caption.weight(.heavy))
+                        .tracking(1.2)
+                    Image(systemName: "chevron.up.chevron.down")
+                        .font(.system(size: 8, weight: .bold))
+                }
                 .foregroundStyle(.white)
                 .padding(.horizontal, 9).padding(.vertical, 4)
                 .background(Theme.brand, in: Capsule())
-            Text(game.title)
-                .font(Theme.display(size))
-                .lineLimit(3)
-                .minimumScaleFactor(0.7)
-                .fixedSize(horizontal: false, vertical: true)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("System: \(game.system.name)")
+            .accessibilityHint("Change system")
+            .accessibilityIdentifier("detail.system")
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(game.displayTitle)
+                    .font(Theme.display(size))
+                    .lineLimit(3)
+                    .minimumScaleFactor(0.7)
+                    .fixedSize(horizontal: false, vertical: true)
+                // Rename: the player's own name for the game.
+                Button { renaming = game } label: {
+                    Image(systemName: "pencil")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(Theme.v)
+                        .frame(width: 30, height: 30)
+                        .background(.white.opacity(0.08), in: Circle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Rename game")
+                .accessibilityIdentifier("detail.rename")
+            }
         }
     }
 
     /// Landscape: the game's artwork blurred behind everything, the cover and quick actions on the left, and the title,
     /// details, Play and the game's settings on the right, all on one screen.
     private func landscape(_ game: Game, size: CGSize) -> some View {
-        let padding: CGFloat = 24, gap: CGFloat = 24
+        // An iPhone held sideways is short: smaller margins, the cover sized to the height, three buttons to a row and
+        // the details starting at the top, so the page fits instead of spilling far below the screen.
+        let short = size.height < 520
+        let padding: CGFloat = short ? 16 : 24, gap: CGFloat = short ? 18 : 24
         let wideArt = coverKind == .wide
         // A box or tall cover is as tall as the screen allows above the quick actions; its column stays wide enough
         // for those three buttons.
         let coverAspect = coverKind.aspectRatio(for: game.system)
         let tallHeight = size.height - 32 - 76
-        let coverWidth = wideArt ? min((size.width - padding * 2 - gap) * 0.46, 440) : min(tallHeight * coverAspect, 440)
-        let artWidth = wideArt ? coverWidth : max(coverWidth, 280)
-        let infoWidth = min(size.width - padding * 2 - gap - artWidth, 520)
+        let wideLimit = short ? max(160, tallHeight * coverAspect) : 440
+        let coverWidth = wideArt ? min((size.width - padding * 2 - gap) * (short ? 0.40 : 0.46), 440, wideLimit)
+            : min(tallHeight * coverAspect, 440)
+        let artWidth = wideArt ? coverWidth : max(coverWidth, short ? 240 : 280)
+        let infoWidth = max(200, min(size.width - padding * 2 - gap - artWidth, 520))
+        let buttonHeight: CGFloat = short ? 44 : 52
+        let columns = Array(repeating: GridItem(.flexible(), spacing: short ? 8 : 10), count: short ? 3 : 2)
         return ZStack {
             ScrollView {
-                HStack(alignment: .center, spacing: gap) {
-                    VStack(spacing: 12) {
+                HStack(alignment: short ? .top : .center, spacing: gap) {
+                    VStack(spacing: short ? 10 : 12) {
                         GameArtwork(game: game, showsTitle: false, art: coverKind, showsSystemTag: false)
                             .aspectRatio(coverAspect, contentMode: .fit)
                             .frame(width: coverWidth)
@@ -324,28 +366,29 @@ struct GameDetailView: View {
                     }
                     .frame(width: artWidth)
 
-                    VStack(alignment: .leading, spacing: 12) {
-                        titleBlock(game, size: 26)
+                    VStack(alignment: .leading, spacing: short ? 10 : 12) {
+                        titleBlock(game, size: short ? 22 : 26)
                         detailChips(game)
                         playButton
                         netplayButton(game)
                         notices(game)
-                        LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
-                            if game.system.supportsMapping { controlsMenu(game, height: 52, compact: true) }
-                            artworkMenu(game, height: 52, compact: true)
-                            GameManualCell(game: game, height: 52)
-                            if hasSaveFiles(game) { saveFilesButton(height: 52) }
-                            if RetroAchievements.consoleID(for: game.system) != nil { GameAchievementsButton(game: game, height: 52) }
-                            if game.system == .nintendoSwitch { switchAddOnsButton(game, height: 52) }
-                            settingsButton(height: 52)
+                        LazyVGrid(columns: columns, spacing: short ? 8 : 10) {
+                            if game.system.supportsMapping { controlsMenu(game, height: buttonHeight, compact: true) }
+                            artworkMenu(game, height: buttonHeight, compact: true)
+                            GameManualCell(game: game, height: buttonHeight)
+                            if hasSaveFiles(game) { saveFilesButton(height: buttonHeight) }
+                            if RetroAchievements.consoleID(for: game.system) != nil { GameAchievementsButton(game: game, height: buttonHeight) }
+                            if game.system == .nintendoSwitch { switchAddOnsButton(game, height: buttonHeight) }
+                            settingsButton(height: buttonHeight)
                         }
                         CompatibilityCard(game: game)
-                        gameTip(game)
+                        if !short { gameTip(game) }
                     }
                     .frame(width: infoWidth, alignment: .leading)
                 }
                 .padding(.horizontal, padding)
-                .padding(.vertical, 16)
+                .padding(.top, short ? 44 : 16)
+                .padding(.bottom, 16)
                 .frame(width: size.width)
                 .frame(minHeight: size.height)
             }
@@ -690,8 +733,8 @@ struct GameDetailView: View {
             }
         } else if showCoreNotice {
             Text(game.system == .dreamcast
-                 ? "Dreamcast support is coming in a Kestrel Lab update. \(game.title) stays in your library and will play once it arrives."
-                 : "The \(game.system.name) core isn't in this build yet. \(game.title) is in your library and will run once it is added.")
+                 ? "Dreamcast support is coming in a Kestrel Lab update. \(game.displayTitle) stays in your library and will play once it arrives."
+                 : "The \(game.system.name) core isn't in this build yet. \(game.displayTitle) is in your library and will run once it is added.")
                 .font(.callout)
                 .padding(14)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -700,7 +743,8 @@ struct GameDetailView: View {
     }
 
     private func hasSaveFiles(_ game: Game) -> Bool {
-        game.system != .wiiu && game.system != .nintendoSwitch && !game.usesWebPS2Core
+        // Switch and Wii U saves move with Kestrel Labs' save export and import.
+        (game.system != .wiiu && game.system != .nintendoSwitch || KestrelLabs.saveTransfer) && !game.usesWebPS2Core
     }
 
     private func artworkMenu(_ game: Game, height: CGFloat, compact: Bool = false) -> some View {
@@ -1064,10 +1108,10 @@ private struct ShortcutHelpSheet: View {
             List {
                 Section {
                     Label("Open Shortcuts and create a new shortcut.", systemImage: "1.circle.fill")
-                    Label("Add the Kestrel Lab action Open Game and choose \(game.title).", systemImage: "2.circle.fill")
+                    Label("Add the Kestrel Lab action Open Game and choose \(game.displayTitle).", systemImage: "2.circle.fill")
                     Label("Tap Share, then Add to Home Screen. Pick a name and your own image there.", systemImage: "3.circle.fill")
                 } footer: {
-                    Text("The icon opens \(game.title) directly.")
+                    Text("The icon opens \(game.displayTitle) directly.")
                 }
                 Section("Direct link") {
                     Text(link).font(Theme.mono(12)).textSelection(.enabled)

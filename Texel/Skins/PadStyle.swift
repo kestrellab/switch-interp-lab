@@ -952,8 +952,8 @@ struct PadSpec {
                 rightShoulders: [Key(label: "ZR", pad: .r2), Key(label: "R", pad: .r)],
                 // The GamePad's stick clicks, and a key that swaps the TV and GamePad pictures (no console button: the
                 // skin hands it to the player).
-                keys: [Key(label: "−", pad: .select), Key(label: "+", pad: .start)]
-                    + (system == .wiiu ? [Key(label: "L3", pad: .l3), Key(label: "R3", pad: .r3), Key(label: PadSpec.Key.swapScreens, pad: nil)] : []),
+                keys: [Key(label: "−", pad: .select), Key(label: "+", pad: .start), Key(label: "L3", pad: .l3), Key(label: "R3", pad: .r3)]
+                    + (system == .wiiu ? [Key(label: PadSpec.Key.swapScreens, pad: nil)] : []),
                 leftStick: true, rightStick: true)
         // MARK: Home computers
         // The keyboard is the keyboard button at the top of the screen (ComputerKeyboard).
@@ -1620,20 +1620,32 @@ struct PadButton<Label: View>: View {
     var name: String?
     @ViewBuilder let label: (Bool) -> Label
     @State private var pressed = false
+    /// A hold button (`GameInput.holdButtons`) kept pressed by an earlier tap.
+    @State private var latched = false
 
     var body: some View {
-        label(pressed)
+        label(pressed || latched)
             .overlay {
-                PadContact { _, _ in
+                PadContact(slides: true) { _, _ in
                     guard !pressed else { return }
                     pressed = true
-                    input.setTouch(button, pressed: true)
+                    if input.holds(button) {
+                        // A tap keeps the button down; the next tap lets it go.
+                        latched.toggle()
+                        input.setTouch(button, pressed: latched)
+                    } else {
+                        input.setTouch(button, pressed: true)
+                    }
                     PadHaptics.press()
                 } finish: { cancelled in
                     pressed = false
-                    input.setTouch(button, pressed: false)
+                    if !latched { input.setTouch(button, pressed: false) }
                     if !cancelled { PadHaptics.release() }
                 }
+            }
+            .onDisappear {
+                // The controls closed (the menu, a controller): a held button doesn't stay down unseen.
+                if latched { latched = false; input.setTouch(button, pressed: false) }
             }
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(name ?? "\(String(describing: button)) button")
@@ -1657,7 +1669,7 @@ struct PadComboButton<Label: View>: View {
     var body: some View {
         label(pressed)
             .overlay {
-                PadContact { _, _ in
+                PadContact(slides: true) { _, _ in
                     guard !pressed else { return }
                     pressed = true
                     for button in buttons { input.setTouch(button, pressed: true) }

@@ -67,7 +67,11 @@ struct DeltaSkin: Identifiable {
         if let duo {
             var displays = [duo.rawValue]
             if duo == .book || duo == .tabletop { displays.append("inner") }
-            for display in displays + ["edgeToEdge", "standard"] {
+            // Folded, the iPhone Duo is played on its cover screen, which is shaped like any iPhone's: a skin without its
+            // own cover-screen layout uses its iPhone one below, which fills the cover screen, not the open Duo's square
+            // layout (which left bands round it).
+            if duo != .outer { displays += ["edgeToEdge", "standard"] }
+            for display in displays {
                 if let layout = layouts["iphoneDuo.\(display).\(orientation)"] { return layout }
             }
         }

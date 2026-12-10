@@ -43,15 +43,21 @@ struct GameSaveFilesView: View {
     var body: some View {
         NavigationStack {
             List {
-                Section("Manual save states") {
-                    ForEach(states) { slot in
-                        Button {
-                            Task { await exportState(slot) }
-                        } label: {
-                            Label("Slot \(slot.index) · \(slot.date.formatted(date: .abbreviated, time: .shortened))", systemImage: "square.and.arrow.up")
+                // The Switch and Wii U have no save states; their page opens for Labs' save export and import.
+                if game.system != .nintendoSwitch && game.system != .wiiu {
+                    Section("Manual save states") {
+                        ForEach(states) { slot in
+                            Button {
+                                Task { await exportState(slot) }
+                            } label: {
+                                Label("Slot \(slot.index) · \(slot.date.formatted(date: .abbreviated, time: .shortened))", systemImage: "square.and.arrow.up")
+                            }
                         }
+                        Button("Import into a new slot") { choose(nil) }
                     }
-                    Button("Import into a new slot") { choose(nil) }
+                }
+                if KestrelLabs.saveTransfer && ConsoleSaveTransfer.systems.contains(game.system) {
+                    ConsoleSaveTransferSection(game: game, exportFile: presentExport, pickFile: pick)
                 }
                 if game.system == .gamecube { GameCubeSaveSection(game: game, exportFile: presentExport, pickFile: pick) }
                 if game.system == .n3ds { N3DSSaveSection(game: game, exportFile: presentExport, pickFile: pick) }
@@ -93,6 +99,8 @@ struct GameSaveFilesView: View {
             .sheet(item: $export, onDismiss: clearExport) { item in Group { ExportSavePicker(file: item.file) }.texelEnvironment() }
             .onDisappear { if export == nil { clearExport() } }
         }
+        // Teal on every control, even after a trait change (a screenshot) redraws the sheet.
+        .tint(Theme.v)
     }
 
     private func choose(_ file: URL?) {
@@ -401,6 +409,108 @@ private struct SwitchAddOnsSection: View {
         titleID = base
         update = base.flatMap { SwitchPackage.installedUpdate(forGame: $0) }
         addOns = base.map { SwitchPackage.installedAddOns(forGame: $0).count } ?? 0
+    }
+}
+
+/// Kestrel Labs: a Switch, Wii, Wii U, PSP or Vita game's save as a zip in Files (`ConsoleSaveTransfer`).
+private struct ConsoleSaveTransferSection: View {
+    let game: Game
+    let exportFile: (URL, URL) -> Void
+    let pickFile: SaveFilePick
+    @Environment(LibraryStore.self) private var library
+    @State private var target: ConsoleSaveTransfer.Target?
+    @State private var checked = false
+    @State private var saveCount = 0
+    @State private var incoming: URL?
+    @State private var confirm = false
+    @State private var busy = false
+    @State private var message: String?
+
+    var body: some View {
+        Section {
+            if let target {
+                if saveCount > 0 {
+                    Button("Export to Files") { Task { await export(target) } }
+                } else {
+                    Text("No save yet. Play the game and save in it first.").foregroundStyle(.secondary)
+                }
+                Button("Import from Files") { choose() }
+            } else if checked {
+                Text("Kestrel Lab couldn’t read this game’s title ID.").foregroundStyle(.secondary)
+            }
+            if busy { ProgressView() }
+            if let message { Text(message.localized).font(.footnote) }
+        } header: {
+            Text("Console save")
+        } footer: {
+            Text(verbatim: footer)
+        }
+        .disabled(busy)
+        .task { await refresh() }
+        .confirmationDialog("Replace this game's saved data?", isPresented: $confirm, titleVisibility: .visible) {
+            Button("Replace", role: .destructive) { Task { await importSave() } }
+            Button("Cancel", role: .cancel) { incoming = nil }
+        } message: {
+            Text("A copy of the save it replaces goes to Save Backups first.")
+        }
+    }
+
+    private var footer: String {
+        var text = "A zip of this game's save, to move it to another device or keep a copy. Importing takes only this game's save (it checks the title ID).".localized
+        if let target { text += " " + String(format: "Title ID: %@.".localized, target.titleID) }
+        if game.system == .nintendoSwitch { text += " " + "Start a Switch game once and save in it before importing its save.".localized }
+        if game.system == .wiiu && target == nil {
+            text += " " + "Kestrel Lab reads a Wii U title ID from an unpacked game's meta folder or from the file name, as in [0005000010145C00].".localized
+        }
+        return text
+    }
+
+    private func refresh() async {
+        let file = library.fileURL(for: game)
+        let system = game.system, title = game.displayTitle
+        let found = await Task.detached(priority: .userInitiated) { () -> (ConsoleSaveTransfer.Target?, Int) in
+            let target = ConsoleSaveTransfer.target(system: system, file: file, title: title)
+            return (target, target.map { ConsoleSaveTransfer.saves(of: $0).count } ?? 0)
+        }.value
+        target = found.0
+        saveCount = found.1
+        checked = true
+    }
+
+    private func export(_ target: ConsoleSaveTransfer.Target) async {
+        busy = true
+        defer { busy = false }
+        do {
+            let result = try await Task.detached(priority: .userInitiated) { try ConsoleSaveTransfer.export(target) }.value
+            exportFile(result.file, result.folder)
+        } catch { message = error.localizedDescription }
+    }
+
+    private func choose() {
+        pickFile([.zip, .folder]) { url in
+            incoming = url
+            if saveCount > 0 { confirm = true } else { Task { await importSave() } }
+        }
+    }
+
+    private func importSave() async {
+        guard let source = incoming, let target else { return }
+        incoming = nil
+        busy = true
+        defer { busy = false }
+        do {
+            let result = try await Task.detached(priority: .userInitiated) { () throws -> (count: Int, backup: URL?) in
+                let accessed = source.startAccessingSecurityScopedResource()
+                defer { if accessed { source.stopAccessingSecurityScopedResource() } }
+                var result: (count: Int, backup: URL?) = (0, nil)
+                try NSFileCoordinator().coordinateReading(source) { url in
+                    result = try ConsoleSaveTransfer.importSaves(from: url, into: target)
+                }
+                return result
+            }.value
+            message = result.backup == nil ? "Save imported." : "Save imported. The save it replaced is in Save Backups."
+            await refresh()
+        } catch { message = error.localizedDescription }
     }
 }
 

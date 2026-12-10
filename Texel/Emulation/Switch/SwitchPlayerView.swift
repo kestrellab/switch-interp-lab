@@ -292,8 +292,11 @@ struct SwitchPlayerView: View {
             hingePartiallyOpen = partial
         }
         .onAppear {
+            // Before the engine starts its audio (when the surface is ready): Game sound in Silent Mode.
+            GameAudioSession.setGameRunning(true)
             session.input.system = game.system
             session.input.mapping = mappings.active(for: game)
+            session.input.holdButtons = GamePreferences.read(game.id).holdButtons ?? 0
             surface.ready = startGame
             if !needsKeys { ExternalGameDisplay.shared.switchSurface = surface }
         }
@@ -305,6 +308,8 @@ struct SwitchPlayerView: View {
         .onDisappear {
             if ExternalGameDisplay.shared.switchSurface === surface { ExternalGameDisplay.shared.switchSurface = nil }
             session.stop()
+            // The engine's threads wind down after stop(): the category goes back once its audio has surely stopped.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) { GameAudioSession.setGameRunning(false) }
         }
         .keepsScreenAwakeWhilePlaying()
         .onChange(of: session.finished) { if session.finished { dismiss() } }
@@ -314,7 +319,7 @@ struct SwitchPlayerView: View {
         // The same pause card as the other consoles: resume, game settings, touch controls (skins and layout),
         // brightness and music. It used to be a bare dialog with only "Return to library".
         .overlay { if showMenu { pauseMenu } }
-        .overlay { ExitConfirmationCard(confirmation: exitConfirmation, gameTitle: game.title) { session.stop(); dismiss() } }
+        .overlay { ExitConfirmationCard(confirmation: exitConfirmation, gameTitle: game.displayTitle) { session.stop(); dismiss() } }
         .onChange(of: showMenu) {
             if !showMenu { exitConfirmation.dismiss() }
             // While playing, controller buttons belong to the game: no menu navigation and no interface sounds
@@ -326,6 +331,7 @@ struct SwitchPlayerView: View {
         .modifier(SwitchTextBox(session: session))
         .sheet(isPresented: $showPreferences, onDismiss: {
             session.input.mapping = mappings.active(for: game)
+            session.input.holdButtons = GamePreferences.read(game.id).holdButtons ?? 0
         }) { Group { GamePreferencesView(game: game) }.texelEnvironment() }
         // Over the paused game; closing it returns to the game menu.
         .gameManualReader(game: game, url: manualURL, isPresented: $showManual)
@@ -427,7 +433,7 @@ struct SwitchPlayerView: View {
             Color.black.opacity(0.55).ignoresSafeArea().onTapGesture { showMenu = false }
             GeometryReader { geometry in
                 let size = CGSize(width: max(1, geometry.size.width - 24), height: max(1, geometry.size.height - 20))
-                GamePauseCard(title: game.title, game: game, availableSize: size,
+                GamePauseCard(title: game.displayTitle, game: game, availableSize: size,
                               musicProviders: $showMusicProviders, soundPresented: $showPauseSound,
                               focusedAction: focusedMenuItem?.rawValue) {
                     menuRow(.resume, "Resume", "play.fill")
@@ -475,6 +481,7 @@ struct SwitchPlayerView: View {
         session = SwitchSession()
         session.input.system = game.system
         session.input.mapping = mappings.active(for: game)
+        session.input.holdButtons = GamePreferences.read(game.id).holdButtons ?? 0
         keyError = nil
     }
 

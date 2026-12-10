@@ -46,6 +46,10 @@ struct GamePreferences: Codable, Equatable {
         }
     }
     var vitaTouchMode: VitaTouchMode?
+    /// How the picture fills the screen while the on-screen controls show. Nil follows Settings' default.
+    var touchPicture: TouchPicture?
+    /// On-screen buttons a tap keeps pressed until the next tap (`GameInput.holdButtons`), as `RetroPad` bits. Nil: none.
+    var holdButtons: UInt32?
 
     private static func key(_ id: UUID) -> String { "game.preferences." + id.uuidString }
 
@@ -105,6 +109,9 @@ struct GamePreferences: Codable, Equatable {
     var gameBoySameBoy: Bool?
 
     func profile(global: PerformanceProfile = .global()) -> PerformanceProfile { performanceProfile ?? global }
+
+    /// The picture's fit while the on-screen controls show: this game's choice, else Settings' default.
+    func touchPictureFit(global: TouchPicture = .global()) -> TouchPicture { touchPicture ?? global }
 
     func usesMetalFX(for system: GameSystem, global: PerformanceProfile = .global()) -> Bool {
         metalFX ?? profile(global: global).metalFX(for: system)
@@ -187,6 +194,42 @@ struct GamePreferences: Codable, Equatable {
     }
 }
 
+/// How the game picture fills its space while the on-screen controls show: the whole picture in its own shape (Fit),
+/// the space filled with the picture's edges cut off (Fill), or the space filled out of shape (Stretch). Settings holds
+/// the default for every game; each game can choose its own in Game settings.
+enum TouchPicture: String, Codable, CaseIterable, Identifiable {
+    case fit, fill, stretch
+
+    var id: Self { self }
+    static let preferenceKey = "touchPicture.default"
+
+    var title: String {
+        switch self {
+        case .fit: "Fit"
+        case .fill: "Fill"
+        case .stretch: "Stretch"
+        }
+    }
+
+    var summary: String {
+        switch self {
+        case .fit: "The whole picture in its own shape, with bars where it doesn't reach."
+        case .fill: "Fills the space; the picture's edges are cut off."
+        case .stretch: "Fills the space; the picture is pulled out of shape."
+        }
+    }
+
+    static func global(_ defaults: UserDefaults = .standard) -> Self {
+        defaults.string(forKey: preferenceKey).flatMap(Self.init(rawValue:)) ?? .fit
+    }
+
+    /// Games drawn by the main player. The Switch, Wii U and web PS2 players and the DS and 3DS (two screens) keep their
+    /// own layouts.
+    static func supports(_ game: Game) -> Bool {
+        ![GameSystem.nds, .n3ds, .nintendoSwitch, .wiiu].contains(game.system) && !game.usesWebPS2Core
+    }
+}
+
 struct GamePreferencesView: View {
     private enum Row: String, Identifiable {
         case performanceProfile, aspect, smooth, resolution, wiiuScreens, dualLayout, dsSwap, dsBook, ps2EEFloat, ps2GSQueue, ps2Speedups, tv, dsTopScreenOnTV, touchPlayerOne, wiiController, switchController, profile, controls
@@ -196,6 +239,7 @@ struct GamePreferencesView: View {
         case c64JoystickPort, computerModel, computerJoystick
         case gameBoyEngine
         case online
+        case touchPicture, holdButtons
         var id: Self { self }
         var title: String {
             switch self {
@@ -230,6 +274,8 @@ struct GamePreferencesView: View {
             case .computerJoystick: "Joystick"
             case .gameBoyEngine: "Use SameBoy"
             case .online: "Online"
+            case .touchPicture: "Picture with touch controls"
+            case .holdButtons: "Hold buttons"
             }
         }
     }
@@ -275,6 +321,7 @@ struct GamePreferencesView: View {
         var rows: [Row] = []
         if PerformanceProfile.supports(system) && !game.usesWebPS2Core { rows.append(.performanceProfile) }
         if ![GameSystem.nds, .n3ds].contains(system) { rows.append(.aspect) }
+        if TouchPicture.supports(game) { rows.append(.touchPicture) }
         if ![GameSystem.wii, .gamecube, .ps2, .psp, .n3ds].contains(system) { rows.append(.smooth) }
         if ScreenEffect.supports(system) { rows.append(.screenEffect) }
         if GamePreferences.resolutions(for: system) != nil { rows.append(.resolution) }
@@ -299,7 +346,31 @@ struct GamePreferencesView: View {
         if game.system == .c64 { rows.append(.c64JoystickPort) }
         if Computers.modelChoices(for: game.system) != nil { rows.append(.computerModel) }
         if game.system == .zxSpectrum { rows.append(.computerJoystick) }
+        if !holdChoices.isEmpty { rows.append(.holdButtons) }
         return rows + [.profile, .controls]
+    }
+
+    /// The on-screen buttons of this console that a tap can keep pressed: face buttons, shoulders and keys with a
+    /// console button behind them, each once.
+    private var holdChoices: [(id: String, title: String, pad: RetroPad)] {
+        guard !game.usesWebPS2Core else { return [] }
+        let spec = PadSpec.spec(for: game.system)
+        var seen = Set<UInt32>()
+        var result: [(id: String, title: String, pad: RetroPad)] = []
+        let named: [(String, RetroPad?)] = spec.faces.map { ($0.label, $0.pad) }
+            + (spec.leftShoulders + spec.rightShoulders + spec.keys).map { ($0.label, $0.pad) }
+        for (label, pad) in named {
+            guard let pad, !seen.contains(pad.rawValue) else { continue }
+            seen.insert(pad.rawValue)
+            result.append((id: String(pad.rawValue), title: label, pad: pad))
+        }
+        return result
+    }
+
+    private var holdSummary: String {
+        let mask = preferences.holdButtons ?? 0
+        let names = holdChoices.filter { mask & $0.pad.bit != 0 }.map(\.title)
+        return names.isEmpty ? "None".localized : names.joined(separator: ", ")
     }
 
     private var enhancementRows: [Row] {
@@ -337,7 +408,7 @@ struct GamePreferencesView: View {
                         Section {
                             ForEach(displayRows) { row($0) }
                         } header: {
-                            Text(game.title)
+                            Text(game.displayTitle)
                         } footer: {
                             Text(game.system == .wiiu ? "Shows the TV picture and the GamePad's screen together, or one of them. Applies to every Wii U game."
                                  : game.system == .nds ? "Screen layout is for every DS game, in landscape; Swap screens is for this game and changes at once. Other display changes apply the next time you start this game."
@@ -400,6 +471,7 @@ struct GamePreferencesView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
             .navigationDestination(item: $picker) { row in choiceList(row) }
+            .tint(Theme.v)
             .modifier(InGameControls(game: game, presented: $showTouchControls, supportsImports: game.system != .wiiu && !game.usesWebPS2Core))
         }
         .onAppear {
@@ -458,7 +530,25 @@ struct GamePreferencesView: View {
                 .accessibilityLabel(item.title.localized)
                 .accessibilityValue(current)
                 .accessibilityHint(effectiveProfile.summary.localized)
-            case .aspect, .resolution, .wiiuScreens, .dualLayout, .dsBook, .wiiController, .switchController, .ps2EEFloat, .ps2GSQueue, .ps2Speedups, .profile, .gameLanguage, .screenEffect, .runAhead, .computerModel, .computerJoystick:
+            case .holdButtons:
+                Button {
+                    open(item)
+                } label: {
+                    HStack {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(item.title.localized)
+                            Text("A tap keeps the button pressed; another tap lets it go.").font(.footnote).foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        Text(holdSummary).foregroundStyle(.secondary).lineLimit(1)
+                        Image(systemName: "chevron.right").font(.caption).foregroundStyle(.secondary)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(item.title.localized)
+                .accessibilityValue(holdSummary)
+            case .aspect, .touchPicture, .resolution, .wiiuScreens, .dualLayout, .dsBook, .wiiController, .switchController, .ps2EEFloat, .ps2GSQueue, .ps2Speedups, .profile, .gameLanguage, .screenEffect, .runAhead, .computerModel, .computerJoystick:
                 let current = (choices(item).first { $0.id == selected(item) }?.title ?? "").localized
                 Button {
                     open(item)
@@ -612,6 +702,12 @@ struct GamePreferencesView: View {
             let fills = game.system != .nintendoSwitch && !game.usesWebPS2Core
             return GamePreferences.Aspect.allCases.filter { $0 != .fill || fills }
                 .map { Choice(id: $0.rawValue, title: $0.rawValue) }
+        case .touchPicture:
+            let global = TouchPicture.global()
+            return [Choice(id: "", title: String(format: "Use default (%@)".localized, global.title.localized))]
+                + TouchPicture.allCases.map { Choice(id: $0.rawValue, title: $0.title, detail: $0.summary) }
+        case .holdButtons:
+            return holdChoices.map { Choice(id: $0.id, title: $0.title) }
         case .performanceProfile:
             let global = PerformanceProfile.global()
             return [Choice(id: "", title: String(format: "Use default (%@)".localized, global.title.localized))]
@@ -685,6 +781,7 @@ struct GamePreferencesView: View {
         switch row {
         case .performanceProfile: preferences.performanceProfile?.rawValue ?? ""
         case .aspect: preferences.aspect.rawValue
+        case .touchPicture: preferences.touchPicture?.rawValue ?? ""
         case .resolution: preferences.resolution
         case .ps2EEFloat: preferences.ps2EEFloatMode ?? ""
         case .ps2GSQueue: preferences.ps2GSQueueMode ?? ""
@@ -717,6 +814,13 @@ struct GamePreferencesView: View {
             preferences.performanceProfile = PerformanceProfile(rawValue: id)
         case .aspect:
             if let aspect = GamePreferences.Aspect(rawValue: id) { preferences.aspect = aspect }
+        case .touchPicture:
+            preferences.touchPicture = TouchPicture(rawValue: id)
+        case .holdButtons:
+            // Several can be on: each choice turns its button on or off.
+            guard let raw = UInt32(id), raw < 32 else { break }
+            let mask = (preferences.holdButtons ?? 0) ^ (UInt32(1) << raw)
+            preferences.holdButtons = mask == 0 ? nil : mask
         case .resolution:
             preferences.resolution = id
         case .ps2EEFloat:
@@ -761,7 +865,7 @@ struct GamePreferencesView: View {
             List(choices(row)) { option in
                 Button {
                     choose(option.id, for: row)
-                    picker = nil
+                    if row != .holdButtons { picker = nil }
                 } label: {
                     HStack {
                         VStack(alignment: .leading, spacing: 2) {
@@ -769,14 +873,14 @@ struct GamePreferencesView: View {
                             if let detail = option.detail { Text(detail.localized).font(.footnote).foregroundStyle(.secondary) }
                         }
                         Spacer()
-                        if option.id == selected(row) { Image(systemName: "checkmark").accessibilityHidden(true) }
+                        if isChosen(option.id, in: row) { Image(systemName: "checkmark").accessibilityHidden(true) }
                     }
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
                 .id(option.id)
                 .listRowBackground(pad.isConnected && option.id == optionFocus ? Theme.brand.opacity(0.16) : nil)
-                .accessibilityAddTraits(option.id == selected(row) ? .isSelected : [])
+                .accessibilityAddTraits(isChosen(option.id, in: row) ? .isSelected : [])
             }
             .onChange(of: optionFocus, initial: true) { _, id in
                 if pad.isConnected { scroll.scrollTo(id, anchor: .center) }
@@ -784,6 +888,16 @@ struct GamePreferencesView: View {
         }
         .navigationTitle(row.title.localized)
         .accessibilityIdentifier("preferences.choices")
+        .tint(Theme.v)
+    }
+
+    /// Hold buttons is a list of switches; every other list has one choice.
+    private func isChosen(_ id: String, in row: Row) -> Bool {
+        if row == .holdButtons {
+            guard let raw = UInt32(id), raw < 32 else { return false }
+            return (preferences.holdButtons ?? 0) & (UInt32(1) << raw) != 0
+        }
+        return id == selected(row)
     }
 
     private func handle(_ command: PadCommand) {
@@ -797,7 +911,9 @@ struct GamePreferencesView: View {
             switch command {
             case .up, .left: optionFocus = ids[max(0, index - 1)]
             case .down, .right: optionFocus = ids[min(index + 1, ids.count - 1)]
-            case .confirm: choose(optionFocus, for: picker); self.picker = nil
+            case .confirm:
+                choose(optionFocus, for: picker)
+                if picker != .holdButtons { self.picker = nil }
             case .back: self.picker = nil
             default: break
             }
@@ -811,7 +927,7 @@ struct GamePreferencesView: View {
         case .back: dismiss()
         case .confirm:
             switch focus {
-            case .performanceProfile, .aspect, .resolution, .wiiuScreens, .dualLayout, .dsBook, .wiiController, .switchController, .ps2EEFloat, .ps2GSQueue, .ps2Speedups, .profile, .gameLanguage, .screenEffect, .runAhead, .computerModel, .computerJoystick: open(focus)
+            case .performanceProfile, .aspect, .touchPicture, .holdButtons, .resolution, .wiiuScreens, .dualLayout, .dsBook, .wiiController, .switchController, .ps2EEFloat, .ps2GSQueue, .ps2Speedups, .profile, .gameLanguage, .screenEffect, .runAhead, .computerModel, .computerJoystick: open(focus)
             case .smooth: preferences.smoothPixels.toggle()
             case .dsSwap: preferences.dsSwapScreens = preferences.dsSwapScreens != true
             case .tv: tvExpanded.toggle()
@@ -830,7 +946,7 @@ struct GamePreferencesView: View {
         case .left, .right:
             let forward = command == .right
             switch focus {
-            case .performanceProfile, .aspect, .resolution, .wiiuScreens, .dualLayout, .dsBook, .wiiController, .switchController, .ps2EEFloat, .ps2GSQueue, .ps2Speedups, .profile, .gameLanguage, .screenEffect, .runAhead, .computerModel, .computerJoystick:
+            case .performanceProfile, .aspect, .touchPicture, .resolution, .wiiuScreens, .dualLayout, .dsBook, .wiiController, .switchController, .ps2EEFloat, .ps2GSQueue, .ps2Speedups, .profile, .gameLanguage, .screenEffect, .runAhead, .computerModel, .computerJoystick:
                 let ids = choices(focus).map(\.id)
                 if let index = ids.firstIndex(of: selected(focus)) {
                     choose(ids[min(max(index + (forward ? 1 : -1), 0), ids.count - 1)], for: focus)
@@ -840,7 +956,7 @@ struct GamePreferencesView: View {
             case .tv: tvExpanded = forward
             case .dsTopScreenOnTV: preferences.dsTopScreenOnTV = forward
             case .touchPlayerOne: preferences.touchPlayerOne = forward
-            case .controls, .texturePack, .online: break
+            case .controls, .texturePack, .online, .holdButtons: break
             case .widescreen: preferences.widescreen = forward ? true : nil
             case .noInterlacing: preferences.noInterlacing = forward ? true : nil
             case .hdTextures: preferences.hdTextures = forward ? true : nil

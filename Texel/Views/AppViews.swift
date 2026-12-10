@@ -97,6 +97,9 @@ struct SettingsView: View {
     @AppStorage(ScreenEffect.handheldPreferenceKey) private var handheldEffect = ScreenEffect.none
     @AppStorage(ScreenEffect.tvPreferenceKey) private var tvEffect = ScreenEffect.none
     @AppStorage(RunAhead.preferenceKey) private var runAhead = RunAhead.off
+    @AppStorage(GameAudioSession.silentModeKey) private var soundInSilentMode = false
+    @AppStorage(TouchPicture.preferenceKey) private var touchPicture = TouchPicture.fit
+    @AppStorage(LibraryDisplay.hideNamesKey) private var hideGameNames = false
     @State private var showOnboarding = false
 
     var body: some View {
@@ -107,8 +110,10 @@ struct SettingsView: View {
                     Picker("Home layout", selection: $app.layoutMode) {
                         ForEach(AppModel.LayoutMode.allCases) { Text($0.label.localized).tag($0) }
                     }
+                    Toggle("Hide game names in the grid", isOn: $hideGameNames)
+                        .accessibilityIdentifier("settings.hideGameNames")
                 } footer: {
-                    Text("Automatic switches to the grid when a controller connects and back to touch when it disconnects.")
+                    Text("Automatic switches to the grid when a controller connects and back to touch when it disconnects. Hiding names shows covers only. Rename a game from its page or by pressing and holding it.")
                 }
                 Section {
                     if let progress = library.artProgress {
@@ -174,6 +179,18 @@ struct SettingsView: View {
                     NavigationLink { SkinPickerView() } label: { Label("Controller skins", systemImage: "paintpalette") }
                     Toggle("Touch control haptics", isOn: $controlHaptics)
                     NavigationLink { MappingListView() } label: { Label("Controller mapping", systemImage: "gamecontroller") }
+                    Picker("Picture with touch controls", selection: $touchPicture) {
+                        ForEach(TouchPicture.allCases) { Text($0.title.localized).tag($0) }
+                    }
+                    .accessibilityIdentifier("settings.touchPicture")
+                } footer: {
+                    Text(verbatim: touchPicture.summary.localized + " " + "How the game fills the screen while the on-screen controls show. Each game can choose its own in its settings; the DS, 3DS, Switch and Wii U keep their own layouts.".localized)
+                }
+                Section {
+                    Toggle("Game sound in Silent Mode", isOn: $soundInSilentMode)
+                        .accessibilityIdentifier("settings.soundInSilentMode")
+                } footer: {
+                    Text("Hear games with the Ring/Silent switch on silent. Menus stay quiet, and music from other apps keeps playing. Applies the next time you start a game.")
                 }
                 Section {
                     Picker("Performance profile", selection: $performanceProfile) {

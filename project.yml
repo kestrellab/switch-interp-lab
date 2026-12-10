@@ -479,7 +479,7 @@ targets:
       path: Texel/Resources/Info.plist
       properties:
         CFBundleDisplayName: Kestrel Lab
-        CFBundleShortVersionString: "1.0.5"
+        CFBundleShortVersionString: "1.0.6"
         CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
         UIAppFonts:
           - Oxanium-Bold.ttf

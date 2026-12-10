@@ -263,6 +263,7 @@ struct AddGamesView: View {
 private struct StagedRow: View {
     let game: StagedGame
     let session: ImportSession
+    @State private var pickingSystem = false
 
     var body: some View {
         HStack(spacing: 12) {
@@ -283,23 +284,10 @@ private struct StagedRow: View {
                 }
                 .font(.caption)
                 HStack(spacing: 8) {
-                    Menu {
-                        // A guessed game offers only the consoles whose engines open its kind of file, likeliest first.
-                        if game.systemChoices.isEmpty {
-                            ForEach(GameSystem.tabOrder) { system in
-                                Button(system.name) { session.setSystem(system, for: game.id) }
-                            }
-                        } else {
-                            Section("Consoles that open .\(game.primary.pathExtension.lowercased()) files") {
-                                ForEach(game.systemChoices) { system in
-                                    Button {
-                                        session.setSystem(system, for: game.id)
-                                    } label: {
-                                        if system == game.system { Label(system.name, systemImage: "checkmark") } else { Text(system.name) }
-                                    }
-                                }
-                            }
-                        }
+                    // The system picker: suggestions for this kind of file first (a guessed game's likeliest console on
+                    // top), then every system A–Z, with search.
+                    Button {
+                        pickingSystem = true
                     } label: {
                         HStack(spacing: 4) {
                             Text(game.system.name)
@@ -310,7 +298,15 @@ private struct StagedRow: View {
                         .padding(.horizontal, 8).frame(height: 24)
                         .background(game.system.gradient, in: Capsule())
                     }
+                    .buttonStyle(.plain)
                     .accessibilityLabel("System: \(game.system.name)")
+                    .sheet(isPresented: $pickingSystem) { Group {
+                        SystemPickerSheet(current: game.system,
+                                          suggested: SystemPickerSheet.suggestions(detected: game.system, choices: game.systemChoices,
+                                                                                   fileExtension: game.primary.pathExtension.lowercased())) { system in
+                            session.setSystem(system, for: game.id)
+                        }
+                    }.texelEnvironment() }
                     if game.needsSystemChoice {
                         // The file's header didn't say which console it is for: the console shown is a guess.
                         Text("Check the console")

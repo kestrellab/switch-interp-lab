@@ -11,19 +11,25 @@ enum WhatsNew {
         var id: String { title }
     }
 
-    static let version = "1.0.5"
+    static let version = "1.0.6"
 
     static let items: [Item] = [
-        Item(symbol: "gift.fill", title: "Every feature is free",
-             detail: "Rewind, 4× fast forward, unlimited save states, higher resolutions, every skin, and controls and touch layouts for each game are on for everyone. There is nothing to buy."),
-        Item(symbol: "macbook.and.iphone", title: "Kestrel Lab for Mac is coming",
-             detail: "The Mac version is on the way, with your saves in sync between iPhone, iPad and Mac."),
-        Item(symbol: "bolt.fill", title: "Faster Switch games",
-             detail: "Zorro and other 3D games run faster, and TMNT: Shredder's Revenge no longer closes after its logos."),
-        Item(symbol: "person.crop.circle", title: "Your name in Switch games",
-             detail: "Choose the name Switch games greet you with in Settings, and see a game's installed updates and DLC on its page."),
-        Item(symbol: "square.grid.2x2.fill", title: "Covers for iOS games",
-             detail: "iOS games in grid view get cover art like console games, and switching between grid and list is smoother."),
+        Item(symbol: "hand.tap.fill", title: "Hold buttons",
+             detail: "Tap a touch button once to keep it pressed and again to let go. Choose which buttons hold in a game's settings, under Controller."),
+        Item(symbol: "arrow.up.left.and.arrow.down.right", title: "Fit, Fill or Stretch with touch controls",
+             detail: "Choose how the picture fills the screen while the touch controls show, for every game in Settings or for one game in its settings."),
+        Item(symbol: "pencil", title: "Rename games",
+             detail: "Give a game your own name from its page or by pressing and holding it. Search and sorting use it; cover art and manuals still find the game. Settings can also hide names in the grid for covers only."),
+        Item(symbol: "speaker.wave.2.fill", title: "Game sound in Silent Mode",
+             detail: "Turn it on in Settings to hear games with the Ring/Silent switch on silent. Music from other apps keeps playing."),
+        Item(symbol: "gamecontroller.fill", title: "Better with controllers on iPad",
+             detail: "Controller buttons no longer open the game menu by accident, and the d-pad moves through the game menu as it is laid out."),
+        Item(symbol: "l.joystick.fill", title: "L3 and R3 on Switch touch controls",
+             detail: "Click the sticks in Switch games from the touch controls. On iPhone Duo, skins use the whole cover screen when it is folded."),
+        Item(symbol: "flask.fill", title: "New in Kestrel Labs",
+             detail: "Export and import saves for Switch, Wii, Wii U, PSP and Vita games as a zip, and slide your finger from one button to the next."),
+        Item(symbol: "wrench.and.screwdriver.fill", title: "Fixes",
+             detail: "Dreamcast games such as Crazy Taxi run at the right speed, and a game's page fits an iPhone held sideways."),
     ]
 
     private static let key = "whatsNew.lastShownVersion"

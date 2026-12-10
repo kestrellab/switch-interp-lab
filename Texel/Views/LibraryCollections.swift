@@ -79,6 +79,40 @@ private struct CollectionNamePrompt: ViewModifier {
     }
 }
 
+extension View {
+    /// The alert that gives a game the player's own name (`Game.customTitle`). Set `game` to show it.
+    func gameRenamePrompt(_ game: Binding<Game?>) -> some View {
+        modifier(GameRenamePrompt(game: game))
+    }
+}
+
+private struct GameRenamePrompt: ViewModifier {
+    @Binding var game: Game?
+    @Environment(LibraryStore.self) private var library
+    @State private var name = ""
+
+    func body(content: Content) -> some View {
+        content
+            .alert("Rename game", isPresented: Binding(get: { game != nil }, set: { if !$0 { game = nil } })) {
+                TextField("Name", text: $name)
+                Button("Cancel", role: .cancel) { game = nil }
+                if game?.customTitle != nil {
+                    Button("Use the original name") {
+                        if let game { library.rename(game, to: "") }
+                        game = nil
+                    }
+                }
+                Button("Rename") {
+                    if let game { library.rename(game, to: name) }
+                    game = nil
+                }
+            } message: {
+                Text("Your name shows in the library, search and the game menu. Cover art, manuals and saves still go by the game's file, \(game?.title ?? "").")
+            }
+            .onChange(of: game?.id) { name = game?.displayTitle ?? "" }
+    }
+}
+
 /// Edits a game's release year, genre and number of players. Empty fields are cleared.
 struct GameFactsEditor: View {
     let game: Game
@@ -111,7 +145,7 @@ struct GameFactsEditor: View {
                     }
                 }
             }
-            .navigationTitle(game.title)
+            .navigationTitle(game.displayTitle)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }

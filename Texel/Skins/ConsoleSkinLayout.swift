@@ -284,8 +284,18 @@ struct ConsoleSkinLayout {
             }
         }
         func systemKeys(_ center: CGFloat, _ cy: CGFloat, spacing: CGFloat = 57) {
-            for (index, key) in spec.keys.enumerated() {
-                add(.key(key), .keys, center + (CGFloat(index) - CGFloat(spec.keys.count - 1) / 2) * spacing, cy, spacing > 60 ? spacing - 6 : min(50, spacing - 4), 26)
+            // The Switch's stick clicks sit beside the sticks (`stickClicks`), not in the row.
+            let row = system == .nintendoSwitch ? spec.keys.filter { $0.label != "L3" && $0.label != "R3" } : spec.keys
+            for (index, key) in row.enumerated() {
+                add(.key(key), .keys, center + (CGFloat(index) - CGFloat(row.count - 1) / 2) * spacing, cy, spacing > 60 ? spacing - 6 : min(50, spacing - 4), 26)
+            }
+        }
+        /// The Switch's L3 and R3 (the stick clicks) as small pills, each beside its stick.
+        func stickClicks(left: CGPoint, right: CGPoint, raw: Bool = false) {
+            guard system == .nintendoSwitch else { return }
+            for key in spec.keys {
+                if key.label == "L3" { add(.key(key), .keys, left.x, left.y, 44, 26, raw: raw) }
+                if key.label == "R3" { add(.key(key), .keys, right.x, right.y, 44, 26, raw: raw) }
             }
         }
         let ps = system == .ps1 || system == .ps2
@@ -492,7 +502,11 @@ struct ConsoleSkinLayout {
                 for face in spec.faces {
                     add(.face(face), .faces, 768 + face.x * 0.9, mid(132) + face.y * 0.9, face.size * 0.9, raw: true)
                 }
-                for key in spec.keys { add(.key(key), .keys, key.label == "+" ? 723 : 117, 72, 28, 28) }
+                for key in spec.keys where key.label == "+" || key.label == "−" {
+                    add(.key(key), .keys, key.label == "+" ? 723 : 117, 72, 28, 28)
+                }
+                // Between each stick and the screen.
+                stickClicks(left: CGPoint(x: 138, y: mid(124)), right: CGPoint(x: 702, y: mid(244)), raw: true)
                 add(.menu, nil, 722, mid(320), 36, 36, raw: true)
                 captureSpot = CGPoint(x: 118, y: y + mid(320))
                 // Nothing printed on the front: it is all glass, as on the console.
@@ -506,7 +520,11 @@ struct ConsoleSkinLayout {
                 add(.dpad, .dpad, 92, 244, 104)
                 if spec.rightStick { add(.stick(1), .rightStick, 298, 246, 86) }
                 faces(298, 132, 1)
-                for key in spec.keys { add(.key(key), .keys, key.label == "+" ? 230 : 160, 70, 28, 28) }
+                for key in spec.keys where key.label == "+" || key.label == "−" {
+                    add(.key(key), .keys, key.label == "+" ? 230 : 160, 70, 28, 28)
+                }
+                // Right of the left stick and left of the right stick, towards the middle.
+                stickClicks(left: CGPoint(x: 165, y: 140), right: CGPoint(x: 225, y: 246))
                 add(.menu, nil, 232, 304, 36, 36)
                 captureSpot = point(158, 304)
                 // No room for the name: the screen fills the tablet and the Joy-Con are full.
@@ -815,6 +833,7 @@ struct ConsoleSkinLayout {
             faces(751, 178, 0.84)
             if spec.rightStick { add(.stick(1), .rightStick, 751, 280, 72) }
             systemKeys(732, 338, spacing: 56)
+            stickClicks(left: CGPoint(x: 150, y: 172), right: CGPoint(x: 690, y: 280))
             add(.menu, nil, 88, 336, 62, 26)
         } else if wide {
             // MENU and the system keys live on the flanks, so nothing sits on the display's bezel.
@@ -878,6 +897,7 @@ struct ConsoleSkinLayout {
                 add(.stick(1), .rightStick, system == .wiiu ? 308 : 271, system == .wiiu ? 109 : 222, 68)
                 faces(307, system == .wiiu ? 220 : 131, 0.81)
                 systemKeys(195, 147, spacing: 42)
+                stickClicks(left: CGPoint(x: 160, y: 100), right: CGPoint(x: 230, y: 100))
                 add(.menu, nil, 195, 208, 56, 26)
             } else if system == .psp || system == .n3ds {
                 let topStick = system == .n3ds

@@ -11,6 +11,8 @@ struct ConsoleGridView: View {
     /// take controller input.
     var isActive = true
     @State private var model = GridModel()
+    /// Settings › Hide game names in the grid: the bar's name and size line goes.
+    @AppStorage(LibraryDisplay.hideNamesKey) private var hideNames = false
     /// The iOS game whose cover is being chosen.
     @State private var artworkApp: StoreApp?
 
@@ -266,16 +268,18 @@ struct ConsoleGridView: View {
         }
         .fixedSize()
         return Group {
-            if narrow {
+            if hideNames && !pad.isConnected {
+                EmptyView()
+            } else if narrow {
                 VStack(alignment: .leading, spacing: 10) {
-                    title
+                    if !hideNames { title }
                     if pad.isConnected { hints }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.vertical, 10)
             } else {
                 HStack(spacing: 16) {
-                    title
+                    if !hideNames { title }
                     Spacer(minLength: 8)
                     if pad.isConnected { hints }
                 }
@@ -309,7 +313,7 @@ struct ConsoleGridView: View {
 
     private var focusTitle: String {
         switch focused {
-        case .game(let game): game.title
+        case .game(let game): game.displayTitle
         case .app(let app): app.name
         case .add, nil: (tab == .ios ? "Add an iOS game" : "Import games").localized
         }

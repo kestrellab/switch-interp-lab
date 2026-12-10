@@ -225,9 +225,8 @@ final class GamePictureInPicture: NSObject {
     private func updateAudioSession(playback: Bool) {
         guard playback != playbackCategory else { return }
         playbackCategory = playback
-        let audio = AVAudioSession.sharedInstance()
-        try? audio.setCategory(playback ? .playback : .ambient, options: .mixWithOthers)
-        try? audio.setActive(true)
+        // The category is shared with Game sound in Silent Mode (GameAudioSession), which may already hold playback.
+        guard GameAudioSession.setPictureInPicture(playback) else { return }
         // A category change can stop the engine; in the background without the window it stays stopped.
         if !Self.appHidden || isActive || isStarting { session?.audio.resumeOutput() }
     }

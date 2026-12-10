@@ -32,7 +32,7 @@ struct GameEntity: AppEntity {
 
 struct GameQuery: EntityQuery {
     private func all() -> [GameEntity] {
-        LibraryStore().games.map { GameEntity(id: $0.id.uuidString, title: $0.title, system: $0.system.name) }
+        LibraryStore().games.map { GameEntity(id: $0.id.uuidString, title: $0.displayTitle, system: $0.system.name) }
     }
 
     func entities(for identifiers: [String]) async throws -> [GameEntity] {
