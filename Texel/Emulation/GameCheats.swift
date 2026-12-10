@@ -304,7 +304,8 @@ final class GameCheatNavigation {
 struct GameCheatsView: View {
     let game: Game
     let rom: URL
-    let session: EmulatorSession
+    /// Nil when opened from Game settings before the game starts: cheats are saved and apply at the next start.
+    let session: EmulatorSession?
     @Environment(\.dismiss) private var dismiss
     @Environment(ControllerManager.self) private var pad
     private typealias Row = GameCheatNavigation.Row
@@ -329,16 +330,16 @@ struct GameCheatsView: View {
     @State private var automatic = false
     @State private var autoLoaded: String?
 
-    init(game: Game, rom: URL, session: EmulatorSession) {
+    init(game: Game, rom: URL, session: EmulatorSession?) {
         self.game = game
         self.rom = rom
         self.session = session
         _cheats = State(initialValue: GameCheat.saved(for: game.id))
         _query = State(initialValue: game.title)
-        if game.system == .n3ds, let id = session.threeDSCheatTitleID {
+        if game.system == .n3ds, let id = session?.threeDSCheatTitleID {
             _identified = State(initialValue: String(format: "%016llX", id))
         } else if game.system.usesDolphinCheats {
-            if let disc = session.dolphinCheatDisc {
+            if let disc = session?.dolphinCheatDisc {
                 _identified = State(initialValue: "\(disc.id) · Revision \(disc.revision)")
             }
         }
@@ -366,8 +367,10 @@ struct GameCheatsView: View {
                     switch request {
                     case .catalog:
                         if game.system == .n3ds {
-                            guard let titleID = session.threeDSCheatTitleID else {
-                                message = "This game has no 3DS title ID. You can import or create codes."
+                            guard let titleID = session?.threeDSCheatTitleID else {
+                                message = session == nil
+                                    ? "Start the game once, then open Cheats from the pause menu to look up its codes. You can import or create codes here."
+                                    : "This game has no 3DS title ID. You can import or create codes."
                                 return
                             }
                             identified = String(format: "%016llX", titleID)
@@ -378,8 +381,10 @@ struct GameCheatsView: View {
                             return
                         }
                         if game.system.usesDolphinCheats {
-                            guard let disc = session.dolphinCheatDisc else {
-                                message = "This game has no disc ID for an online lookup."
+                            guard let disc = session?.dolphinCheatDisc else {
+                                message = session == nil
+                                    ? "Start the game once, then open Cheats from the pause menu to look up its codes. You can import or create codes here."
+                                    : "This game has no disc ID for an online lookup."
                                 return
                             }
                             identified = "\(disc.id) · Revision \(disc.revision)"
@@ -434,7 +439,7 @@ struct GameCheatsView: View {
                     return
                 }
                 UserDefaults.standard.set(try? JSONEncoder().encode(current), forKey: "cheats." + game.id.uuidString)
-                if previous.filter(\.enabled) != current.filter(\.enabled) { session.applyCheats(current) }
+                if previous.filter(\.enabled) != current.filter(\.enabled) { session?.applyCheats(current) }
             }
             .fileImporter(isPresented: $importing, allowedContentTypes: [.data]) { result in
                 do {
@@ -442,7 +447,7 @@ struct GameCheatsView: View {
                     let access = url.startAccessingSecurityScopedResource()
                     defer { if access { url.stopAccessingSecurityScopedResource() } }
                     guard (try url.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0) <= 2_000_000 else { throw CocoaError(.fileReadTooLarge) }
-                    if game.system == .n3ds, !ThreeDSCheats.matchesFile(url, titleID: session.threeDSCheatTitleID) {
+                    if game.system == .n3ds, !ThreeDSCheats.matchesFile(url, titleID: session?.threeDSCheatTitleID) {
                         message = "This cheat file’s title ID doesn’t match the running game."
                         return
                     }

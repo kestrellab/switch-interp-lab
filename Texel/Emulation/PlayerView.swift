@@ -659,6 +659,22 @@ struct PlayerView: View {
                     }
                     .buttonStyle(.plain).accessibilityLabel("Open rewind")
                 }
+                // Same fast forward as the touch shortcut (1×, 2×, 4×), within reach while a controller hides the
+                // touch controls. Not online, and not where the touch shortcut is left out.
+                if pad.isConnected, game.supportsStateShortcuts, !session.onlineLocked {
+                    let fast = session.speed != 1
+                    Button { performQuickAction(.fastForward) } label: {
+                        Image(systemName: "forward.fill")
+                            .font(.system(size: 14, weight: .bold))
+                            .foregroundStyle(fast ? Color.black : Color.white.opacity(0.85))
+                            .frame(width: 44, height: 44)
+                            .background(fast ? AnyShapeStyle(Theme.v) : AnyShapeStyle(Color.black.opacity(0.45)), in: Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Fast forward")
+                    .accessibilityValue(fast ? "\(session.speed)×" : "Off")
+                    .accessibilityIdentifier("hud.fastForward")
+                }
                 if showMenuButton {
                     Button { toggleMenu() } label: {
                         Image(systemName: "line.3.horizontal")

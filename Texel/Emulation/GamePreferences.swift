@@ -256,6 +256,7 @@ struct GamePreferencesView: View {
         case online
         case touchPicture, holdButtons
         case switchResolution, switchAnisotropy, switchDocked, rumble
+        case cheats
         var id: Self { self }
         var title: String {
             switch self {
@@ -297,6 +298,7 @@ struct GamePreferencesView: View {
             case .switchAnisotropy: "Anisotropic filtering"
             case .switchDocked: "Console mode"
             case .rumble: "Rumble"
+            case .cheats: "Cheats"
             }
         }
     }
@@ -321,6 +323,8 @@ struct GamePreferencesView: View {
     @State private var optionFocus = ""
     @State private var tvExpanded = false
     @State private var showTouchControls = false
+    @State private var showCheats = false
+    @State private var cheatsOn = 0
     /// Which Wii U pictures the player shows; the same switches as the pause menu's Display row.
     @AppStorage("wiiu.showGamePadScreen") private var showGamePadScreen = true
     @AppStorage("wiiu.padOnly") private var padOnly = false
@@ -440,7 +444,12 @@ struct GamePreferencesView: View {
         game.system == .nintendoSwitch ? [.switchResolution, .switchAnisotropy, .switchDocked] : []
     }
 
-    private var allRows: [Row] { displayRows + responseRows + soundRows + languageRows + enhancementRows + onlineRows + switchRows + ps2Rows + controllerRows }
+    /// Cheats can be set up before the game starts, the same screen the pause menu opens.
+    private var cheatRows: [Row] {
+        game.system.cheatDirectory != nil && !game.usesWebPS2Core ? [.cheats] : []
+    }
+
+    private var allRows: [Row] { displayRows + cheatRows + responseRows + soundRows + languageRows + enhancementRows + onlineRows + switchRows + ps2Rows + controllerRows }
 
     var body: some View {
         NavigationStack {
@@ -457,6 +466,13 @@ struct GamePreferencesView: View {
                                  : game.system == .n3ds ? "Screen layout is for every 3DS game, in landscape. Other display changes apply the next time you start this game."
                                  : ScreenEffect.supports(game.system) ? "The screen effect changes when you go back to the game. Other display changes apply the next time you start this game."
                                  : "Display changes apply the next time you start this game.")
+                        }
+                    }
+                    if !cheatRows.isEmpty {
+                        Section {
+                            ForEach(cheatRows) { row($0) }
+                        } footer: {
+                            Text("Turn cheats on before you play. Codes that need the game running to be identified (3DS, GameCube and Wii) can be added here once the game has been started.")
                         }
                     }
                     if !responseRows.isEmpty {
@@ -535,7 +551,14 @@ struct GamePreferencesView: View {
             .tint(Theme.v)
             .modifier(InGameControls(game: game, presented: $showTouchControls, supportsImports: game.system != .wiiu && !game.usesWebPS2Core))
         }
+        .sheet(isPresented: $showCheats, onDismiss: countCheats) {
+            Group {
+                GameCheatsView(game: game, rom: library.fileURL(for: game), session: nil)
+            }
+            .texelEnvironment()
+        }
         .onAppear {
+            countCheats()
             if !allRows.contains(focus) { focus = allRows[0] }
             pad.push("game-preferences", handle)
         }
@@ -661,6 +684,14 @@ struct GamePreferencesView: View {
                 }
             case .controls:
                 Button(item.title.localized) { showTouchControls = true }
+            case .cheats:
+                Button {
+                    showCheats = true
+                } label: {
+                    LabeledContent(item.title.localized) {
+                        Text(cheatSummary)
+                    }
+                }
             case .online:
                 OnlineGameRow(game: game, toggleSignal: onlineSignal)
             case .rumble:
@@ -1043,7 +1074,17 @@ struct GamePreferencesView: View {
         return id == selected(row)
     }
 
+    /// How many of the game's saved cheats are on, for the Cheats row.
+    private var cheatSummary: String {
+        cheatsOn == 0 ? "Off".localized : String(format: "%d on".localized, cheatsOn)
+    }
+
+    private func countCheats() {
+        cheatsOn = GameCheat.saved(for: game.id).filter(\.enabled).count
+    }
+
     private func handle(_ command: PadCommand) {
+        if showCheats { return }
         if showTouchControls {
             if command == .back { showTouchControls = false }
             return
@@ -1077,6 +1118,7 @@ struct GamePreferencesView: View {
             case .dsTopScreenOnTV: preferences.dsTopScreenOnTV = preferences.dsTopScreenOnTV == false
             case .touchPlayerOne: preferences.touchPlayerOne = preferences.touchPlayerOne != true
             case .controls: showTouchControls = true
+            case .cheats: showCheats = true
             case .widescreen: preferences.widescreen = preferences.widescreen == true ? nil : true
             case .noInterlacing: preferences.noInterlacing = preferences.noInterlacing == true ? nil : true
             case .hdTextures: preferences.hdTextures = preferences.hdTextures == true ? nil : true
@@ -1099,7 +1141,7 @@ struct GamePreferencesView: View {
             case .tv: tvExpanded = forward
             case .dsTopScreenOnTV: preferences.dsTopScreenOnTV = forward
             case .touchPlayerOne: preferences.touchPlayerOne = forward
-            case .controls, .texturePack, .online, .holdButtons: break
+            case .controls, .texturePack, .online, .holdButtons, .cheats: break
             case .widescreen: preferences.widescreen = forward ? true : nil
             case .noInterlacing: preferences.noInterlacing = forward ? true : nil
             case .hdTextures: preferences.hdTextures = forward ? true : nil
