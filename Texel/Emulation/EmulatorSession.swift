@@ -560,10 +560,10 @@ final class EmulatorSession {
     @ObservationIgnored let history = RewindHistory()
     @ObservationIgnored private var historyEnabled = false
     func setRewindEnabled(_ enabled: Bool) {
-        coreLock.withLock {
-            historyEnabled = enabled && !onlineLocked
-            if !historyEnabled { history.clear() }
-        }
+        lockCore(caller: "setRewindEnabled")
+        defer { coreLock.unlock() }
+        historyEnabled = enabled && !onlineLocked
+        if !historyEnabled { history.clear() }
     }
     @ObservationIgnored private var lastHistoryFrame = 0
     @ObservationIgnored private var rewindFrame = 0
@@ -1105,7 +1105,7 @@ final class EmulatorSession {
         }
         DispatchQueue.global(qos: .utility).async { [weak self] in
             if let self {
-                self.coreLock.lock()
+                self.lockCore(caller: "flushCoreNVRAM")
                 if !self.stopFlag, self.core === core { _ = flush() }
                 self.coreLock.unlock()
             }
@@ -1148,7 +1148,7 @@ final class EmulatorSession {
             threadFinished.wait()
             openGLHooks = nil
         } else {
-            coreLock.lock()
+            lockCore(caller: "stop")
             persistBatterySave()
             // PPSSPP deletes its graphics context in retro_unload_game. Let it release its
             // Vulkan resources while the frontend device and the core callback are still valid.
@@ -1257,6 +1257,11 @@ final class EmulatorSession {
                 let steps = speedFlag
                 let audioBefore = audio.totalFrames
                 watchdog.mark(.waitingForCore)
+                // Another thread (the main thread's pause, save state, rewind, cheats) is waiting for the core: step
+                // aside until it has it. NSLock isn't fair, and with no sleep between frames (fast-forward, or a game
+                // running behind) this thread took the lock back at once and the other could wait without end. One
+                // read of the count a frame when no one waits.
+                if coreWaiters.withLock({ $0 }) > 0 { giveWayToCoreWaiters() }
                 coreLock.lock()
                 watchdog.mark(.core)
                 if !stopFlag, let core {
@@ -1773,12 +1778,14 @@ final class EmulatorSession {
 
     /// Calls into the core while it is not running a frame. An OpenGL ES core is only ever touched from the
     /// emulation thread, which owns its context, so the work is passed over and waited for.
-    private func withCore<T>(_ work: @escaping () -> T) -> T {
+    /// `caller` names the caller in the diagnostics (`noteCoreWait`).
+    private func withCore<T>(caller: String = #function, _ work: @escaping () -> T) -> T {
         guard openGLHooks != nil || runsCoreWorkOnThread else {
-            coreLock.lock()
+            lockCore(caller: caller)
             defer { coreLock.unlock() }
             return work()
         }
+        let start = CACurrentMediaTime()
         var result: T?
         let done = DispatchSemaphore(value: 0)
         jobLock.lock()
@@ -1787,7 +1794,41 @@ final class EmulatorSession {
         jobLock.unlock()
         if exited { return work() }
         done.wait()
+        noteCoreWait(since: start, caller: caller)
         return result!
+    }
+
+    /// Threads waiting in `lockCore` for `coreLock` that don't have it yet. The run loop reads it once a frame and steps
+    /// aside while it isn't zero (`giveWayToCoreWaiters`).
+    @ObservationIgnored private let coreWaiters = OSAllocatedUnfairLock(initialState: 0)
+
+    /// Takes `coreLock` from outside the run loop's frame (the main thread, the NVRAM flush, the battery save), counted
+    /// in `coreWaiters` so the run loop lets it in before its next frame. The caller unlocks `coreLock` as before.
+    private func lockCore(caller: String) {
+        let start = CACurrentMediaTime()
+        coreWaiters.withLock { $0 += 1 }
+        coreLock.lock()
+        coreWaiters.withLock { $0 -= 1 }
+        noteCoreWait(since: start, caller: caller)
+    }
+
+    /// Emulation thread, not holding `coreLock`: waits until every thread counted in `coreWaiters` has had the lock, so
+    /// a waiter gets it within one pass of the loop. Gives up after a second (a waiter its system won't schedule), so the
+    /// game never stops for it; the next frame gives way again.
+    private func giveWayToCoreWaiters() {
+        let giveUp = CACurrentMediaTime() + 1
+        while !stopFlag, coreWaiters.withLock({ $0 }) > 0, CACurrentMediaTime() < giveUp {
+            Thread.sleep(forTimeInterval: 0.0005)
+        }
+    }
+
+    /// Kestrel Lab diagnostics: the main thread waited over half a second for the core (the screen and touches were
+    /// frozen meanwhile). Once per caller per game session.
+    private func noteCoreWait(since start: CFTimeInterval, caller: String) {
+        let waited = CACurrentMediaTime() - start
+        guard waited > 0.5, Thread.isMainThread else { return }
+        let milliseconds = Int(waited * 1000)
+        KestrelLog.once("core.wait.\(caller)", "\(diagnosticTime): main thread waited \(milliseconds) ms for the core (caller: \(caller)) · speed \(speedFlag)x · \(watchdog.lastSecondSummary)")
     }
 
     // MARK: Kestrel Lab diagnostics
@@ -2135,7 +2176,7 @@ final class EmulatorSession {
     }
 
     private func persistBatterySaveIfChanged() {
-        coreLock.lock()
+        lockCore(caller: "persistBatterySaveIfChanged")
         persistBatterySave()
         coreLock.unlock()
     }
