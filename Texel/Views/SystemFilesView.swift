@@ -818,6 +818,7 @@ struct SystemFilesView: View {
     private func section(_ system: GameSystem) -> some View {
         Section(system.name) {
             ForEach(SystemFile.allCases.filter { $0.system == system }) { row($0) }
+            if system == .nintendoSwitch { SwitchGraphicsCacheButton(titleID: nil) }
         }
     }
 
@@ -855,6 +856,70 @@ struct SystemFilesView: View {
         }
         .padding(.vertical, 4)
         .accessibilityIdentifier("systemFiles." + file.rawValue)
+    }
+}
+
+/// Kestrel Lab: "Clear Switch graphics cache", for one game (Game settings) or every game (Settings › System files).
+/// Shows the size first and asks before deleting; refused while a Switch game runs.
+struct SwitchGraphicsCacheButton: View {
+    /// The game's title id, or nil for every game.
+    let titleID: UInt64?
+    @State private var size: Int64?
+    @State private var confirming = false
+    @State private var message: String?
+
+    private var sizeText: String { ByteCountFormatter.string(fromByteCount: size ?? 0, countStyle: .file) }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .firstTextBaseline) {
+                Text("Graphics cache").font(.body.weight(.semibold))
+                Spacer(minLength: 6)
+                if let size { Text(ByteCountFormatter.string(fromByteCount: size, countStyle: .file)).font(.caption).foregroundStyle(.secondary) }
+            }
+            Text(titleID == nil
+                 ? "Saved graphics pipelines, kept per game so games start without stutter. Clear them if a game stutters every time it starts; each game rebuilds its own once."
+                 : "Saved graphics pipelines for this game. Clear them if it stutters every time it starts; it stutters once more while it rebuilds them.")
+                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            Button(titleID == nil ? "Clear Switch graphics cache" : "Clear this game’s graphics cache", role: .destructive) {
+                if SwitchSession.engineRunning {
+                    message = "Close the Switch game first. Its graphics cache is in use while it runs."
+                } else {
+                    confirming = true
+                }
+            }
+            .buttonStyle(.bordered)
+            .font(.subheadline)
+            .disabled((size ?? 0) == 0)
+        }
+        .padding(.vertical, 4)
+        .accessibilityIdentifier(titleID == nil ? "systemFiles.switchGraphicsCache" : "gamePreferences.switchGraphicsCache")
+        .task { await refresh() }
+        .confirmationDialog(String(format: (titleID == nil ? "Delete the Switch graphics cache of every game (%@)?" : "Delete this game’s graphics cache (%@)?").localized, sizeText),
+                            isPresented: $confirming, titleVisibility: .visible) {
+            Button("Clear", role: .destructive) {
+                guard !SwitchSession.engineRunning else {
+                    message = "Close the Switch game first. Its graphics cache is in use while it runs."
+                    return
+                }
+                do {
+                    try SwitchGraphicsCache.clear(titleID: titleID)
+                    size = 0
+                } catch {
+                    message = error.localizedDescription
+                }
+            }
+        } message: {
+            Text("The next start stutters while the cache is rebuilt.")
+        }
+        .alert((message ?? "").localized, isPresented: Binding(get: { message != nil }, set: { if !$0 { message = nil } })) {
+            Button("OK", role: .cancel) {}
+        }
+    }
+
+    private func refresh() async {
+        let titleID = titleID
+        size = await Task.detached(priority: .utility) { SwitchGraphicsCache.size(titleID: titleID) }.value
     }
 }
 
