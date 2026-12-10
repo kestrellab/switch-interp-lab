@@ -57,6 +57,8 @@ struct GameDetailView: View {
     @State private var editingFacts = false
     @State private var naming: CollectionNameRequest?
     @State private var renaming: Game?
+    /// The system picker is open (the console pill above the title).
+    @State private var changingSystem = false
 
     private var game: Game? { library.games.first { $0.id == gameID } }
 
@@ -89,6 +91,13 @@ struct GameDetailView: View {
         }
         .presentationDragIndicator(.visible)
         .gameRenamePrompt($renaming)
+        .sheet(isPresented: $changingSystem) { Group {
+            if let game {
+                SystemPickerSheet(current: game.system, suggested: SystemPickerSheet.suggestions(for: game)) { system in
+                    library.setSystem(system, for: game)
+                }
+            }
+        }.texelEnvironment() }
         // A box scan or tall art the game doesn't have yet is fetched when the player picks that style.
         .task(id: coverStyle) {
             if let game, coverKind != .wide, !game.isDemo { await library.fetchMissingArt(for: game, kinds: [coverKind]) }
@@ -285,13 +294,24 @@ struct GameDetailView: View {
     /// The console as a pill above the game's title.
     private func titleBlock(_ game: Game, size: CGFloat) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            // White on the brand colour: the gradient alone as text was too dark on the blurred artwork.
-            Text(game.system.name.uppercased())
-                .font(.caption.weight(.heavy))
-                .tracking(1.2)
+            // White on the brand colour: the gradient alone as text was too dark on the blurred artwork. Tapping it opens
+            // the system picker (Change system).
+            Button { changingSystem = true } label: {
+                HStack(spacing: 4) {
+                    Text(game.system.name.uppercased())
+                        .font(.caption.weight(.heavy))
+                        .tracking(1.2)
+                    Image(systemName: "chevron.up.chevron.down")
+                        .font(.system(size: 8, weight: .bold))
+                }
                 .foregroundStyle(.white)
                 .padding(.horizontal, 9).padding(.vertical, 4)
                 .background(Theme.brand, in: Capsule())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("System: \(game.system.name)")
+            .accessibilityHint("Change system")
+            .accessibilityIdentifier("detail.system")
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text(game.displayTitle)
                     .font(Theme.display(size))

@@ -20,6 +20,8 @@ struct HomeView: View {
     @State private var filter = LibraryFilter()
     @State private var naming: CollectionNameRequest?
     @State private var renaming: Game?
+    /// The game whose system is being changed in the system picker (long-press › Change system).
+    @State private var changingSystem: Game?
     /// Settings › Hide game names in the grid: covers only.
     @AppStorage(LibraryDisplay.hideNamesKey) private var hideNames = false
 
@@ -98,6 +100,11 @@ struct HomeView: View {
             }
         }
         .sheet(item: $directLaunchApp) { item in Group { DirectLaunchSheet(app: item) }.texelEnvironment() }
+        .sheet(item: $changingSystem) { game in Group {
+            SystemPickerSheet(current: game.system, suggested: SystemPickerSheet.suggestions(for: game)) { system in
+                library.setSystem(system, for: game)
+            }
+        }.texelEnvironment() }
     }
 
     private var logo: some View {
@@ -385,10 +392,8 @@ struct HomeView: View {
                     }
                     CollectionMenu(game: game) { naming = .create(adding: game.id) }
                     Button { renaming = game } label: { Label("Rename", systemImage: "pencil") }
-                    Menu("Change system") {
-                        ForEach(GameSystem.tabOrder) { item in
-                            Button(item.name) { library.setSystem(item, for: game) }
-                        }
+                    Button { changingSystem = game } label: {
+                        Label("Change system", systemImage: "arrow.left.arrow.right")
                     }
                     Button(role: .destructive) { library.delete(game) } label: { Label("Delete", systemImage: "trash") }
                 }
