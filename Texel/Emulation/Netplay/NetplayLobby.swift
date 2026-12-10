@@ -204,7 +204,7 @@ final class NetplayLobby {
             fail("Game Center couldn't open matchmaking.".localized)
             return
         }
-        controller.matchmakingMode = search == .invite ? .inviteOnly : .autoMatchOnly
+        controller.matchmakingMode = search == .invite ? .inviteOnly : .automatchOnly
         controller.matchmakerDelegate = bridge
         stage = .findingPlayer
         Self.present(controller)
