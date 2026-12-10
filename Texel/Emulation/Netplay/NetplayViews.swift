@@ -63,6 +63,8 @@ struct NetplaySheet: View {
                 }
             }
         }
+        // Sheets can drop back to system blue after a trait change (e.g. a screenshot); keep the teal here.
+        .tint(Theme.v)
     }
 
     private func modeText(_ mode: Netplay.Mode) -> String {
