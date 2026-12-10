@@ -1,0 +1,284 @@
+diff --git a/src/Ryujinx.Graphics.GAL/Multithreading/CommandHelper.cs b/src/Ryujinx.Graphics.GAL/Multithreading/CommandHelper.cs
+index b586b84..f8b261a 100644
+--- a/src/Ryujinx.Graphics.GAL/Multithreading/CommandHelper.cs
++++ b/src/Ryujinx.Graphics.GAL/Multithreading/CommandHelper.cs
+@@ -1,3 +1,4 @@
++using Ryujinx.Common.Logging;
+ using Ryujinx.Graphics.GAL.Multithreading.Commands;
+ using Ryujinx.Graphics.GAL.Multithreading.Commands.Buffer;
+ using Ryujinx.Graphics.GAL.Multithreading.Commands.CounterEvent;
+@@ -12,6 +13,7 @@ using System;
+ using System.Linq;
+ using System.Runtime.CompilerServices;
+ using System.Runtime.InteropServices;
++using System.Threading;
+ 
+ namespace Ryujinx.Graphics.GAL.Multithreading
+ {
+@@ -163,7 +165,23 @@ namespace Ryujinx.Graphics.GAL.Multithreading
+             {
+                 _lookup[memory[^1]](memory, threaded, renderer);
+             } 
+-            catch {}
++            catch (Exception e)
++            {
++                ReportFailure(memory[^1], e);
++            }
++        }
++
++        private static int _kestrelFailureReports;
++
++        // Kestrel Lab: render commands that throw are skipped (MeloNX), which can leave a texture, copy or view
++        // undone; the first few are named in the engine log. Nothing runs here unless a command fails.
++        [MethodImpl(MethodImplOptions.NoInlining)]
++        private static void ReportFailure(byte type, Exception e)
++        {
++            if (Interlocked.Increment(ref _kestrelFailureReports) <= 32)
++            {
++                Logger.Warning?.Print(LogClass.Gpu, $"Kestrel: render command {(CommandType)type} failed: {e.GetType().Name}: {e.Message} at {e.TargetSite?.DeclaringType?.Name}.{e.TargetSite?.Name}");
++            }
+         }
+     }
+ }
+diff --git a/src/Ryujinx.Graphics.Gpu/Image/TexturePool.cs b/src/Ryujinx.Graphics.Gpu/Image/TexturePool.cs
+index 5ecbe96..ccd9327 100644
+--- a/src/Ryujinx.Graphics.Gpu/Image/TexturePool.cs
++++ b/src/Ryujinx.Graphics.Gpu/Image/TexturePool.cs
+@@ -541,6 +541,7 @@ namespace Ryujinx.Graphics.Gpu.Image
+ 
+         private const int KestrelMaxInvalidReports = 24;
+         private static int _kestrelInvalidReports;
++        private static int _kestrelInvalidFormatReports;
+ 
+         /// <summary>
+         /// Kestrel Lab: describes the first few pool entries whose format isn't a real texture format (Hogwarts Legacy
+@@ -644,6 +645,15 @@ namespace Ryujinx.Graphics.Gpu.Image
+                 if (gpuVa != 0 && format != 0)
+                 {
+                     Logger.Error?.Print(LogClass.Gpu, $"Invalid texture format 0x{format:X} (sRGB: {srgb}).");
++
++                    // Kestrel Lab: the whole descriptor, for the first few (each line names a different entry).
++                    if (_kestrelInvalidFormatReports < KestrelMaxInvalidReports && Logger.Warning != null &&
++                        Interlocked.Increment(ref _kestrelInvalidFormatReports) <= KestrelMaxInvalidReports)
++                    {
++                        Logger.Warning?.Print(LogClass.Gpu,
++                            $"Kestrel invalid format #{_kestrelInvalidFormatReports}: words 0x{descriptor.Word0:X8} 0x{descriptor.Word1:X8} 0x{descriptor.Word2:X8} 0x{descriptor.Word3:X8} " +
++                            $"0x{descriptor.Word4:X8} 0x{descriptor.Word5:X8} 0x{descriptor.Word6:X8} 0x{descriptor.Word7:X8}, gpu 0x{gpuVa:X}, {target} {width}x{height}x{depthOrLayers}, levels {levels}");
++                    }
+                 }
+ 
+                 formatInfo = FormatInfo.Default;
+diff --git a/src/Ryujinx.Graphics.Gpu/Shader/DiskCache/DiskCacheHostStorage.cs b/src/Ryujinx.Graphics.Gpu/Shader/DiskCache/DiskCacheHostStorage.cs
+index b3a669b..07fcaf5 100644
+--- a/src/Ryujinx.Graphics.Gpu/Shader/DiskCache/DiskCacheHostStorage.cs
++++ b/src/Ryujinx.Graphics.Gpu/Shader/DiskCache/DiskCacheHostStorage.cs
+@@ -22,7 +22,7 @@ namespace Ryujinx.Graphics.Gpu.Shader.DiskCache
+         private const ushort FileFormatVersionMajor = 1;
+         private const ushort FileFormatVersionMinor = 2;
+         private const uint FileFormatVersionPacked = ((uint)FileFormatVersionMajor << 16) | FileFormatVersionMinor;
+-        private const uint CodeGenVersion = 7355; // Kestrel Lab: FMZ multiplies, narrow float target clamp (old cached shaders lack them)
++        private const uint CodeGenVersion = 7356; // Kestrel Lab: FMZ multiplies, narrow float target clamp v2 (old cached shaders lack them)
+ 
+         private const string SharedTocFileName = "shared.toc";
+         private const string SharedDataFileName = "shared.data";
+diff --git a/src/Ryujinx.Graphics.Shader/CodeGen/Spirv/Instructions.cs b/src/Ryujinx.Graphics.Shader/CodeGen/Spirv/Instructions.cs
+index 4935d64..a7ff964 100644
+--- a/src/Ryujinx.Graphics.Shader/CodeGen/Spirv/Instructions.cs
++++ b/src/Ryujinx.Graphics.Shader/CodeGen/Spirv/Instructions.cs
+@@ -591,6 +591,8 @@ namespace Ryujinx.Graphics.Shader.CodeGen.Spirv
+         {
+             AstTextureOperation texOp = (AstTextureOperation)operation;
+ 
++            LogImageAccess(context, texOp, "atomic");
++
+             AggregateType componentType = texOp.Format.GetComponentType();
+ 
+             bool isArray = (texOp.Type & SamplerType.Array) != 0;
+@@ -670,6 +672,8 @@ namespace Ryujinx.Graphics.Shader.CodeGen.Spirv
+         {
+             AstTextureOperation texOp = (AstTextureOperation)operation;
+ 
++            LogImageAccess(context, texOp, "load");
++
+             AggregateType componentType = texOp.Format.GetComponentType();
+ 
+             bool isArray = (texOp.Type & SamplerType.Array) != 0;
+@@ -729,6 +733,8 @@ namespace Ryujinx.Graphics.Shader.CodeGen.Spirv
+         {
+             AstTextureOperation texOp = (AstTextureOperation)operation;
+ 
++            LogImageAccess(context, texOp, "store");
++
+             bool isArray = (texOp.Type & SamplerType.Array) != 0;
+ 
+             int srcIndex = 0;
+@@ -789,7 +795,7 @@ namespace Ryujinx.Graphics.Shader.CodeGen.Spirv
+ 
+                     if (maxBits != 0)
+                     {
+-                        cElems[i] = ClampToFiniteRange(context, cElems[i], maxBits);
++                        cElems[i] = ClampToFiniteRange(context, cElems[i], maxBits, texOp.Format == TextureFormat.R11G11B10Float);
+                     }
+                 }
+                 else
+@@ -826,20 +832,34 @@ namespace Ryujinx.Graphics.Shader.CodeGen.Spirv
+             };
+         }
+ 
+-        // Kestrel Lab: a finite value too large for the image format is stored as its largest finite value, as Maxwell
+-        // does (D3D conversion rules round toward zero), not as the infinity Metal produces. NaN and Inf are kept.
+-        private static SpvInstruction ClampToFiniteRange(CodeGenContext context, SpvInstruction value, uint maxBits)
++        // Kestrel Lab: a value too large for the image format (infinity included) is stored as its largest finite
++        // value, as Maxwell does (D3D conversion rules round toward zero), not as the infinity Metal produces. For
++        // R11G11B10F, which has no sign, negative values become 0 (Vulkan and D3D rules). NaN is kept.
++        private static SpvInstruction ClampToFiniteRange(CodeGenContext context, SpvInstruction value, uint maxBits, bool unsignedFloat)
+         {
+             SpvInstruction u32 = context.TypeU32();
++            SpvInstruction boolType = context.TypeBool();
+             SpvInstruction bits = context.Bitcast(u32, value);
+             SpvInstruction magnitude = context.BitwiseAnd(u32, bits, context.Constant(u32, 0x7FFFFFFFu));
+-            SpvInstruction tooLarge = context.LogicalAnd(
+-                context.TypeBool(),
+-                context.UGreaterThan(context.TypeBool(), magnitude, context.Constant(u32, maxBits)),
+-                context.ULessThan(context.TypeBool(), magnitude, context.Constant(u32, 0x7F800000u)));
++            SpvInstruction notNan = context.ULessThanEqual(boolType, magnitude, context.Constant(u32, 0x7F800000u));
++            SpvInstruction tooLarge = context.LogicalAnd(boolType, context.UGreaterThan(boolType, magnitude, context.Constant(u32, maxBits)), notNan);
+             SpvInstruction largest = context.BitwiseOr(u32, context.BitwiseAnd(u32, bits, context.Constant(u32, 0x80000000u)), context.Constant(u32, maxBits));
++            SpvInstruction result = context.Select(u32, tooLarge, largest, bits);
+ 
+-            return context.Bitcast(context.TypeFP32(), context.Select(u32, tooLarge, largest, bits));
++            if (unsignedFloat)
++            {
++                SpvInstruction negative = context.LogicalAnd(boolType, context.UGreaterThanEqual(boolType, bits, context.Constant(u32, 0x80000000u)), notNan);
++                result = context.Select(u32, negative, context.Constant(u32, 0u), result);
++            }
++
++            return context.Bitcast(context.TypeFP32(), result);
++        }
++
++        // Kestrel Lab: names each image access once per shader in the engine log (format, dimensions, operation), so a
++        // device log shows which narrow float formats compute passes read, write or update in place.
++        private static void LogImageAccess(CodeGenContext context, AstTextureOperation texOp, string access)
++        {
++            context.Logger.Log($"Kestrel: image {access} {texOp.Format} {texOp.Type & SamplerType.Mask}{((texOp.Type & SamplerType.Array) != 0 ? " array" : "")} in {context.Definitions.Stage}");
+         }
+ 
+         private static OperationResult GenerateIsNan(CodeGenContext context, AstOperation operation)
+diff --git a/src/Ryujinx.Graphics.Shader/Translation/EmitterContext.cs b/src/Ryujinx.Graphics.Shader/Translation/EmitterContext.cs
+index a22bdc9..98d9ecf 100644
+--- a/src/Ryujinx.Graphics.Shader/Translation/EmitterContext.cs
++++ b/src/Ryujinx.Graphics.Shader/Translation/EmitterContext.cs
+@@ -485,6 +485,11 @@ namespace Ryujinx.Graphics.Shader.Translation
+                 {
+                     AttributeType outputClamp = TranslatorContext.Definitions.GetFragmentOutputClamp(rtIndex);
+ 
++                    if (outputClamp != 0 && (TranslatorContext.Definitions.OmapTargets & (0xf << (rtIndex * 4))) != 0)
++                    {
++                        TranslatorContext.GpuAccessor.Log($"Kestrel: fragment output {rtIndex} clamped for {outputClamp} target");
++                    }
++
+                     for (int component = 0; component < 4; component++)
+                     {
+                         bool componentEnabled = (TranslatorContext.Definitions.OmapTargets & (1 << (rtIndex * 4 + component))) != 0;
+@@ -595,16 +600,17 @@ namespace Ryujinx.Graphics.Shader.Translation
+             return true;
+         }
+ 
+-        // Kestrel Lab: a finite colour too large for a 16-bit or 11/10-bit float target becomes that target's largest
+-        // finite value, as on Maxwell (D3D rules: round toward zero, so no infinity). Metal rounds to nearest and
+-        // stores infinity, so a bright sun in Hogwarts Legacy turned into Inf, then NaN in temporal passes, and a
+-        // black patch spread across the sky. Integer compares only, so fast math can't drop them; NaN and Inf
+-        // stay as they are.
++        // Kestrel Lab: a colour too large for a 16-bit or 11/10-bit float target becomes that target's largest finite
++        // value, as on Maxwell (D3D rules round toward zero, so no infinity); infinity is clamped the same way so it
++        // can't turn into NaN in later passes. 11/10-bit targets have no sign: negative values become 0, as the
++        // Vulkan and D3D rules say (Metal may not). NaN is kept. Integer compares only, so fast math can't drop
++        // them. In Hogwarts Legacy the sky grew a black (then, with finite-only clamping, saturated blue) patch.
+         private Operand ClampToTargetFiniteRange(Operand src, AttributeType clamp, int component)
+         {
++            bool unsignedFloat = (clamp & AttributeType.OutputUfp11) != 0;
+             int maxBits;
+ 
+-            if ((clamp & AttributeType.OutputUfp11) != 0)
++            if (unsignedFloat)
+             {
+                 if (component > 2)
+                 {
+@@ -619,12 +625,18 @@ namespace Ryujinx.Graphics.Shader.Translation
+             }
+ 
+             Operand magnitude = this.BitwiseAnd(src, Const(0x7FFFFFFF));
+-            Operand tooLarge = this.BitwiseAnd(
+-                this.ICompareGreaterUnsigned(magnitude, Const(maxBits)),
+-                this.ICompareLessUnsigned(magnitude, Const(0x7F800000)));
++            Operand notNan = this.ICompareLessOrEqualUnsigned(magnitude, Const(0x7F800000));
++            Operand tooLarge = this.BitwiseAnd(this.ICompareGreaterUnsigned(magnitude, Const(maxBits)), notNan);
+             Operand largest = this.BitwiseOr(this.BitwiseAnd(src, Const(unchecked((int)0x80000000u))), Const(maxBits));
++            Operand result = this.ConditionalSelect(tooLarge, largest, src);
++
++            if (unsignedFloat)
++            {
++                Operand negative = this.BitwiseAnd(this.ICompareLess(src, Const(0)), notNan);
++                result = this.ConditionalSelect(negative, Const(0), result);
++            }
+ 
+-            return this.ConditionalSelect(tooLarge, largest, src);
++            return result;
+         }
+ 
+         private void GenerateAlphaToCoverageDitherDiscard()
+diff --git a/src/Ryujinx.Graphics.Vulkan/VulkanRenderer.cs b/src/Ryujinx.Graphics.Vulkan/VulkanRenderer.cs
+index 1b2b161..d3ef78b 100644
+--- a/src/Ryujinx.Graphics.Vulkan/VulkanRenderer.cs
++++ b/src/Ryujinx.Graphics.Vulkan/VulkanRenderer.cs
+@@ -1012,15 +1012,32 @@ namespace Ryujinx.Graphics.Vulkan
+         // with the formats games write from compute (volumetric fog/clouds). Optimal tiling features as hex
+         // (Vulkan FormatFeatureFlags2): 0x2 storage, 0x4 storage atomic, 0x80000000 read without format,
+         // 0x100000000 write without format.
++        private static readonly Format[] _kestrelStorageFormats =
++        [
++            Format.R11G11B10Float, Format.R16G16B16A16Float, Format.R16G16Float, Format.R16Float,
++            Format.R32G32B32A32Float, Format.R32G32Float, Format.R32Float, Format.R32Uint, Format.R32Sint,
++            Format.R8G8B8A8Unorm, Format.R10G10B10A2Unorm, Format.R16G16B16A16Unorm, Format.R8Unorm, Format.R16Unorm,
++            Format.R32G32B32A32Uint, Format.R16G16B16A16Uint, Format.R8G8B8A8Uint,
++        ];
++
+         private unsafe void PrintStorageFormatSupport()
+         {
+-            foreach (Format format in Enum.GetValues<Format>())
++            Logger.Notice.Print(LogClass.Gpu, "Kestrel core: hogwarts-sky test 2 (patches 0033, 0034)");
++
++            try
+             {
+-                if (!format.IsImageCompatible)
+-                {
+-                    continue;
+-                }
++                PrintStorageFormatSupportCore();
++            }
++            catch (Exception e)
++            {
++                Logger.Notice.Print(LogClass.Gpu, $"Kestrel storage format check failed: {e.GetType().Name}: {e.Message}");
++            }
++        }
+ 
++        private unsafe void PrintStorageFormatSupportCore()
++        {
++            foreach (Format format in _kestrelStorageFormats)
++            {
+                 FormatProperties3 props3 = new() { SType = StructureType.FormatProperties3 };
+                 FormatProperties2 props2 = new() { SType = StructureType.FormatProperties2, PNext = &props3 };
+ 
+diff --git a/src/Texel.Switch/KestrelLogFile.cs b/src/Texel.Switch/KestrelLogFile.cs
+index 4f96521..e67abaa 100644
+--- a/src/Texel.Switch/KestrelLogFile.cs
++++ b/src/Texel.Switch/KestrelLogFile.cs
+@@ -83,7 +83,7 @@ namespace Texel.SwitchCore
+             _dirty = false;
+ 
+             var sb = new StringBuilder();
+-            sb.Append("# Kestrel Lab engine log: each message once, first time since start, times seen\n");
++            sb.Append("# Kestrel Lab engine log (core: hogwarts-sky test 2): each message once, first time since start, times seen\n");
+             foreach (var (text, first, count) in _messages)
+             {
+                 sb.Append($"{first:hh\\:mm\\:ss} x{count} {text}\n");
