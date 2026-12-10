@@ -148,11 +148,10 @@ targets:
         embed: true
         link: false
       # melonDS DS, the DS core with Nintendo Wi-Fi (NintendoWFC.swift). Built by cores.yml with
-      # Tools/build_core_melondsds.sh; uncomment once Cores/melondsds_libretro.xcframework is committed. Until then the
-      # app says DS Wi-Fi isn't available in this version.
-      # - framework: Cores/melondsds_libretro.xcframework
-      #   embed: true
-      #   link: false
+      # Tools/build_core_melondsds.sh.
+      - framework: Cores/melondsds_libretro.xcframework
+        embed: true
+        link: false
       - framework: Cores/mupen64plus_next_libretro.xcframework
         embed: true
         link: false
