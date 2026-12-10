@@ -17,7 +17,7 @@
 #   geargrafx:   Geargrafx, PC Engine, SuperGrafx and CD-ROM² (GPL-3). CD games need the player's System Card.
 #   lynx:        Beetle Lynx, Atari Lynx (GPL-2; Handy-derived parts zlib). Needs the player's own lynxboot.img.
 #   jollycv:     JollyCV (BSD-3-Clause), rebuilt so its ColecoVision mode finds the BIOS under the app's name,
-#                colecovision.rom (patches/jollycv-0001). Same pin as the fourth batch.
+#                colecovision.rom (patches/jollycv-0001; it also reads the on-screen keypad). Same pin as the fourth batch.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 root=$PWD

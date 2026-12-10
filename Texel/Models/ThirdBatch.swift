@@ -432,7 +432,7 @@ extension LibretroCore.Kind {
     /// Uzebox EEPROM) in a folder of its own.
     static let thirdBatchSaveFolder: Set<Self> = Set<Self>([.vircon32, .fake08, .lutro, .uzem, .tic80, .wasm4, .emuscv, .sameduck, .o2em, .freechaf,
                                                   .zcdi, .vemulator, .uw8, .gametank, .uxn, .hyperscanemu, .playdiaemu])
-        .union(extrasSaveFolder)
+        .union(extrasSaveFolder).union(alternatesSaveFolder)
 }
 
 /// What the engines of the third batch need from System files: the console's BIOS from the player's own machine, where
