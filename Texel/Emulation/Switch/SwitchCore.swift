@@ -672,8 +672,8 @@ final class SwitchSession {
 }
 
 /// Kestrel Lab: the Switch engine's Vulkan pipeline cache, one folder per game in cache/vulkan/<base title id>/ (MeloNX
-/// patch 0042). It only saves the GPU work of building the game's pipelines again; clearing it makes the game stutter
-/// once while it rebuilds them.
+/// patch 0042), plus a shader subfolder for games with the disk shader cache (patch 0045). It only saves the work of
+/// building the game's shaders and pipelines again; clearing it makes the game stutter once while it rebuilds them.
 enum SwitchGraphicsCache {
     static var root: URL { SwitchCore.dataDirectory.appending(path: "cache/vulkan", directoryHint: .isDirectory) }
 

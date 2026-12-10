@@ -1,0 +1,43 @@
+name: Switch core C# check
+
+# Compiles the patched MeloNX managed code (Tools/patches/melonx) on Linux, without the iOS native build, so a patch
+# that does not compile is caught before an app build. It checks compilation only: nothing is run.
+on:
+  push:
+    branches: ["perf/**", "fix/**"]
+    paths:
+      - "Tools/patches/melonx/**"
+      - "Tools/switch-core/prepare-melonx.sh"
+      - ".github/workflows/switch-csharp.yml"
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+      - name: MeloNX source
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release download vendor-melonx-13700519 -R "$GITHUB_REPOSITORY" -p 'melonx-13700519.tar.gz' -D "$RUNNER_TEMP"
+          echo "54de4581d9397f3ff793f4ec171a930560c186cbb75879c741f9d0998b4c439e  $RUNNER_TEMP/melonx-13700519.tar.gz" | shasum -a 256 -c -
+          mkdir -p Vendor && tar -xzf "$RUNNER_TEMP/melonx-13700519.tar.gz" -C Vendor
+          git -C Vendor/MeloNX config core.autocrlf false
+          git -C Vendor/MeloNX config core.symlinks true
+          git -C Vendor/MeloNX reset --hard -q HEAD
+      - name: Apply patches
+        run: Tools/switch-core/prepare-melonx.sh
+      - name: Compile
+        run: |
+          set -euo pipefail
+          v=$(dotnet --list-sdks | awk '/^10\./ {print $1}' | tail -1)
+          echo "{\"sdk\": {\"version\": \"$v\", \"rollForward\": \"latestPatch\"}}" > global.json
+          dotnet build Vendor/MeloNX/src/Texel.Switch/Texel.Switch.csproj -c Release \
+            -p:RestoreConfigFile="$PWD/Vendor/build-switch/NuGet.Config" 2>&1 | tee build.log
+          grep -E "error CS|Build succeeded" build.log | sort | uniq -c | head -50 >> "$GITHUB_STEP_SUMMARY" || true
