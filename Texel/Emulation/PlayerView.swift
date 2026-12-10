@@ -246,7 +246,7 @@ struct PlayerView: View {
 
     /// Online play with a friend (Netplay) for this game's console.
     private var supportsNetplay: Bool {
-        !game.isDemo && Netplay.mode(for: game.system, kind: LibretroCore.Kind.forSystem(game.system)) != nil
+        !game.isDemo && Netplay.mode(for: game.system, kind: LibretroCore.Kind.forGame(game, file: nil)) != nil
     }
 
     /// Adjust picture: in the layouts that draw the picture through `gamePicture`, and not while it is on a TV.
@@ -500,7 +500,7 @@ struct PlayerView: View {
         .confirmationDialog("Restart this game?", isPresented: $confirmRestart, titleVisibility: .visible) {
             Button("Restart", role: .destructive) { session.restart(); toggleMenu() }
         } message: { Text("Progress since your last save will be lost.") }
-        .sheet(isPresented: $showPreferences, onDismiss: applyControllerPreference) { Group { GamePreferencesView(game: game) }.texelEnvironment() }
+        .sheet(isPresented: $showPreferences, onDismiss: applyControllerPreference) { Group { GamePreferencesView(game: game, pausedFrame: session.presentedSoftwareFrame) }.texelEnvironment() }
         .sheet(isPresented: $showCheats) { Group { GameCheatsView(game: game, rom: library.fileURL(for: game), session: session) }.texelEnvironment() }
         .sheet(isPresented: $showNetplay) { Group {
             NetplaySheet(game: game, file: GameCubeDiscSet.launch(for: game, in: library).file)

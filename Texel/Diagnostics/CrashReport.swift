@@ -212,7 +212,7 @@ extension CrashReport {
             (name, binary) = ("Cemu (Muffin, interpreter)", CemuCore.frameworkName)
         } else if game.usesWebPS2Core {
             (name, binary) = ("Play! web build", nil)
-        } else if let kind = LibretroCore.Kind.forSystem(game.system) {
+        } else if let kind = LibretroCore.Kind.forGame(game, file: nil) {
             (name, binary) = (kind.rawValue, kind.rawValue)
         } else {
             (name, binary) = ("none in this build", nil)

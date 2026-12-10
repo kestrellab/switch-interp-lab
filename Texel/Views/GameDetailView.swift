@@ -490,7 +490,7 @@ struct GameDetailView: View {
     /// Online play with a friend (Netplay), for games whose console can play it.
     @ViewBuilder
     private func netplayButton(_ game: Game) -> some View {
-        if !game.isDemo, Netplay.mode(for: game.system, kind: LibretroCore.Kind.forSystem(game.system)) != nil {
+        if !game.isDemo, Netplay.mode(for: game.system, kind: LibretroCore.Kind.forGame(game, file: nil)) != nil {
             Button { showNetplay = true } label: {
                 Label("Play online with a friend", systemImage: "person.2.fill")
                     .font(.callout.weight(.semibold))

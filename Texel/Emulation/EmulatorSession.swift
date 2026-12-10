@@ -655,9 +655,8 @@ final class EmulatorSession {
         #else
         let stillPicture = false
         #endif
-        // Game Boy games can choose SameBoy (with Super Game Boy borders) over mGBA in their settings.
-        let chosenEngine = [.gb, .gbc].contains(game.system) && GamePreferences.read(game.id).gameBoySameBoy == true
-            ? LibretroCore.Kind.sameboy : LibretroCore.Kind.forSystem(game.system, file: fileURL)
+        // Consoles with more than one core use the one chosen in Game settings or Settings › Emulator cores (CoreChoice).
+        let chosenEngine = LibretroCore.Kind.forGame(game, file: fileURL)
         // Quake II's mission packs are builds of their own, picked in Game settings (ExtrasBatch.swift).
         let engine: LibretroCore.Kind? = game.system == .quake2 ? LibretroCore.Kind.quake2Pack(GamePreferences.read(game.id).computerModel) : chosenEngine
         guard let kind = stillPicture ? LibretroCore.Kind.mgba : engine else {

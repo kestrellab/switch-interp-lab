@@ -117,6 +117,9 @@ struct GamePreferences: Codable, Equatable {
     /// Game Boy and Game Boy Color: run on SameBoy (Super Game Boy borders and colours) instead of mGBA. Its save states
     /// aren't mGBA's, so states made on one engine don't load on the other.
     var gameBoySameBoy: Bool?
+    /// The core this game runs on, as `LibretroCore.Kind`'s raw value, on consoles with more than one (`CoreChoice`).
+    /// Nil follows Settings › Emulator cores (and `gameBoySameBoy` above, kept from older versions).
+    var core: String?
 
     func profile(global: PerformanceProfile = .global()) -> PerformanceProfile { performanceProfile ?? global }
 
@@ -247,7 +250,7 @@ struct GamePreferencesView: View {
         case widescreen, noInterlacing, hdTextures, texturePack, metalFX
         // Home computers.
         case c64JoystickPort, computerModel, computerJoystick
-        case gameBoyEngine
+        case core
         case online
         case touchPicture, holdButtons
         case switchResolution, switchAnisotropy, switchDocked, rumble
@@ -283,7 +286,7 @@ struct GamePreferencesView: View {
             case .c64JoystickPort: "Joystick in port 1"
             case .computerModel: "Model"
             case .computerJoystick: "Joystick"
-            case .gameBoyEngine: "Use SameBoy"
+            case .core: "Core"
             case .online: "Online"
             case .touchPicture: "Picture with touch controls"
             case .holdButtons: "Hold buttons"
@@ -302,6 +305,8 @@ struct GamePreferencesView: View {
     }
 
     let game: Game
+    /// The paused game's picture when Game settings opens from the pause menu: the screen effect list previews on it.
+    let pausedFrame: CGImage?
     @Environment(MappingStore.self) private var mappings
     @Environment(ControllerManager.self) private var pad
     @Environment(SkinStore.self) private var skins
@@ -318,6 +323,10 @@ struct GamePreferencesView: View {
     @AppStorage("wiiu.padOnly") private var padOnly = false
     @State private var importingPack = false
     @State private var installedPacks: [String] = []
+    /// The screen effect list's picture of this game (the paused frame, else its newest save state's), loaded when the
+    /// list opens; and whether the preview shows it or the sample scene.
+    @State private var effectGamePicture: CGImage?
+    @State private var effectShowsGame = true
     /// Bumped when a controller presses confirm on the Online row (`OnlineGameRow` turns it on or off).
     @State private var onlineSignal = 0
     /// A Switch game's title id, for its graphics cache (read from the file once, when Game settings opens).
@@ -325,8 +334,9 @@ struct GamePreferencesView: View {
     /// Adds packs in the background; keeps going (and keeps its result) if Game settings closes.
     private var packs: TexturePackInstaller { TexturePackInstaller.shared }
 
-    init(game: Game) {
+    init(game: Game, pausedFrame: CGImage? = nil) {
         self.game = game
+        self.pausedFrame = pausedFrame
         _preferences = State(initialValue: .read(game.id))
         // A controller starts on the first row: the performance profile where the console has one.
         if PerformanceProfile.supports(game.system) && !game.usesWebPS2Core { _focus = State(initialValue: .performanceProfile) }
@@ -346,7 +356,8 @@ struct GamePreferencesView: View {
         if system == .nds { rows.append(.dsSwap) }
         // Holding the DS like a book (Brain Age) is for the iPhone Duo, open with the fold down the middle.
         if system == .nds && FoldingPhone.isCurrent { rows.append(.dsBook) }
-        if system == .gb || system == .gbc { rows.append(.gameBoyEngine) }
+        // Consoles with more than one core (Settings › Emulator cores).
+        if CoreChoice.supports(system) && !game.usesWebPS2Core { rows.append(.core) }
         return rows
     }
 
@@ -586,7 +597,7 @@ struct GamePreferencesView: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel(item.title.localized)
                 .accessibilityValue(holdSummary)
-            case .aspect, .touchPicture, .resolution, .wiiuScreens, .dualLayout, .dsBook, .wiiController, .switchController, .ps2EEFloat, .ps2GSQueue, .ps2Speedups, .profile, .gameLanguage, .screenEffect, .runAhead, .computerModel, .computerJoystick, .switchResolution, .switchAnisotropy, .switchDocked:
+            case .aspect, .touchPicture, .resolution, .wiiuScreens, .dualLayout, .dsBook, .wiiController, .switchController, .ps2EEFloat, .ps2GSQueue, .ps2Speedups, .profile, .gameLanguage, .screenEffect, .runAhead, .computerModel, .computerJoystick, .switchResolution, .switchAnisotropy, .switchDocked, .core:
                 let current = (choices(item).first { $0.id == selected(item) }?.title ?? "").localized
                 Button {
                     open(item)
@@ -643,11 +654,6 @@ struct GamePreferencesView: View {
                     Text((ControllerRumble.isEnabled()
                           ? "Shakes your controller when the game rumbles, or taps the iPhone gently without one. Applies the next time you start this game."
                           : "Controller rumble is off for every game in Settings.").localized)
-                }
-            case .gameBoyEngine:
-                Toggle(isOn: Binding(get: { preferences.gameBoySameBoy == true }, set: { preferences.gameBoySameBoy = $0 ? true : nil })) {
-                    Text(item.title.localized)
-                    Text("Runs this game on SameBoy instead of mGBA: Super Game Boy games show their border and colours. Save states made on one engine don't load on the other; battery saves carry over.")
                 }
             case .c64JoystickPort:
                 Toggle(isOn: Binding(get: { preferences.c64JoystickPortOne == true }, set: { preferences.c64JoystickPortOne = $0 ? true : nil })) {
@@ -816,6 +822,11 @@ struct GamePreferencesView: View {
             let global = ScreenEffect.global(for: game.system)
             return [Choice(id: "", title: String(format: "Use default (%@)".localized, global.title.localized))]
                 + ScreenEffect.allCases.map { Choice(id: $0.rawValue, title: $0.title, detail: $0.summary) }
+        case .core:
+            let automatic = CoreChoice.systemDefault(for: game.system) == nil ? CoreChoice.automaticSummary(for: game.system) : nil
+            let first = Choice(id: "", title: String(format: "Use default (%@)".localized, CoreChoice.defaultTitle(for: game.system)),
+                               detail: automatic)
+            return [first] + CoreChoice.options(for: game.system).map { Choice(id: $0.id, title: $0.name, detail: $0.summary) }
         case .runAhead:
             let global = RunAhead.global()
             return [Choice(id: "", title: String(format: "Use default (%@)".localized, global.title.localized))]
@@ -857,6 +868,7 @@ struct GamePreferencesView: View {
         case .gameLanguage: preferences.gameLanguage?.rawValue ?? ""
         case .screenEffect: preferences.screenEffect?.rawValue ?? ""
         case .runAhead: preferences.runAhead.map { String($0.rawValue) } ?? ""
+        case .core: preferences.core ?? (preferences.gameBoySameBoy == true ? LibretroCore.Kind.sameboy.rawValue : "")
         case .computerModel: preferences.computerModel ?? ""
         case .computerJoystick: preferences.computerJoystick ?? ""
         default: ""
@@ -865,6 +877,9 @@ struct GamePreferencesView: View {
 
     private func open(_ row: Row) {
         focus = row
+        if row == .screenEffect && effectGamePicture == nil {
+            effectGamePicture = pausedFrame ?? ScreenEffectSamples.gamePicture(for: game.id)
+        }
         let options = choices(row)
         optionFocus = options.first(where: { $0.id == selected(row) })?.id ?? options.first?.id ?? ""
         picker = row
@@ -917,6 +932,10 @@ struct GamePreferencesView: View {
             preferences.keepsScreenEffectWhenSlow = nil
         case .runAhead:
             preferences.runAhead = Int(id).flatMap(RunAhead.init(rawValue:))
+        case .core:
+            preferences.core = id.isEmpty ? nil : id
+            // The older Game Boy switch gives way to the list.
+            preferences.gameBoySameBoy = nil
         case .computerModel:
             preferences.computerModel = id.isEmpty ? nil : id
         case .computerJoystick:
@@ -931,25 +950,22 @@ struct GamePreferencesView: View {
 
     private func choiceList(_ row: Row) -> some View {
         ScrollViewReader { scroll in
-            List(choices(row)) { option in
-                Button {
-                    choose(option.id, for: row)
-                    if row != .holdButtons { picker = nil }
-                } label: {
-                    HStack {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(option.title.localized)
-                            if let detail = option.detail { Text(detail.localized).font(.footnote).foregroundStyle(.secondary) }
-                        }
-                        Spacer()
-                        if isChosen(option.id, in: row) { Image(systemName: "checkmark").accessibilityHidden(true) }
+            List {
+                if row == .screenEffect {
+                    Section {
+                        ScreenEffectPreview(effect: previewEffect, system: game.system, gamePicture: effectGamePicture,
+                                            showsGamePicture: $effectShowsGame)
                     }
-                    .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
-                .id(option.id)
-                .listRowBackground(pad.isConnected && option.id == optionFocus ? Theme.brand.opacity(0.16) : nil)
-                .accessibilityAddTraits(isChosen(option.id, in: row) ? .isSelected : [])
+                Section {
+                    ForEach(choices(row)) { option in
+                        choiceRow(option, in: row)
+                    }
+                } footer: {
+                    if row == .core {
+                        Text(CoreChoice.switchNote(for: game.system).localized)
+                    }
+                }
             }
             .labelStyle(.tealIcon)
             .onChange(of: optionFocus, initial: true) { _, id in
@@ -959,6 +975,41 @@ struct GamePreferencesView: View {
         .navigationTitle(row.title.localized)
         .accessibilityIdentifier("preferences.choices")
         .tint(Theme.v)
+    }
+
+    private func choiceRow(_ option: Choice, in row: Row) -> some View {
+        let chosen = isChosen(option.id, in: row)
+        let focused = pad.isConnected && option.id == optionFocus
+        return Button {
+            choose(option.id, for: row)
+            // Hold buttons takes several; the screen effect list stays open so the preview shows the new choice.
+            if row == .screenEffect {
+                optionFocus = option.id
+            } else if row != .holdButtons {
+                picker = nil
+            }
+        } label: {
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(option.title.localized)
+                    if let detail = option.detail { Text(detail.localized).font(.footnote).foregroundStyle(.secondary) }
+                }
+                Spacer()
+                if chosen { Image(systemName: "checkmark").accessibilityHidden(true) }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .id(option.id)
+        .listRowBackground(focused ? Theme.brand.opacity(0.16) : nil)
+        .accessibilityAddTraits(chosen ? .isSelected : [])
+    }
+
+    /// The effect the screen effect list's preview draws: the one a controller is on, else the chosen one. "Use default"
+    /// previews Settings' default for this console.
+    private var previewEffect: ScreenEffect {
+        let id = pad.isConnected ? optionFocus : selected(.screenEffect)
+        return ScreenEffect(rawValue: id) ?? ScreenEffect.global(for: game.system)
     }
 
     /// Hold buttons is a list of switches; every other list has one choice.
@@ -997,7 +1048,7 @@ struct GamePreferencesView: View {
         case .back: dismiss()
         case .confirm:
             switch focus {
-            case .performanceProfile, .aspect, .touchPicture, .holdButtons, .resolution, .wiiuScreens, .dualLayout, .dsBook, .wiiController, .switchController, .ps2EEFloat, .ps2GSQueue, .ps2Speedups, .profile, .gameLanguage, .screenEffect, .runAhead, .computerModel, .computerJoystick, .switchResolution, .switchAnisotropy, .switchDocked: open(focus)
+            case .performanceProfile, .aspect, .touchPicture, .holdButtons, .resolution, .wiiuScreens, .dualLayout, .dsBook, .wiiController, .switchController, .ps2EEFloat, .ps2GSQueue, .ps2Speedups, .profile, .gameLanguage, .screenEffect, .runAhead, .computerModel, .computerJoystick, .switchResolution, .switchAnisotropy, .switchDocked, .core: open(focus)
             case .smooth: preferences.smoothPixels.toggle()
             case .dsSwap: preferences.dsSwapScreens = preferences.dsSwapScreens != true
             case .tv: tvExpanded.toggle()
@@ -1010,14 +1061,13 @@ struct GamePreferencesView: View {
             case .metalFX: preferences.metalFX = !usesMetalFX
             case .texturePack: importingPack = true
             case .c64JoystickPort: preferences.c64JoystickPortOne = preferences.c64JoystickPortOne == true ? nil : true
-            case .gameBoyEngine: preferences.gameBoySameBoy = preferences.gameBoySameBoy == true ? nil : true
             case .online: onlineSignal += 1
             case .rumble: preferences.rumbleOff = preferences.rumbleOff == true ? nil : true
             }
         case .left, .right:
             let forward = command == .right
             switch focus {
-            case .performanceProfile, .aspect, .touchPicture, .resolution, .wiiuScreens, .dualLayout, .dsBook, .wiiController, .switchController, .ps2EEFloat, .ps2GSQueue, .ps2Speedups, .profile, .gameLanguage, .screenEffect, .runAhead, .computerModel, .computerJoystick, .switchResolution, .switchAnisotropy, .switchDocked:
+            case .performanceProfile, .aspect, .touchPicture, .resolution, .wiiuScreens, .dualLayout, .dsBook, .wiiController, .switchController, .ps2EEFloat, .ps2GSQueue, .ps2Speedups, .profile, .gameLanguage, .screenEffect, .runAhead, .computerModel, .computerJoystick, .switchResolution, .switchAnisotropy, .switchDocked, .core:
                 let ids = choices(focus).map(\.id)
                 if let index = ids.firstIndex(of: selected(focus)) {
                     choose(ids[min(max(index + (forward ? 1 : -1), 0), ids.count - 1)], for: focus)
@@ -1033,7 +1083,6 @@ struct GamePreferencesView: View {
             case .hdTextures: preferences.hdTextures = forward ? true : nil
             case .metalFX: preferences.metalFX = forward
             case .c64JoystickPort: preferences.c64JoystickPortOne = forward ? true : nil
-            case .gameBoyEngine: preferences.gameBoySameBoy = forward ? true : nil
             case .rumble: preferences.rumbleOff = forward ? nil : true
             }
         default: break

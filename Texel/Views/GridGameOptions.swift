@@ -33,6 +33,11 @@ enum GridGameOptions {
             GameSettingsRequest.request(game.id)
             open()
         })
+        if CoreChoice.supports(game.system) && !game.usesWebPS2Core {
+            items.append(PadMenuItem(title: "Core".localized, systemImage: "cpu") {
+                show(cores(for: game))
+            })
+        }
         items.append(PadMenuItem(title: "Delete".localized, systemImage: "trash", destructive: true) {
             show(confirmDelete(game, library: library))
         })
@@ -51,6 +56,30 @@ enum GridGameOptions {
             ? "No collections yet. Make one from a game's long-press menu in the touch layout.".localized
             : "Choose a collection to add the game to it, or to take it out.".localized
         return PadMenu(title: "Collections".localized, message: message, items: items)
+    }
+
+    /// The game's core (Game settings › Core): Settings' default or one of the console's cores.
+    private static func cores(for game: Game) -> PadMenu {
+        let system = game.system
+        let preferences = GamePreferences.read(game.id)
+        let own = preferences.core ?? (preferences.gameBoySameBoy == true ? LibretroCore.Kind.sameboy.rawValue : nil)
+        let defaultTitle = String(format: "Use default (%@)".localized, CoreChoice.defaultTitle(for: system))
+        var items = [PadMenuItem(title: defaultTitle, systemImage: "gearshape", checked: own == nil) {
+            setCore(nil, for: game)
+        }]
+        for option in CoreChoice.options(for: system) {
+            items.append(PadMenuItem(title: option.name, systemImage: "cpu", checked: own == option.id) {
+                setCore(option.id, for: game)
+            })
+        }
+        return PadMenu(title: "Core".localized, message: CoreChoice.switchNote(for: system).localized, items: items)
+    }
+
+    private static func setCore(_ id: String?, for game: Game) {
+        var preferences = GamePreferences.read(game.id)
+        preferences.core = id
+        preferences.gameBoySameBoy = nil
+        preferences.save(game.id)
     }
 
     private static func confirmDelete(_ game: Game, library: LibraryStore) -> PadMenu {

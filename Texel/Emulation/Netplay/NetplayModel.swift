@@ -35,7 +35,7 @@ enum Netplay {
     }
 
     static func mode(for game: Game, file: URL) -> Mode? {
-        mode(for: game.system, kind: LibretroCore.Kind.forSystem(game.system, file: file))
+        mode(for: game.system, kind: LibretroCore.Kind.forGame(game, file: file))
     }
 
     /// Consoles too heavy to save a state every frame, played with input delay instead. The GameCube is the one this

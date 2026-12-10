@@ -281,18 +281,34 @@ struct SettingsView: View {
                         .compactMap { $0 }.joined(separator: " "))
                 }
                 Section {
-                    Picker("Handhelds", selection: $handheldEffect) {
-                        ForEach(ScreenEffect.allCases) { Text($0.title.localized).tag($0) }
+                    // Each opens a list with a live preview of the effects (EffectAndCoreSettings.swift).
+                    NavigationLink {
+                        ScreenEffectDefaultList(title: "Handhelds", key: ScreenEffect.handheldPreferenceKey, sample: .gba)
+                    } label: {
+                        LabeledContent("Handhelds") { Text(handheldEffect.title.localized) }
                     }
                     .accessibilityIdentifier("settings.screenEffect.handheld")
-                    Picker("TV consoles", selection: $tvEffect) {
-                        ForEach(ScreenEffect.allCases) { Text($0.title.localized).tag($0) }
+                    NavigationLink {
+                        ScreenEffectDefaultList(title: "TV consoles", key: ScreenEffect.tvPreferenceKey, sample: .snes)
+                    } label: {
+                        LabeledContent("TV consoles") { Text(tvEffect.title.localized) }
                     }
                     .accessibilityIdentifier("settings.screenEffect.tv")
                 } header: {
                     Text("Screen effect")
                 } footer: {
                     Text("LCD grid shows the lines between a handheld screen's pixels; CRT adds a tube TV's scanlines, colour mask, glow and curve; Scanlines is a lighter CRT look. Handhelds are Game Boy, Game Boy Color, Game Boy Advance, DS and PSP; TV consoles are NES, Super NES, Genesis, Nintendo 64 and PlayStation. Each game can choose its own in its settings.")
+                }
+                if !CoreChoice.systems.isEmpty {
+                    Section {
+                        ForEach(CoreChoice.systems) { system in
+                            CoreDefaultRow(system: system)
+                        }
+                    } header: {
+                        Text("Emulator cores")
+                    } footer: {
+                        Text("Consoles with more than one engine. Games use the console's choice unless they choose their own in Game settings › Core. Save states made on one core don't load on another.")
+                    }
                 }
                 Section {
                     Picker("Run-ahead", selection: $runAhead) {

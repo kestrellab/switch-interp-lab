@@ -255,13 +255,16 @@ extension LibretroCore.Kind {
             if system == .masterSystem, fm.fileExists(atPath: folder.appending(path: "bios.sms").path) { options["gearsystem_bios_sms"] = "Enabled" }
             if system == .gameGear, fm.fileExists(atPath: folder.appending(path: "bios.gg").path) { options["gearsystem_bios_gg"] = "Enabled" }
             return options
-        case .pceFast:
+        case .pceFast, .supergrafx:
             // CD games boot through a System Card from the player's own console. Use whichever one is in System files,
             // the later cards first (version 3 runs nearly every CD game). Without one the core runs HuCards only.
+            // Beetle SuperGrafx (a PC Engine game can choose it in Settings › Emulator cores) takes the same card names
+            // under its own option.
             let folder = URL.applicationSupportDirectory.appending(path: "System", directoryHint: .isDirectory)
             guard let card = Self.pceSystemCards.first(where: { FileManager.default.fileExists(atPath: folder.appending(path: $0.file).path) })
             else { return [:] }
-            return ["pce_fast_cdbios": card.option]
+            let key = self == .supergrafx ? "sgx_cdbios" : "pce_fast_cdbios"
+            return [key: card.option]
         case .geolith:
             // AES when the player added aes.zip, otherwise the arcade MVS; the Neo Geo CDZ for discs (NeoGeo).
             return NeoGeo.coreOptions(for: file)

@@ -165,7 +165,7 @@ final class NetplayLobby {
     }
 
     private func prepareHello(game: Game, file: URL, _ done: @escaping (NetHello?) -> Void) {
-        guard let kind = LibretroCore.Kind.forSystem(game.system, file: file), Netplay.mode(for: game.system, kind: kind) != nil else {
+        guard let kind = LibretroCore.Kind.forGame(game, file: file), Netplay.mode(for: game.system, kind: kind) != nil else {
             fail(Netplay.exclusionReason(for: game.system).localized)
             done(nil)
             return
@@ -349,7 +349,7 @@ final class NetplayLobby {
                     self.leave(.cancelled, message: "Close the game you're playing, then accept the invite again.".localized)
                     return
                 }
-                guard let found, let kind = LibretroCore.Kind.forSystem(found.game.system, file: found.file) else {
+                guard let found, let kind = LibretroCore.Kind.forGame(found.game, file: found.file) else {
                     self.leave(.differentGame, message: String(format: "%@ (%@) isn't in your library as the same file your friend has.".localized,
                                                                hello.title, GameSystem(rawValue: hello.system)?.name ?? hello.system))
                     return
@@ -391,7 +391,7 @@ final class NetplayLobby {
 
     /// The host decides: engine, delay, options, clock, and for the GameCube its saves for this game.
     private func sendSettings(_ game: Game, file: URL) {
-        guard !settingsSent, case .agreeing = stage, let kind = LibretroCore.Kind.forSystem(game.system, file: file),
+        guard !settingsSent, case .agreeing = stage, let kind = LibretroCore.Kind.forGame(game, file: file),
               let mode = Netplay.mode(for: game.system, kind: kind) else { return }
         settingsSent = true
         let preferences = GamePreferences.read(game.id)
@@ -414,7 +414,7 @@ final class NetplayLobby {
 
     private func receivedSettings(_ settings: NetSettings) {
         guard !isHost, let local = localGame, case .agreeing = stage else { return }
-        let kind = LibretroCore.Kind.forSystem(local.game.system, file: local.file)
+        let kind = LibretroCore.Kind.forGame(local.game, file: local.file)
         guard Netplay.mode(for: local.game.system, kind: kind) == settings.mode else {
             send(.control(.accept, argument: 0))
             fail("This game can't be played with your friend's settings.".localized)
