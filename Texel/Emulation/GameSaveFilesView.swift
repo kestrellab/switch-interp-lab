@@ -34,6 +34,8 @@ struct GameSaveFilesView: View {
     @State private var busy = false
     @State private var message: String?
     @State private var export: GameSaveExport?
+    /// A memory card's menu as focusable rows, for a controller (PadFocus).
+    @State private var padMenu: PadMenu?
 
     private var support: URL { FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0] }
     private var batteryFile: URL { SaveStateStore.batterySaveURL(for: game.id) }
@@ -52,8 +54,10 @@ struct GameSaveFilesView: View {
                             } label: {
                                 Label("Slot \(slot.index) · \(slot.date.formatted(date: .abbreviated, time: .shortened))", systemImage: "square.and.arrow.up")
                             }
+                            .padRow("state-\(slot.id)") { Task { await exportState(slot) } }
                         }
                         Button("Import into a new slot") { choose(nil) }
+                            .padRow("state-import") { choose(nil) }
                     }
                 }
                 if KestrelLabs.saveTransfer && ConsoleSaveTransfer.systems.contains(game.system) {
@@ -63,8 +67,12 @@ struct GameSaveFilesView: View {
                 if game.system == .n3ds { N3DSSaveSection(game: game, exportFile: presentExport, pickFile: pick) }
                 if hasBattery {
                     Section(game.system == .ps1 ? "PlayStation memory card" : "In-game save") {
-                        if let battery { Button("Export to Files") { export = GameSaveExport(file: battery) } }
+                        if let battery {
+                            Button("Export to Files") { export = GameSaveExport(file: battery) }
+                                .padRow("battery-export") { export = GameSaveExport(file: battery) }
+                        }
                         Button("Import from Files") { choose(batteryFile) }
+                            .padRow("battery-import") { choose(batteryFile) }
                     }
                 }
                 if game.system == .ps2 || game.system == .dreamcast {
@@ -74,6 +82,12 @@ struct GameSaveFilesView: View {
                             Menu(card.lastPathComponent) {
                                 Button("Export to Files") { export = GameSaveExport(file: card) }
                                 Button("Import into this card") { choose(card) }
+                            }
+                            .padRow("card-\(card.lastPathComponent)") {
+                                padMenu = PadMenu(title: card.lastPathComponent, items: [
+                                    PadMenuItem(title: "Export to Files".localized) { export = GameSaveExport(file: card) },
+                                    PadMenuItem(title: "Import into this card".localized) { choose(card) },
+                                ])
                             }
                         }
                     }
@@ -85,6 +99,9 @@ struct GameSaveFilesView: View {
             .disabled(busy)
             .navigationTitle("Save files")
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+            .padMenu($padMenu)
+            // Each row is reachable with a controller; the Files pickers and dialogs need touch.
+            .padFocusScope("save-files", suspended: selecting || confirm || export != nil || busy, back: { dismiss() })
             .task { refresh() }
             .fileImporter(isPresented: $selecting, allowedContentTypes: pickTypes) { result in
                 let picked = onPick
@@ -230,27 +247,29 @@ private struct GameCubeSaveSection: View {
                         .contentShape(Rectangle())
                     }
                     .accessibilityLabel("Export \(entry.name), \(entry.location.label)")
+                    .padRow("gc-\(entry.id)") { Task { await exportSave(entry, from: store) } }
                 }
                 if entries.isEmpty { Text("No memory card saves for this game yet.").foregroundStyle(.secondary) }
                 if store.title.region == nil {
                     Picker("Card region", selection: $region) {
                         ForEach(GameCubeSaveFiles.Region.allCases, id: \.self) { Text($0.rawValue).tag($0) }
                     }
+                    .padPicker("gc-region", selection: $region, values: Array(GameCubeSaveFiles.Region.allCases))
                 }
                 Picker("Import destination", selection: $slot) {
                     ForEach(GameCubeSaveFiles.Slot.allCases, id: \.self) { Text($0.rawValue.localized).tag($0) }
                 }
                 .pickerStyle(.segmented)
+                .padPicker("gc-slot", selection: $slot, values: Array(GameCubeSaveFiles.Slot.allCases))
                 Button {
-                    pending = nil
-                    message = nil
-                    // Any file: a .gci from another app may not carry a type iOS knows. prepare() checks it.
-                    pickFile([.item]) { url in Task { await prepare(url, for: store) } }
+                    importGCI(into: store)
                 } label: {
                     Text("Import .gci from Files")
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .contentShape(Rectangle())
                 }
+                .padRow("gc-import") { importGCI(into: store) }
+                .padSuspended(confirm)
             }
             if busy { ProgressView() }
             if let message { Text(message.localized).font(.footnote) }
@@ -277,6 +296,13 @@ private struct GameCubeSaveSection: View {
             }
             Button("Cancel", role: .cancel) { pending = nil }
         }
+    }
+
+    private func importGCI(into store: GameCubeSaveFiles) {
+        pending = nil
+        message = nil
+        // Any file: a .gci from another app may not carry a type iOS knows. prepare() checks it.
+        pickFile([.item]) { url in Task { await prepare(url, for: store) } }
     }
 
     private func reload(_ store: GameCubeSaveFiles) async {
@@ -355,6 +381,7 @@ struct SwitchAddOnsView: View {
                 .navigationTitle("Updates and DLC")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+                .padFocusScope("switch-add-ons", back: { dismiss() })
         }
     }
 }
@@ -369,6 +396,9 @@ private struct SwitchAddOnsSection: View {
     // One dialog per button: a dialog on the Section itself is attached to every row and never shows.
     @State private var confirmUpdate = false
     @State private var confirmAddOns = false
+    /// The same questions as focusable rows, for a controller (a confirmation dialog can't be answered with one).
+    @State private var padUpdateMenu: PadMenu?
+    @State private var padAddOnsMenu: PadMenu?
 
     var body: some View {
         Section {
@@ -383,6 +413,11 @@ private struct SwitchAddOnsSection: View {
                             Button("Remove", role: .destructive) { SwitchPackage.removeUpdate(forGame: base); refresh() }
                             Button("Cancel", role: .cancel) {}
                         } message: { Text("The file is deleted from Kestrel Lab. Your saves stay. You can add it again later.") }
+                        .padRow("remove-update") {
+                            padUpdateMenu = removeMenu("Remove this game's update?") { SwitchPackage.removeUpdate(forGame: base); refresh() }
+                        }
+                        .padMenu($padUpdateMenu)
+                        .padSuspended(confirmUpdate)
                 } else {
                     Text("No update installed.").foregroundStyle(.secondary)
                 }
@@ -393,6 +428,11 @@ private struct SwitchAddOnsSection: View {
                             Button("Remove", role: .destructive) { SwitchPackage.removeAddOns(forGame: base); refresh() }
                             Button("Cancel", role: .cancel) {}
                         } message: { Text("The file is deleted from Kestrel Lab. Your saves stay. You can add it again later.") }
+                        .padRow("remove-dlc") {
+                            padAddOnsMenu = removeMenu("Remove this game's DLC?") { SwitchPackage.removeAddOns(forGame: base); refresh() }
+                        }
+                        .padMenu($padAddOnsMenu)
+                        .padSuspended(confirmAddOns)
                 } else {
                     Text("No DLC installed.").foregroundStyle(.secondary)
                 }
@@ -403,6 +443,15 @@ private struct SwitchAddOnsSection: View {
             Text("Add an update or DLC (.nsp) the same way you add a game. Kestrel Lab installs it for this game.")
         }
         .task { refresh() }
+    }
+
+    private func removeMenu(_ question: String, remove: @escaping () -> Void) -> PadMenu {
+        PadMenu(title: question.localized,
+                message: "The file is deleted from Kestrel Lab. Your saves stay. You can add it again later.".localized,
+                items: [
+                    PadMenuItem(title: "Remove".localized, systemImage: "trash", destructive: true, action: remove),
+                    PadMenuItem(title: "Cancel".localized) {},
+                ])
     }
 
     private func refresh() {
@@ -432,10 +481,13 @@ private struct ConsoleSaveTransferSection: View {
             if let target {
                 if saveCount > 0 {
                     Button("Export to Files") { Task { await export(target) } }
+                        .padRow("console-export") { Task { await export(target) } }
                 } else {
                     Text("No save yet. Play the game and save in it first.").foregroundStyle(.secondary)
                 }
                 Button("Import from Files") { choose() }
+                    .padRow("console-import") { choose() }
+                    .padSuspended(confirm)
             } else if checked {
                 Text("Kestrel Lab couldn’t read this game’s title ID.").foregroundStyle(.secondary)
             }
@@ -535,13 +587,18 @@ private struct N3DSSaveSection: View {
             if let titleID {
                 if hasSave {
                     Button("Export to Files") { export(titleID) }
+                        .padRow("3ds-export") { export(titleID) }
                 } else {
                     Text("No save yet. Play the game and save in it first.").foregroundStyle(.secondary)
                 }
                 Button("Import from Files") { importingExtData = false; chooseSave() }
+                    .padRow("3ds-import") { importingExtData = false; chooseSave() }
+                    .padSuspended(confirm)
                 if hasExtData {
                     Button("Export extra data") { exportExtData(titleID) }
+                        .padRow("3ds-export-extra") { exportExtData(titleID) }
                     Button("Import extra data") { importingExtData = true; chooseSave() }
+                        .padRow("3ds-import-extra") { importingExtData = true; chooseSave() }
                 }
                 if hasUpdate {
                     Label("Update installed", systemImage: "checkmark.circle").labelStyle(.titleAndIcon).foregroundStyle(.secondary)

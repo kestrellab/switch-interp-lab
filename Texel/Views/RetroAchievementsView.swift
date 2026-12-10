@@ -194,8 +194,11 @@ struct GameAchievementsButton: View {
                     .padding(.horizontal, 16)
                     .glassCard(cornerRadius: 18)
                 }
+                .padFocusable("achievements") { showList = true }
                 .sheet(isPresented: $showList) {
-                    NavigationStack { GameAchievementsList(record: record) }.texelEnvironment()
+                    NavigationStack { GameAchievementsList(record: record) }
+                        .padFocusScope("achievements", back: { showList = false })
+                        .texelEnvironment()
                 }
             }
         }

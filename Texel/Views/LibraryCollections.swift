@@ -133,6 +133,7 @@ struct GameFactsEditor: View {
                     Stepper(value: $players, in: 0...16) {
                         LabeledContent("Players", value: players == 0 ? "Not set".localized : "\(players)")
                     }
+                    .padStepper("players", value: $players, in: 0...16)
                 } footer: {
                     Text("Filled in from the libretro database when the game is recognised. Your changes are kept.")
                 }
@@ -141,6 +142,7 @@ struct GameFactsEditor: View {
                     Section("Genres in your library") {
                         ForEach(genres, id: \.self) { item in
                             Button(item) { genre = item }
+                                .padRow("genre-\(item)") { genre = item }
                         }
                     }
                 }
@@ -151,18 +153,24 @@ struct GameFactsEditor: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Save") {
-                        let value = Int(year.trimmingCharacters(in: .whitespaces)).flatMap { (1950...2100).contains($0) ? $0 : nil }
-                        library.setFacts(year: value, genre: genre, players: players == 0 ? nil : players, for: game)
-                        dismiss()
-                    }
+                    Button("Save") { save() }
+                        .padFocusable("save", cornerRadius: 10) { save() }
                 }
             }
+            // Players and the genre list work with a controller (left / right, A); the text fields need a keyboard.
+            // B cancels.
+            .padFocusScope("game-facts", initial: "players", back: { dismiss() })
             .onAppear {
                 year = game.releaseYear.map(String.init) ?? ""
                 genre = game.genre ?? ""
                 players = game.players ?? 0
             }
         }
+    }
+
+    private func save() {
+        let value = Int(year.trimmingCharacters(in: .whitespaces)).flatMap { (1950...2100).contains($0) ? $0 : nil }
+        library.setFacts(year: value, genre: genre, players: players == 0 ? nil : players, for: game)
+        dismiss()
     }
 }

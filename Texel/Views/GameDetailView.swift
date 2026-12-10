@@ -59,6 +59,8 @@ struct GameDetailView: View {
     @State private var renaming: Game?
     /// The system picker is open (the console pill above the title).
     @State private var changingSystem = false
+    /// A menu (Controls, Artwork, Collections, Delete) opened with a controller, as focusable rows (PadFocus).
+    @State private var padMenu: PadMenu?
 
     private var game: Game? { library.games.first { $0.id == gameID } }
 
@@ -158,7 +160,7 @@ struct GameDetailView: View {
         }.texelEnvironment() }
         .sheet(isPresented: $showNetplay) { Group {
             if let game { NetplaySheet(game: game, file: GameCubeDiscSet.launch(for: game, in: library).file) }
-        }.texelEnvironment() }
+        }.padFocusScope("netplay", back: { showNetplay = false }).texelEnvironment() }
         .onChange(of: NetplayLobby.shared.gameToOpen, initial: true) { _, id in
             // Both players agreed on this game: it starts here (a game already open restarts itself, PlayerView).
             guard let id, id == gameID, playing == nil else { return }
@@ -176,7 +178,7 @@ struct GameDetailView: View {
                         }
                     }
             }
-        }.texelEnvironment() }
+        }.padFocusScope("vita-settings", back: { showVitaSystemFiles = false }).texelEnvironment() }
         .sheet(item: $decryption, onDismiss: {
             // The folder no longer has sce_pfs, so Play now starts the game normally.
             if playAfterDecryption { playAfterDecryption = false; play() }
@@ -223,17 +225,13 @@ struct GameDetailView: View {
         .sheet(isPresented: $showShortcutHelp) { Group {
             if let game { ShortcutHelpSheet(game: game) }
         }.texelEnvironment() }
-        .onAppear {
-            pad.push("detail") { command in
-                switch command {
-                case .confirm: play()
-                case .back: dismiss()
-                case .favorite: if let game { library.toggleFavorite(game) }
-                default: break
-                }
-            }
-        }
-        .onDisappear { pad.pop("detail") }
+        .padMenu($padMenu)
+        // Every control on the page is reachable with a controller: Play first, B closes, Y favorites.
+        .padFocusScope("detail", initial: "play", suspended: padBusy, back: { dismiss() }, extra: { command in
+            guard command == .favorite, let game else { return false }
+            library.toggleFavorite(game)
+            return true
+        })
         #if DEBUG
         .task {
             // Test hook: `-autoPlay` starts the game as soon as its detail screen opens.
@@ -270,7 +268,8 @@ struct GameDetailView: View {
                 playButton
                 netplayButton(game)
                 notices(game)
-                LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
+                // Not lazy, so a controller can reach cells below the screen (they report where they are only once built).
+                EqualColumns(columns: 2, spacing: 10, rowSpacing: 10) {
                     if game.system.supportsMapping { controlsMenu(game, height: 56, compact: true) }
                     artworkMenu(game, height: 56, compact: true)
                     GameManualCell(game: game, height: 56)
@@ -309,6 +308,7 @@ struct GameDetailView: View {
                 .background(Theme.brand, in: Capsule())
             }
             .buttonStyle(.plain)
+            .padFocusable("system", cornerRadius: 12) { changingSystem = true }
             .accessibilityLabel("System: \(game.system.name)")
             .accessibilityHint("Change system")
             .accessibilityIdentifier("detail.system")
@@ -327,6 +327,7 @@ struct GameDetailView: View {
                         .background(.white.opacity(0.08), in: Circle())
                 }
                 .buttonStyle(.plain)
+                .padFocusable("rename", cornerRadius: 15) { renaming = game }
                 .accessibilityLabel("Rename game")
                 .accessibilityIdentifier("detail.rename")
             }
@@ -351,7 +352,6 @@ struct GameDetailView: View {
         let artWidth = wideArt ? coverWidth : max(coverWidth, short ? 240 : 280)
         let infoWidth = max(200, min(size.width - padding * 2 - gap - artWidth, 520))
         let buttonHeight: CGFloat = short ? 44 : 52
-        let columns = Array(repeating: GridItem(.flexible(), spacing: short ? 8 : 10), count: short ? 3 : 2)
         return ZStack {
             ScrollView {
                 HStack(alignment: short ? .top : .center, spacing: gap) {
@@ -372,7 +372,7 @@ struct GameDetailView: View {
                         playButton
                         netplayButton(game)
                         notices(game)
-                        LazyVGrid(columns: columns, spacing: short ? 8 : 10) {
+                        EqualColumns(columns: short ? 3 : 2, spacing: short ? 8 : 10, rowSpacing: short ? 8 : 10) {
                             if game.system.supportsMapping { controlsMenu(game, height: buttonHeight, compact: true) }
                             artworkMenu(game, height: buttonHeight, compact: true)
                             GameManualCell(game: game, height: buttonHeight)
@@ -405,6 +405,7 @@ struct GameDetailView: View {
                     .overlay(Circle().strokeBorder(.white.opacity(0.2), lineWidth: 1))
             }
             .buttonStyle(.plain)
+            .padFocusable("close", cornerRadius: 19) { dismiss() }
             .padding(.leading, 4)
             .padding(.top, 6)
             .accessibilityLabel("Close")
@@ -438,6 +439,7 @@ struct GameDetailView: View {
                 }
             }
             .buttonStyle(.plain)
+            .padFocusable("facts", cornerRadius: 15) { editingFacts = true }
             .accessibilityHint("Edits the release year, genre and number of players")
         }
         .lineLimit(1)
@@ -479,6 +481,7 @@ struct GameDetailView: View {
                 .background(Theme.brand, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
         }
         .buttonStyle(.plain)
+        .padFocusable("play", cornerRadius: 18, action: play)
         .accessibilityIdentifier("detail.play")
     }
 
@@ -493,6 +496,7 @@ struct GameDetailView: View {
                     .background(.white.opacity(0.1), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
             }
             .buttonStyle(.plain)
+            .padFocusable("netplay", cornerRadius: 14) { showNetplay = true }
             .accessibilityIdentifier("detail.netplay")
         }
     }
@@ -510,6 +514,10 @@ struct GameDetailView: View {
                         self.misfiled = nil
                     } label: { Label(String(format: "Move to %@".localized, misfiled.system.name), systemImage: "arrow.right") }
                         .buttonStyle(.bordered)
+                        .padFocusable("misfiled", cornerRadius: 8) {
+                            library.setSystem(misfiled.system, for: game)
+                            self.misfiled = nil
+                        }
                 }
                 .padding(14)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -542,7 +550,9 @@ struct GameDetailView: View {
                 } label: {
                     Label("Vita settings", systemImage: "slider.horizontal.3")
                 }
+                .padFocusable("vitaSettings", cornerRadius: 8) { showVitaSystemFiles = true }
             }
+            .padFocusable("vitaOptions", cornerRadius: 10) { withAnimation { showVitaOptions.toggle() } }
         } else if game.system == .arcade, !game.isDemo, let gap = ArcadeSets.missingROMs(in: library.fileURL(for: game)) {
             // A set taken by its name whose ROMs don't all match MAME 0.289's: say so rather than refusing it.
             Label(String(format: "%lld of the %lld ROMs this set needs for MAME %@ aren't in its file (or in its parent or BIOS set). It may not start; a set made for MAME %@ fixes it.".localized,
@@ -562,6 +572,7 @@ struct GameDetailView: View {
                     .font(.footnote).foregroundStyle(.secondary)
                 Button { pickingPS2BIOS = true } label: { Label("Add PS2 BIOS…", systemImage: "plus") }
                     .buttonStyle(.bordered)
+                    .padFocusable("addPS2BIOS", cornerRadius: 8) { pickingPS2BIOS = true }
                     .accessibilityIdentifier("detail.addPS2BIOS")
             }
             .padding(14)
@@ -586,6 +597,7 @@ struct GameDetailView: View {
                     .font(.footnote).foregroundStyle(.secondary)
                 Button { pickingSystemCard = true } label: { Label("Add System Card…", systemImage: "plus") }
                     .buttonStyle(.bordered)
+                    .padFocusable("addSystemCard", cornerRadius: 8) { pickingSystemCard = true }
             }
             .padding(14)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -613,6 +625,7 @@ struct GameDetailView: View {
                     .font(.footnote).foregroundStyle(.secondary)
                 Button { pickingNeoGeoBIOS = true } label: { Label("Add BIOS…", systemImage: "plus") }
                     .buttonStyle(.bordered)
+                    .padFocusable("addNeoGeoBIOS", cornerRadius: 8) { pickingNeoGeoBIOS = true }
             }
             .padding(14)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -638,6 +651,7 @@ struct GameDetailView: View {
                     .font(.footnote).foregroundStyle(.secondary)
                 Button { pickingConsoleBIOS = true } label: { Label(bios == .c64ROMs ? "Add C64 ROMs…" : bios.computerSystem != nil ? "Add ROMs…" : "Add BIOS…", systemImage: "plus") }
                     .buttonStyle(.bordered)
+                    .padFocusable("addConsoleBIOS", cornerRadius: 8) { pickingConsoleBIOS = true }
             }
             .padding(14)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -663,6 +677,7 @@ struct GameDetailView: View {
                         .font(.footnote).foregroundStyle(.secondary)
                     Button { pickingArcadeBIOS = true } label: { Label("Add BIOS…", systemImage: "plus") }
                         .buttonStyle(.bordered)
+                        .padFocusable("addArcadeBIOS", cornerRadius: 8) { pickingArcadeBIOS = true }
                         .accessibilityIdentifier("detail.addArcadeBIOS")
                         // On the button: two file pickers on one view don't both work.
                         .fileImporter(isPresented: $pickingArcadeBIOS, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
@@ -696,6 +711,7 @@ struct GameDetailView: View {
                     }
                     .buttonStyle(.bordered)
                     .disabled(copyingArcadeDisk)
+                    .padFocusable("addArcadeCHD", cornerRadius: 8) { if !copyingArcadeDisk { pickingArcadeDisk = true } }
                     .accessibilityIdentifier("detail.addArcadeCHD")
                 }
                 if arcade.lightgun {
@@ -780,6 +796,27 @@ struct GameDetailView: View {
             .glassCard(cornerRadius: 18)
             }
         }
+        .padFocusable("artwork", cornerRadius: compact ? 16 : 18) { padMenu = artworkPadMenu(game) }
+    }
+
+    /// The Artwork menu's choices, for a controller (`PadMenu`).
+    private func artworkPadMenu(_ game: Game) -> PadMenu {
+        var items = [
+            PadMenuItem(title: "Find artwork automatically".localized, systemImage: "wand.and.stars") { findCover(game) },
+            PadMenuItem(title: "Choose artwork".localized, systemImage: "square.grid.2x2") { showCoverPicker = true },
+        ]
+        let styles: [(ArtKind, String, String)] = [(.wide, "Wide art", "rectangle"), (.box, "Box art", "shippingbox"),
+                                                   (.portrait, "Tall art", "rectangle.portrait")]
+        for (kind, title, symbol) in styles {
+            items.append(PadMenuItem(title: title.localized, systemImage: symbol, checked: coverKind == kind) {
+                coverStyle = kind.rawValue
+            })
+        }
+        if game.coverUpdatedAt != nil {
+            items.append(PadMenuItem(title: "Reset to automatic artwork".localized, systemImage: "arrow.uturn.backward") { resetCover(game) })
+            items.append(PadMenuItem(title: "Remove artwork".localized, systemImage: "trash", destructive: true) { library.removeArt(for: game) })
+        }
+        return PadMenu(title: "Artwork".localized, items: items)
     }
 
     /// A two-line menu cell for the landscape grid: icon, title, and the current choice underneath.
@@ -824,6 +861,19 @@ struct GameDetailView: View {
             .glassCard(cornerRadius: 18)
             }
         }
+        .padFocusable("controls", cornerRadius: compact ? 16 : 18) { padMenu = controlsPadMenu(game) }
+    }
+
+    /// The Controls menu's choices, for a controller (`PadMenu`).
+    private func controlsPadMenu(_ game: Game) -> PadMenu {
+        let chosen = mappings.choice(for: game)
+        var items = [PadMenuItem(title: String(format: "Use the %@ profile".localized, game.system.name), checked: chosen == nil) {
+            mappings.setChoice(nil, for: game)
+        }]
+        for profile in mappings.profiles(for: game.system) {
+            items.append(PadMenuItem(title: profile.name, checked: chosen?.id == profile.id) { mappings.setChoice(profile, for: game) })
+        }
+        return PadMenu(title: "Controls".localized, items: items)
     }
 
     private func saveFilesButton(height: CGFloat) -> some View {
@@ -835,6 +885,7 @@ struct GameDetailView: View {
                 .padding(.horizontal, 16)
                 .glassCard(cornerRadius: 18)
         }
+        .padFocusable("saveFiles") { showSaveFiles = true }
     }
 
     /// One tip at a time on a game's page (TexelTips): first where save files are (for consoles that have them), then
@@ -873,6 +924,7 @@ struct GameDetailView: View {
         }
         .accessibilityIdentifier("game.switchAddOns")
         .id(showSwitchAddOns) // read the installed state again after the sheet closes
+        .padFocusable("switchAddOns") { showSwitchAddOns = true }
     }
 
     private func settingsButton(height: CGFloat) -> some View {
@@ -884,6 +936,7 @@ struct GameDetailView: View {
                 .padding(.horizontal, 16)
                 .glassCard(cornerRadius: 18)
         }
+        .padFocusable("settings") { showPreferences = true }
     }
 
     private func secondaryRow(_ game: Game) -> some View {
@@ -891,12 +944,48 @@ struct GameDetailView: View {
             secondary(game.isFavorite ? "Favorited" : "Favorite", game.isFavorite ? "star.fill" : "star") {
                 library.toggleFavorite(game)
             }
+            .padFocusable("favorite") { library.toggleFavorite(game) }
             CollectionMenu(game: game) { naming = .create(adding: game.id) }
                 .labelStyle(SecondaryTileLabel())
                 .buttonStyle(.plain)
+                .padFocusable("collections") { padMenu = collectionsPadMenu(game) }
             secondary("Home Screen", "plus.app") { showShortcutHelp = true }
+                .padFocusable("homeScreen") { showShortcutHelp = true }
             secondary("Delete", "trash") { confirmDelete = true }
+                .padFocusable("delete") { padMenu = deletePadMenu(game) }
         }
+    }
+
+    /// The Collections menu's choices, for a controller (`PadMenu`).
+    private func collectionsPadMenu(_ game: Game) -> PadMenu {
+        var items = library.collections.map { collection in
+            PadMenuItem(title: collection.name, checked: collection.gameIDs.contains(game.id)) {
+                library.toggle(game.id, in: collection.id)
+            }
+        }
+        items.append(PadMenuItem(title: "New collection…".localized, systemImage: "plus") { naming = .create(adding: game.id) })
+        return PadMenu(title: "Collections".localized, items: items)
+    }
+
+    /// The delete confirmation, for a controller (a confirmation dialog can't be answered with one).
+    private func deletePadMenu(_ game: Game) -> PadMenu {
+        PadMenu(title: "Delete this game and its files?".localized, items: [
+            PadMenuItem(title: "Delete".localized, systemImage: "trash", destructive: true) {
+                library.delete(game)
+                dismiss()
+            },
+            PadMenuItem(title: "Cancel".localized) {},
+        ])
+    }
+
+    /// True while something the page shows can't be driven with a controller (an alert, a file picker) or has its own
+    /// controller handling (a sheet): the page's own handler stays quiet so B doesn't close it underneath.
+    private var padBusy: Bool {
+        playing != nil || padMenu != nil || changingSystem || editingFacts || renaming != nil || naming != nil
+            || confirmDelete || vitaFormatAlert || encrypted3DS || showSaveFiles || showSwitchAddOns || showPreferences
+            || showNetplay || showVitaSystemFiles || decryption != nil || n3dsDecryption != nil || showCoverPicker
+            || showPhotoPicker || showShortcutHelp || pickingPS2BIOS || pickingSystemCard || pickingNeoGeoBIOS
+            || pickingConsoleBIOS || pickingArcadeDisk || pickingArcadeBIOS
     }
 
     private func resetCover(_ game: Game) {
@@ -1116,19 +1205,72 @@ private struct ShortcutHelpSheet: View {
                 Section("Direct link") {
                     Text(link).font(Theme.mono(12)).textSelection(.enabled)
                     Button("Copy link") { UIPasteboard.general.string = link }
+                        .padRow("copy") { UIPasteboard.general.string = link }
                 }
                 Section {
-                    Button("Open Shortcuts") {
-                        if let url = URL(string: "shortcuts://create-shortcut") { openURL(url) }
-                    }
+                    Button("Open Shortcuts") { openShortcuts() }
+                        .padRow("shortcuts") { openShortcuts() }
                 }
             }
             .labelStyle(.tealIcon)
             .navigationTitle("Add to Home Screen")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+            .padFocusScope("home-screen-help", initial: "copy", back: { dismiss() })
         }
         .presentationDetents([.medium, .large])
+    }
+
+    private func openShortcuts() {
+        if let url = URL(string: "shortcuts://create-shortcut") { openURL(url) }
+    }
+}
+
+/// Equal-width columns filled row by row, like a LazyVGrid of flexible columns but with every cell built at once, so a
+/// controller can reach cells below the screen (PadFocus finds controls by where they are).
+private struct EqualColumns: Layout {
+    var columns: Int
+    var spacing: CGFloat
+    var rowSpacing: CGFloat
+
+    private func cellWidth(_ width: CGFloat) -> CGFloat {
+        let count = CGFloat(max(columns, 1))
+        return max(0, (width - spacing * (count - 1)) / count)
+    }
+
+    private func rowHeights(cell: CGFloat, subviews: Subviews) -> [CGFloat] {
+        let count = max(columns, 1)
+        return stride(from: 0, to: subviews.count, by: count).map { start in
+            (start..<min(start + count, subviews.count))
+                .map { subviews[$0].sizeThatFits(ProposedViewSize(width: cell, height: nil)).height }
+                .max() ?? 0
+        }
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = proposal.width ?? subviews.map { $0.sizeThatFits(.unspecified).width }.max().map {
+            $0 * CGFloat(max(columns, 1)) + spacing * CGFloat(max(columns - 1, 0))
+        } ?? 0
+        let heights = rowHeights(cell: cellWidth(width), subviews: subviews)
+        let height = heights.reduce(0, +) + rowSpacing * CGFloat(max(heights.count - 1, 0))
+        return CGSize(width: width, height: height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let count = max(columns, 1)
+        let cell = cellWidth(bounds.width)
+        let heights = rowHeights(cell: cell, subviews: subviews)
+        var y = bounds.minY
+        for (row, height) in heights.enumerated() {
+            for column in 0..<count {
+                let index = row * count + column
+                guard index < subviews.count else { break }
+                let x = bounds.minX + CGFloat(column) * (cell + spacing)
+                subviews[index].place(at: CGPoint(x: x + cell / 2, y: y + height / 2), anchor: .center,
+                                      proposal: ProposedViewSize(width: cell, height: nil))
+            }
+            y += height + rowSpacing
+        }
     }
 }
 

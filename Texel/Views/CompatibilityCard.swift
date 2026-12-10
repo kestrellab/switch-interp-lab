@@ -51,6 +51,7 @@ struct CompatibilityCard: View {
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
         .glassCard(cornerRadius: 18)
+        .padFocusable("compatibility") { reporting = true }
         .task(id: game.id) {
             let file = library.fileURL(for: game), system = game.system
             let found = await Task.detached(priority: .utility) { GameCompatibility.ids(of: file, system: system) }.value
@@ -106,6 +107,7 @@ struct CompatibilityReportSheet: View {
                             }
                         }
                         .foregroundStyle(.white)
+                        .padRow("rating-\(option.rawValue)") { rating = option }
                     }
                 } header: {
                     Text(game.title)
@@ -133,11 +135,12 @@ struct CompatibilityReportSheet: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Next") {
-                        if MFMailComposeViewController.canSendMail() { composing = true } else { noMail = true }
-                    }
+                    Button("Next") { next() }
+                        .padFocusable("next", cornerRadius: 10) { next() }
                 }
             }
+            // The answers and Next work with a controller; the note needs a keyboard. B cancels.
+            .padFocusScope("compatibility-report", initial: "rating-great", suspended: composing || noMail, back: { dismiss() })
             .sheet(isPresented: $composing, onDismiss: { dismiss() }) { Group {
                 MailComposer(subject: subject, body: body(for: rating))
             }.texelEnvironment() }
@@ -150,6 +153,10 @@ struct CompatibilityReportSheet: View {
             }
         }
         .preferredColorScheme(.dark)
+    }
+
+    private func next() {
+        if MFMailComposeViewController.canSendMail() { composing = true } else { noMail = true }
     }
 
     private var subject: String {

@@ -29,7 +29,6 @@ struct ChangeArtworkButton: View {
 struct CoverPickerSheet: View {
     let game: Game
     @Environment(LibraryStore.self) private var library
-    @Environment(ControllerManager.self) private var pad
     @Environment(\.dismiss) private var dismiss
     @State private var slot: ArtKind
     @State private var choices: [ArtKind: [CoverArt.Option]] = [:]
@@ -92,6 +91,7 @@ struct CoverPickerSheet: View {
                         ForEach(ArtKind.allCases) { Text($0.label.localized).tag($0) }
                     }
                     .pickerStyle(.segmented)
+                    .padPicker("slot", style: .ring(cornerRadius: 9), selection: $slot, values: Array(ArtKind.allCases))
                     Text(slotNote.localized).font(.footnote).foregroundStyle(.secondary)
                     resetRow
                     catalog
@@ -102,6 +102,8 @@ struct CoverPickerSheet: View {
             .navigationTitle("Artwork")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+            // Left and right on the shape bar change the shape; A on a cover uses it; B closes.
+            .padFocusScope("artwork", initial: "slot", suspended: showSaveError, back: { dismiss() })
         }
         .task(id: slot) { await load(slot) }
         .onChange(of: photo) { _, item in
@@ -119,8 +121,6 @@ struct CoverPickerSheet: View {
                 loadingPhoto = false
             }
         }
-        .onAppear { pad.push("artwork") { if $0 == .back { dismiss() } } }
-        .onDisappear { pad.pop("artwork") }
         .alert("Couldn’t save artwork", isPresented: $showSaveError) {
             Button("OK") {}
         } message: {
@@ -133,22 +133,13 @@ struct CoverPickerSheet: View {
     private var resetRow: some View {
         if library.games.first(where: { $0.id == game.id })?.coverUpdatedAt != nil || resetNote != nil {
             HStack(spacing: 10) {
-                Button {
-                    resetting = true
-                    resetNote = nil
-                    Task {
-                        defer { resetting = false }
-                        switch await library.resetArt(for: game) {
-                        case .found: resetNote = "Automatic artwork restored."
-                        case .noneFound: resetNote = "No automatic artwork found; the console's placeholder is shown."
-                        case .unreachable(let sources): resetNote = "Couldn’t reach \(sources). Your artwork wasn’t changed."
-                        }
-                        selectedSources.removeAll()
-                    }
-                } label: {
+                Button { resetArtwork() } label: {
                     Label("Reset to automatic artwork", systemImage: "arrow.uturn.backward")
                 }
                 .disabled(resetting || applying != nil || loadingPhoto)
+                .padFocusable("reset", cornerRadius: 8) {
+                    if !resetting && applying == nil && !loadingPhoto { resetArtwork() }
+                }
                 if resetting { ProgressView() }
             }
             if let resetNote { Text(resetNote.localized).font(.footnote).foregroundStyle(.secondary) }
@@ -164,12 +155,8 @@ struct CoverPickerSheet: View {
             if visible.isEmpty {
                 Text("No choices loaded for this artwork. Try again or choose from Photos.")
                     .font(.callout).foregroundStyle(.secondary)
-                Button("Try again") {
-                    let requested = slot
-                    choices[requested] = nil
-                    failedThumbnails.removeAll()
-                    Task { await load(requested) }
-                }
+                Button("Try again") { retry() }
+                    .padFocusable("retry", cornerRadius: 8) { retry() }
             } else {
                 if (slot == .wide && !visible.contains { $0.kind == .wide })
                     || (slot == .portrait && !visible.contains { $0.kind == .portrait }) {
@@ -228,6 +215,30 @@ struct CoverPickerSheet: View {
         .accessibilityLabel("\(option.kind.label.localized) \(index + 1), \(option.name)")
         .accessibilityAddTraits(selected ? .isSelected : [])
         .accessibilityIdentifier("artworkOption.\(slot.rawValue).\(index)")
+        .padFocusable("option-\(slot.rawValue)-\(option.url.absoluteString)", cornerRadius: 10) {
+            if applying == nil && !loadingPhoto { apply(option, to: slot) }
+        }
+    }
+
+    private func resetArtwork() {
+        resetting = true
+        resetNote = nil
+        Task {
+            defer { resetting = false }
+            switch await library.resetArt(for: game) {
+            case .found: resetNote = "Automatic artwork restored."
+            case .noneFound: resetNote = "No automatic artwork found; the console's placeholder is shown."
+            case .unreachable(let sources): resetNote = "Couldn’t reach \(sources). Your artwork wasn’t changed."
+            }
+            selectedSources.removeAll()
+        }
+    }
+
+    private func retry() {
+        let requested = slot
+        choices[requested] = nil
+        failedThumbnails.removeAll()
+        Task { await load(requested) }
     }
 
     private func load(_ requested: ArtKind) async {

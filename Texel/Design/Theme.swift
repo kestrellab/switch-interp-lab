@@ -94,13 +94,14 @@ extension View {
     }
 
     /// The gradient ring and lift that mark the focused tile in controller mode.
-    func focusRing(_ focused: Bool, cornerRadius: CGFloat) -> some View {
+    /// `scale` is the lift: wide controls (PadFocus) use a smaller one so they don't cover their neighbours.
+    func focusRing(_ focused: Bool, cornerRadius: CGFloat, scale: CGFloat = 1.07, lineWidth: CGFloat = 4) -> some View {
         self
             .overlay(
                 RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                    .strokeBorder(Theme.brand, lineWidth: focused ? 4 : 0))
+                    .strokeBorder(Theme.brand, lineWidth: focused ? lineWidth : 0))
             .shadow(color: Theme.u.opacity(focused ? 0.65 : 0), radius: 22, y: 8)
-            .scaleEffect(focused ? 1.07 : 1)
+            .scaleEffect(focused ? scale : 1)
             .animation(.spring(response: 0.28, dampingFraction: 0.72), value: focused)
     }
 }

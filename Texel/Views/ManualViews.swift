@@ -186,6 +186,8 @@ struct GameManualCell: View {
     /// to show (an isPresented flag plus a separate URL could present with the URL still unset: an empty black screen).
     @State private var reading: ManualFile?
     @State private var note: String?
+    /// The menu's choices as focusable rows, for a controller (PadFocus).
+    @State private var padMenu: PadMenu?
 
     static let fileTypes: [UTType] = {
         var types: [UTType] = [.pdf, .image]
@@ -229,6 +231,9 @@ struct GameManualCell: View {
             }
         }
         .accessibilityIdentifier("detail.manual")
+        .padFocusable("manual", cornerRadius: 16) { padMenu = controllerMenu(manual: manual, searching: searching) }
+        .padMenu($padMenu)
+        .padSuspended(picking)
         .fileImporter(isPresented: $picking, allowedContentTypes: Self.fileTypes, allowsMultipleSelection: false) { result in
             guard case .success(let urls) = result, let url = urls.first else { return }
             Task { note = await ManualLibrary.shared.choose(url, for: game, library: library) }
@@ -241,6 +246,31 @@ struct GameManualCell: View {
 
     private func open(_ url: URL) {
         reading = ManualFile(url: url)
+    }
+
+    /// The same choices as the cell's menu.
+    private func controllerMenu(manual: URL?, searching: Bool) -> PadMenu {
+        let manuals = ManualLibrary.shared
+        var items: [PadMenuItem] = []
+        if let manual {
+            items.append(PadMenuItem(title: "Open manual".localized, systemImage: "book") { open(manual) })
+            items.append(PadMenuItem(title: "Choose another manual…".localized, systemImage: "folder") { picking = true })
+            if manuals.onlineReady {
+                items.append(PadMenuItem(title: "Find manual online".localized, systemImage: "magnifyingglass") { findOnline() })
+            }
+            if manuals.isChosen(for: game) {
+                items.append(PadMenuItem(title: "Match by name instead".localized, systemImage: "arrow.uturn.backward") {
+                    manuals.forgetChoice(for: game, library: library)
+                })
+            }
+        } else {
+            if manuals.onlineReady && !searching {
+                items.append(PadMenuItem(title: "Find manual".localized, systemImage: "magnifyingglass") { findOnline() })
+            }
+            items.append(PadMenuItem(title: "Choose manual…".localized, systemImage: "folder") { picking = true })
+        }
+        return PadMenu(title: "Manual".localized,
+                       message: manuals.onlineReady ? nil : "Online search: set up in Settings › Manuals".localized, items: items)
     }
 
     private func findOnline() {
