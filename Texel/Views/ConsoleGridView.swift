@@ -45,6 +45,8 @@ struct ConsoleGridView: View {
     final class GridModel {
         var focus = 0
         var tabIndex = 0
+        /// The grid opens on Recent (once anything has been played); set the first time it appears.
+        var startedOnHomeTab = false
         var columns = 4
         /// One sideways-scrolling row: up and down have nowhere to go.
         var shelf = false
@@ -62,6 +64,9 @@ struct ConsoleGridView: View {
     }
 
     private var tab: Tab { tabs[min(model.tabIndex, tabs.count - 1)] }
+
+    /// Recent when there is one, otherwise All. The grid opens here and B returns here.
+    private var homeTabIndex: Int { tabs.firstIndex(of: .recent) ?? 0 }
 
     private var items: [Item] {
         switch tab {
@@ -167,7 +172,15 @@ struct ConsoleGridView: View {
                     }
                 }
             }
-            .onAppear { model.columns = columns; model.shelf = shelf }
+            .onAppear {
+                model.columns = columns
+                model.shelf = shelf
+                if !model.startedOnHomeTab {
+                    model.startedOnHomeTab = true
+                    model.tabIndex = homeTabIndex
+                    model.focus = 0
+                }
+            }
             .onChange(of: columns) { _, value in model.columns = value }
             .onChange(of: shelf) { _, value in model.shelf = value }
         }
@@ -423,7 +436,7 @@ struct ConsoleGridView: View {
         case .favorite: if case .game(let game) = focused { library.toggleFavorite(game) }
         case .previousTab: switchTab(by: -1)
         case .nextTab: switchTab(by: 1)
-        case .back: if model.tabIndex != 0 { model.tabIndex = 0; model.focus = 0 }
+        case .back: if model.tabIndex != homeTabIndex { model.tabIndex = homeTabIndex; model.focus = 0 }
         case .menu, .secondary: break
         }
     }
