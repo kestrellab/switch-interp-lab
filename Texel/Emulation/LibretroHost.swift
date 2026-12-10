@@ -224,6 +224,18 @@ extension LibretroCore.Kind {
     /// the game about to start. Empty for every other core.
     func optionDefaults(for system: GameSystem, file: URL) -> [String: String] {
         switch self {
+        case .mgba where system == .gb || system == .gbc:
+            // mGBA would start a Super Game Boy game (one flagged in its header for the SGB) as a Super Game Boy. Without
+            // the SGB's own startup code that can leave the screen black (Donkey Kong '94 masks the picture while it sends
+            // its border). SameBoy is the engine for Super Game Boy borders, so on mGBA these run as a plain Game Boy;
+            // Game Boy Color games and the rest keep the core's own choice.
+            guard let handle = try? FileHandle(forReadingFrom: file) else { return [:] }
+            defer { try? handle.close() }
+            guard let header = try? handle.read(upToCount: 0x150), header.count >= 0x14C else { return [:] }
+            let bytes = [UInt8](header)
+            let colour = bytes[0x143] & 0x80 != 0
+            let superGameBoy = bytes[0x146] == 0x03 && bytes[0x14B] == 0x33
+            return superGameBoy && !colour ? ["mgba_gb_model": "Game Boy"] : [:]
         case .gearsystem:
             // Gearsystem tells the consoles apart by file extension (.gg, .sg) and its own list of games. A game the
             // player filed under another console, or a plain .bin, runs as the console it is filed under.
