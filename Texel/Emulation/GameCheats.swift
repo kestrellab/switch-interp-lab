@@ -576,6 +576,9 @@ struct GameCheatsView: View {
                     Link("Sharkive · 3DS Gateway cheats", destination: ThreeDSCheats.upstream)
                 } else {
                     Link("Libretro cheat database · CC BY-SA 4.0", destination: URL(string:"https://github.com/libretro/libretro-database")!)
+                    // Kestrel Lab: some list codes patch the game's program and hang it later (CheatFreezeWatch).
+                    Text("These codes come from a community list (libretro). Some, especially Game Genie codes that change the game's program, can freeze a game. If a game freezes, turn cheats off one at a time to find the one causing it.")
+                        .font(.caption).foregroundStyle(.secondary)
                 }
             }
             if !message.isEmpty { Text(message.localized).foregroundStyle(.secondary) }

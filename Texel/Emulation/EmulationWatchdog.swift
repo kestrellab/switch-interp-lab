@@ -54,6 +54,14 @@ final class EmulationWatchdog {
         var spent = [Double](repeating: 0, count: Stage.allCases.count)
     }
 
+    /// A stall long enough to tell the player about (`CheatFreezeWatch`).
+    enum Stall {
+        /// No frames made for `stallSeconds`.
+        case noFrames
+        /// The main thread hasn't answered for `stallSeconds`.
+        case mainThread
+    }
+
     /// State kept on the watchdog's own queue.
     private struct Watch {
         var lastLoops = -1
@@ -102,9 +110,9 @@ final class EmulationWatchdog {
         return "last second: " + (parts.isEmpty ? "nothing" : parts.joined(separator: ", "))
     }
 
-    /// Starts watching a game. `describe` gives the play time and the settings for a note; it runs on the watchdog's
-    /// queue. Main thread.
-    func start(describe: @escaping () -> (time: String, context: String)) {
+    /// Starts watching a game. `describe` gives the play time and the settings for a note; `stalled` hears of a long
+    /// stall, once each time one reaches `stallSeconds`. Both run on the watchdog's queue. Main thread.
+    func start(describe: @escaping () -> (time: String, context: String), stalled: @escaping (Stall) -> Void) {
         stop()
         let now = CACurrentMediaTime()
         beat.withLock { (state: inout Beat) in state = Beat(stageStart: now, accountedTo: now) }
@@ -113,7 +121,7 @@ final class EmulationWatchdog {
         queue.async { self.watch = Watch() }
         let timer = DispatchSource.makeTimerSource(queue: queue)
         timer.schedule(deadline: .now() + 1, repeating: 1, leeway: .milliseconds(200))
-        timer.setEventHandler { [weak self] in self?.tick(describe) }
+        timer.setEventHandler { [weak self] in self?.tick(describe, stalled) }
         self.timer = timer
         timer.resume()
     }
@@ -126,7 +134,7 @@ final class EmulationWatchdog {
         timer = nil
     }
 
-    private func tick(_ describe: () -> (time: String, context: String)) {
+    private func tick(_ describe: () -> (time: String, context: String), _ stalled: (Stall) -> Void) {
         let now = CACurrentMediaTime()
         let seen = beat.withLock { (state: inout Beat) -> Beat in
             let current = state.stage.rawValue
@@ -153,6 +161,7 @@ final class EmulationWatchdog {
                 let about = describe()
                 let mainState = watch.mainSilentSeconds > 0 ? "not answering for \(watch.mainSilentSeconds) s" : "answering"
                 KestrelLog.once("thread.stalled", "\(about.time): no frames made for \(Self.stallSeconds) s: the emulation thread has been \(seen.stage.activity) for \(Int(now - seen.stageStart)) s; main thread \(mainState) · \(about.context)")
+                stalled(.noFrames)
             }
         }
 
@@ -170,6 +179,8 @@ final class EmulationWatchdog {
                 let about = describe()
                 KestrelLog.once("main.stalled", "\(about.time): the main thread hasn't answered for \(Self.mainSilentSeconds) s (the app's screen and touches are frozen); the emulation thread is \(seen.stage.activity), \(progressed ? "still making frames" : "making no frames") · \(about.context)")
             }
+            // A short wait (a big save state, a slow menu) isn't a freeze: only a long one is passed on.
+            if watch.mainSilentSeconds == Self.stallSeconds { stalled(.mainThread) }
         }
     }
 }

@@ -547,6 +547,8 @@ final class EmulatorSession {
     private static let presentBacklog = 8
     /// Cheat codes the core was given when the game started or the cheats last changed, for the diagnostics.
     @ObservationIgnored private var cheatCodesOn = 0
+    /// The game's title, for the cheat freeze hint's notes (`CheatFreezeWatch`).
+    @ObservationIgnored private var cheatWatchTitle = ""
     // jobLock protects the registered request. Only the emulation thread arms or consumes nextTextFrame.
     @ObservationIgnored private var registeredTextFrame: ThreeDSTextFrameRequest?
     @ObservationIgnored private var nextTextFrame: ThreeDSTextFrameRequest?
@@ -1026,7 +1028,12 @@ final class EmulatorSession {
             discCount = Int(LibretroHost.discs?.get_num_images?() ?? 0)
             discNumber = numberOnDisc(at: LibretroHost.discs?.get_image_index?() ?? 0)
             cheatCodesOn = 0
-            if game.system.cheatDirectory != nil, !onlineLocked { cheatCodesOn = Self.installCheats(GameCheat.saved(for: game.id), system: game.system, core: core) }
+            var cheatsAtStart: [GameCheat] = []
+            if game.system.cheatDirectory != nil, !onlineLocked {
+                let saved = GameCheat.saved(for: game.id)
+                cheatCodesOn = Self.installCheats(saved, system: game.system, core: core)
+                cheatsAtStart = saved.filter(\.enabled)
+            }
             // The guest starts from the host's saves (in the host's first state, or sent with the start).
             if !netplayGuest { restoreBatterySave() }
             if let match {
@@ -1046,10 +1053,17 @@ final class EmulatorSession {
             stopFlag = false
             pauseFlag = false
             phase = .running
-            watchdog.start { [weak self] in
+            // With cheats on, a long stall (and a game that never closes) is remembered for the game's page.
+            cheatWatchTitle = game.displayTitle
+            CheatFreezeWatch.started(game: game.id, title: cheatWatchTitle, cheats: cheatsAtStart)
+            let watchedGame = game.id
+            watchdog.start(describe: { [weak self] in
                 guard let self else { return (time: "?", context: "") }
                 return (time: self.diagnosticTime, context: self.watchdogContext)
-            }
+            }, stalled: { stall in
+                let kind: CheatFreezeWatch.Kind = stall == .mainThread ? .notAnswering : .stalled
+                CheatFreezeWatch.stalled(game: watchedGame, kind: kind)
+            })
             let thread = Thread { [weak self] in self?.runLoop() }
             thread.name = "texel.emulation"
             thread.qualityOfService = .userInteractive
@@ -1186,6 +1200,7 @@ final class EmulatorSession {
         }
         if activeSession === self { activeSession = nil }
         watchdog.stop()
+        CheatFreezeWatch.ended(game: gameID)
         KestrelLog.write("game closed")
         phase = .idle
     }
@@ -2007,6 +2022,7 @@ final class EmulatorSession {
     func applyCheats(_ cheats: [GameCheat]) {
         guard let core, !onlineLocked, input.system.cheatDirectory != nil else { return }
         withCore { self.cheatCodesOn = Self.installCheats(cheats, system: self.input.system, core: core) }
+        CheatFreezeWatch.changed(game: gameID, title: cheatWatchTitle, cheats: cheats.filter(\.enabled))
     }
 
     /// Returns how many of `cheats` are on.

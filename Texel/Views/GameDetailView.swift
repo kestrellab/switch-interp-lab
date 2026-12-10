@@ -61,6 +61,8 @@ struct GameDetailView: View {
     @State private var changingSystem = false
     /// A menu (Controls, Artwork, Collections, Delete) opened with a controller, as focusable rows (PadFocus).
     @State private var padMenu: PadMenu?
+    /// The Cheats screen, opened from the hint shown after the game froze with cheats on (`offerCheatFreezeHint`).
+    @State private var showCheatsFromHint = false
 
     private var game: Game? { library.games.first { $0.id == gameID } }
 
@@ -107,6 +109,8 @@ struct GameDetailView: View {
         .fullScreenCover(item: $playing, onDismiss: {
             cloudSync.endPlaying(playbackToken)
             CrashReporter.shared.gameEnded()
+            // The game froze with cheats on: say so once it has closed, after the cover has gone.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.7) { offerCheatFreezeHint() }
             // After a few good sessions, a rating; never during a game.
             if PlaySessions.shared.end(reportCount: CrashReporter.shared.reports.count) == .rating {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 1) { PlaySessions.requestRating() }
@@ -225,6 +229,9 @@ struct GameDetailView: View {
         .sheet(isPresented: $showShortcutHelp) { Group {
             if let game { ShortcutHelpSheet(game: game) }
         }.texelEnvironment() }
+        .sheet(isPresented: $showCheatsFromHint) { Group {
+            if let game { GameCheatsView(game: game, rom: library.fileURL(for: game), session: nil) }
+        }.texelEnvironment() }
         .padMenu($padMenu)
         // Every control on the page is reachable with a controller: Play first, B closes, Y favorites.
         .padFocusScope("detail", initial: "play", suspended: padBusy, back: { dismiss() }, extra: { command in
@@ -242,6 +249,11 @@ struct GameDetailView: View {
         #endif
         // The controller grid's Hold A › Game settings opens the page with its settings showing.
         .task { if GameSettingsRequest.take(gameID) { showPreferences = true } }
+        // The game froze last time while cheats were on: once the page has settled, the hint (once per incident).
+        .task {
+            try? await Task.sleep(for: .milliseconds(600))
+            offerCheatFreezeHint()
+        }
     }
 
     // MARK: - Layouts
@@ -989,7 +1001,24 @@ struct GameDetailView: View {
             || confirmDelete || vitaFormatAlert || encrypted3DS || showSaveFiles || showSwitchAddOns || showPreferences
             || showNetplay || showVitaSystemFiles || decryption != nil || n3dsDecryption != nil || showCoverPicker
             || showPhotoPicker || showShortcutHelp || pickingPS2BIOS || pickingSystemCard || pickingNeoGeoBIOS
-            || pickingConsoleBIOS || pickingArcadeDisk || pickingArcadeBIOS
+            || pickingConsoleBIOS || pickingArcadeDisk || pickingArcadeBIOS || showCheatsFromHint
+    }
+
+    /// Kestrel Lab: the game stopped responding (or didn't close normally) last time while cheats were on
+    /// (`CheatFreezeWatch`). Shown once per incident, as focusable choices so a controller can answer it too.
+    private func offerCheatFreezeHint() {
+        guard let game, playing == nil, padMenu == nil, !padBusy else { return }
+        guard let incident = CheatFreezeWatch.pending(for: game.id) else { return }
+        CheatFreezeWatch.shown(for: game.id)
+        let id = game.id
+        let title = CheatFreezeWatch.title(incident)
+        let message = CheatFreezeWatch.message(incident)
+        let items: [PadMenuItem] = [
+            PadMenuItem(title: "Turn them off".localized, systemImage: "nosign") { CheatFreezeWatch.turnOff(incident, for: id) },
+            PadMenuItem(title: "Open Cheats".localized, systemImage: "list.bullet") { showCheatsFromHint = true },
+            PadMenuItem(title: "Keep them".localized, systemImage: "checkmark") {},
+        ]
+        padMenu = PadMenu(title: title, message: message, items: items)
     }
 
     private func resetCover(_ game: Game) {

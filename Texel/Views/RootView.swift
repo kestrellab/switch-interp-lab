@@ -207,6 +207,8 @@ struct RootView: View {
         }
         .task {
             CrashReporter.shared.launch()
+            // A game that never closed while cheats were on becomes a hint on its page (CheatFreezeWatch).
+            CheatFreezeWatch.launch()
             // Build the hidden layout once the first screen has settled, so even the first switch is a plain cross-fade.
             Task { @MainActor in
                 try? await Task.sleep(for: .seconds(2))
