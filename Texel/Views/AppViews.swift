@@ -188,6 +188,12 @@ struct SettingsView: View {
                     Text(verbatim: touchPicture.summary.localized + " " + "How the game fills the screen while the on-screen controls show. Each game can choose its own in its settings; the DS, 3DS, Switch and Wii U keep their own layouts.".localized)
                 }
                 Section {
+                    NavigationLink { MenuMusicSettingsView() } label: { Label("Menu music", systemImage: "music.note") }
+                        .accessibilityIdentifier("settings.menuMusic")
+                } footer: {
+                    Text("Built-in tracks or up to three songs of your own, for the menus.")
+                }
+                Section {
                     Toggle("Game sound in Silent Mode", isOn: $soundInSilentMode)
                         .accessibilityIdentifier("settings.soundInSilentMode")
                 } footer: {
@@ -266,6 +272,7 @@ struct SettingsView: View {
                 Section("Controller") {
                     LabeledContent("Move", value: "D-pad or left stick")
                     LabeledContent("Open", value: "A")
+                    LabeledContent("Game options", value: "Hold A")
                     LabeledContent("Back", value: "B")
                     LabeledContent("Favorite", value: "Y")
                     LabeledContent("Switch tab", value: "L1 / R1")

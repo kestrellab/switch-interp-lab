@@ -179,7 +179,7 @@ struct AddingGamesGuide: View {
             Section {
                 step(1, "Make a copy of a game you own", "Dump your own discs and cartridges. Kestrel Lab doesn't include or download games.")
                 step(2, "Put it in Files", String(format: "On this %@, in iCloud Drive, or another Files location. ZIP and 7z files work too.".localized, UIDevice.current.model))
-                step(3, "Tap + in the library", "Choose Add games, pick one or more files, and Kestrel Lab files each one under its console with its artwork. When a file type is shared by several consoles and the file doesn't say which it is for, the game shows Check the console: pick the right one from its console menu.")
+                step(3, "Tap + in the library", "Choose Add games, BIOS & manuals, pick one or more files, and Kestrel Lab files each one under its console with its artwork. When a file type is shared by several consoles and the file doesn't say which it is for, the game shows Check the console: pick the right one from its console menu.")
             } header: {
                 Text("Adding a game")
             }

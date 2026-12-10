@@ -15,6 +15,8 @@ struct ConsoleGridView: View {
     @AppStorage(LibraryDisplay.hideNamesKey) private var hideNames = false
     /// The iOS game whose cover is being chosen.
     @State private var artworkApp: StoreApp?
+    /// Hold A: the focused game's options, as a menu a controller can drive.
+    @State private var options: PadMenu?
 
     enum Tab: Hashable {
         case all, recent, ios, system(GameSystem)
@@ -185,9 +187,21 @@ struct ConsoleGridView: View {
             .onChange(of: shelf) { _, value in model.shelf = value }
         }
         .onChange(of: isActive, initial: true) { _, active in
-            if active { pad.push("grid", handle) } else { pad.pop("grid") }
+            if active {
+                pad.push("grid", handle)
+                pad.setConfirmHold("grid") { openOptions() }
+            } else {
+                pad.pop("grid")
+                pad.setConfirmHold("grid", nil)
+            }
         }
-        .onDisappear { if isActive { pad.pop("grid") } }
+        .onDisappear {
+            if isActive {
+                pad.pop("grid")
+                pad.setConfirmHold("grid", nil)
+            }
+        }
+        .padMenu($options)
         .sheet(item: $artworkApp) { presented in Group { AppArtworkSheet(app: presented) }.texelEnvironment() }
         // iOS games get covers like console games once the grid is in front.
         .task(id: isActive) { if isActive { await launcher.fetchMissingCovers() } }
@@ -279,17 +293,17 @@ struct ConsoleGridView: View {
     }
 
     private func hintBar(narrow: Bool, plain: Bool = false) -> some View {
-        let title = VStack(alignment: .leading, spacing: 1) {
-            Text(focusTitle).font(Theme.display(17)).lineLimit(1)
-            Text(focusSubtitle.localized).font(Theme.mono(12)).foregroundStyle(.white.opacity(0.65)).lineLimit(1)
+        // As in Texel's controller grid: the focused game's name, big, over "System · size"; the button hints on the
+        // right, each with the connected controller's own glyph.
+        let title = VStack(alignment: .leading, spacing: 2) {
+            Text(focusTitle).font(Theme.display(narrow ? 18 : 22)).lineLimit(1)
+            Text(focusSubtitle.localized).font(Theme.mono(narrow ? 12 : 13)).foregroundStyle(.white.opacity(0.65)).lineLimit(1)
         }
-        let hints = HStack(spacing: narrow ? 12 : 16) {
-            hint("A", "Open")
-            hint("Y", "Favorite")
-            hint("L1 R1", "Tabs")
-            hint("☰", "Menu")
+        // All five hints where they fit; on a narrow screen, the ones for this screen's own buttons.
+        let hints = ViewThatFits(in: .horizontal) {
+            hintRow(spacing: narrow ? 10 : 16, all: true)
+            hintRow(spacing: 8, all: false)
         }
-        .fixedSize()
         return Group {
             if hideNames && !pad.isConnected {
                 EmptyView()
@@ -306,7 +320,7 @@ struct ConsoleGridView: View {
                     Spacer(minLength: 8)
                     if pad.isConnected { hints }
                 }
-                .frame(height: plain ? 44 : 52)
+                .frame(height: plain ? 48 : 58)
             }
         }
         .foregroundStyle(.white)
@@ -324,21 +338,57 @@ struct ConsoleGridView: View {
         .padding(.bottom, 6)
     }
 
-    private func hint(_ glyph: String, _ label: String) -> some View {
-        HStack(spacing: 6) {
-            Text(glyph)
-                .font(Theme.mono(11, weight: .bold))
-                .padding(.horizontal, 7).frame(minWidth: 24, minHeight: 24)
-                .background(.white.opacity(0.18), in: Capsule())
-            Text(label.localized).font(.caption.weight(.semibold))
+    private func hintRow(spacing: CGFloat, all: Bool) -> some View {
+        HStack(spacing: spacing) {
+            hint([pad.confirmSymbol], "Open")
+            if focusedGame != nil { hint([pad.confirmSymbol], "Options", prefix: "Hold") }
+            hint([pad.favoriteSymbol], "Favorite")
+            if all {
+                hint(shoulderGlyphs, "Tabs")
+                hint([pad.menuSymbol], "Menu")
+            }
         }
+        .fixedSize()
+    }
+
+    private var focusedGame: Game? {
+        if case .game(let game) = focused { return game }
+        return nil
+    }
+
+    /// The shoulder buttons' glyphs, or plain L1 and R1 symbols when the controller doesn't name its own.
+    private var shoulderGlyphs: [String] {
+        guard let shoulders = pad.shoulderSymbols else {
+            return ["l1.button.roundedbottom.horizontal", "r1.button.roundedbottom.horizontal"]
+        }
+        return [shoulders.left, shoulders.right]
+    }
+
+    /// A button hint: the controller's glyphs (and "Hold" before them for a long press) in a chip, then what it does.
+    private func hint(_ symbols: [String], _ label: String, prefix: String? = nil) -> some View {
+        HStack(spacing: 6) {
+            HStack(spacing: 3) {
+                if let prefix {
+                    Text(prefix.localized).font(Theme.mono(11, weight: .bold))
+                }
+                ForEach(symbols, id: \.self) { symbol in
+                    Image(systemName: symbol).font(.system(size: 15, weight: .semibold))
+                }
+            }
+            .padding(.horizontal, prefix == nil && symbols.count == 1 ? 4 : 8)
+            .frame(minWidth: 28, minHeight: 28)
+            .background(.white.opacity(0.16), in: Capsule())
+            Text(label.localized).font(.subheadline.weight(.semibold))
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(verbatim: (prefix.map { $0.localized + " " } ?? "") + label.localized))
     }
 
     private var focusTitle: String {
         switch focused {
         case .game(let game): game.displayTitle
         case .app(let app): app.name
-        case .add, nil: (tab == .ios ? "Add an iOS game" : "Import games").localized
+        case .add, nil: (tab == .ios ? "Add an iOS game" : "Add games, BIOS & manuals").localized
         }
     }
 
@@ -346,7 +396,7 @@ struct ConsoleGridView: View {
         switch focused {
         case .game(let game): "\(game.system.name) · \(game.sizeText)"
         case .app(let app): "\(app.genre) · \(app.developer)"
-        case .add, nil: tab == .ios ? "Search the App Store" : "ZIP, 7z and loose files"
+        case .add, nil: tab == .ios ? "Search the App Store" : "Games, archives, BIOS files and PDF manuals"
         }
     }
 
@@ -374,7 +424,10 @@ struct ConsoleGridView: View {
                     Color.white.opacity(0.07)
                     VStack(spacing: 10) {
                         Image(systemName: "plus").font(.system(size: 34, weight: .semibold))
-                        Text(tab == .ios ? "Add game" : "Import").font(Theme.display(15, weight: .semibold))
+                        Text(tab == .ios ? "Add game" : "Add games").font(Theme.display(15, weight: .semibold))
+                        if tab != .ios {
+                            Text("BIOS · manuals").font(Theme.mono(11)).foregroundStyle(.white.opacity(0.6))
+                        }
                     }
                     .foregroundStyle(.white.opacity(0.85))
                 }
@@ -439,6 +492,16 @@ struct ConsoleGridView: View {
         case .back: if model.tabIndex != homeTabIndex { model.tabIndex = homeTabIndex; model.focus = 0 }
         case .menu, .secondary: break
         }
+    }
+
+    /// Hold A: options for the focused game; on anything else, the same as pressing A.
+    private func openOptions() {
+        guard let item = focused else { return }
+        guard case .game(let game) = item else {
+            activate(item)
+            return
+        }
+        options = GridGameOptions.menu(for: game, library: library, open: { app.selectedGame = game }, show: { options = $0 })
     }
 
     private func switchTab(by step: Int) {

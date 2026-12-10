@@ -47,6 +47,9 @@ final class ControllerManager {
     private(set) var confirmSymbol = "a.circle"
     private(set) var backSymbol = "b.circle"
     private(set) var shoulderSymbols: (left: String, right: String)?
+    /// The controller's own glyphs for Y (favorite) and Menu, for button hints.
+    private(set) var favoriteSymbol = "y.circle"
+    private(set) var menuSymbol = "line.3.horizontal.circle"
     private(set) var name = ""
     private(set) var battery: Float?
 
@@ -73,6 +76,10 @@ final class ControllerManager {
     @ObservationIgnored private var stickDirection: PadCommand?
     @ObservationIgnored private var heldDirection: PadCommand?
     @ObservationIgnored private var repeatTimer: Timer?
+    /// Screens that give a long press of A its own action (the grid's game options), by handler id. While the top
+    /// handler has one, A acts on release: a short press is Confirm, holding it runs the action instead.
+    @ObservationIgnored private var confirmHolds: [String: () -> Void] = [:]
+    @ObservationIgnored private var confirmHoldWork: DispatchWorkItem?
 
     init() {
         let center = NotificationCenter.default
@@ -93,6 +100,11 @@ final class ControllerManager {
 
     func pop(_ id: String) {
         handlers.removeAll { $0.id == id }
+    }
+
+    /// Gives holding A an action while the handler `id` is on top; nil removes it.
+    func setConfirmHold(_ id: String, _ action: (() -> Void)?) {
+        confirmHolds[id] = action
     }
 
     /// Entry point for controller buttons and for keyboard keys mapped to the same commands.
@@ -151,6 +163,8 @@ final class ControllerManager {
         name = pad?.vendorName ?? ""
         battery = pad?.battery.map(\.batteryLevel)
         confirmSymbol = (boundGamepad?.buttonA ?? micro?.buttonA)?.sfSymbolsName ?? "a.circle"
+        favoriteSymbol = boundGamepad?.buttonY.sfSymbolsName ?? "y.circle"
+        menuSymbol = (boundGamepad?.buttonMenu ?? micro?.buttonMenu)?.sfSymbolsName ?? "line.3.horizontal.circle"
         backSymbol = (boundGamepad?.buttonB ?? micro?.buttonX)?.sfSymbolsName
             ?? (boundGamepad == nil && micro != nil ? "x.circle" : "b.circle")
         dpadDirection = nil
@@ -159,7 +173,7 @@ final class ControllerManager {
         guard let gamepad = boundGamepad else {
             if let micro {
                 bindDirections(micro.dpad)
-                bind(micro.buttonA, to: .confirm)
+                bindConfirm(micro.buttonA)
                 bind(micro.buttonX, to: .back)
                 bindMenu(micro.buttonMenu)
             }
@@ -171,7 +185,7 @@ final class ControllerManager {
             self?.stickDirection = Self.direction(x: x, y: y, threshold: 0.6)
             self?.directionChanged()
         }
-        bind(gamepad.buttonA, to: .confirm)
+        bindConfirm(gamepad.buttonA)
         bind(gamepad.buttonB, to: .back)
         bind(gamepad.buttonY, to: .favorite)
         bind(gamepad.buttonX, to: .secondary)
@@ -238,6 +252,40 @@ final class ControllerManager {
     private func bind(_ button: GCControllerButtonInput, to command: PadCommand) {
         button.pressedChangedHandler = { [weak self] _, _, pressed in
             if pressed { self?.send(command) }
+        }
+    }
+
+    /// A: Confirm on press, or, where the top screen gives holding A an action (`setConfirmHold`), Confirm on a short
+    /// press's release and the action after half a second held.
+    private func bindConfirm(_ button: GCControllerButtonInput) {
+        button.pressedChangedHandler = { [weak self] _, _, pressed in
+            self?.confirmChanged(pressed)
+        }
+    }
+
+    private func confirmChanged(_ pressed: Bool) {
+        let hold = handlers.last.flatMap { confirmHolds[$0.id] }
+        guard let hold, !suppressNavigation else {
+            confirmHoldWork?.cancel()
+            confirmHoldWork = nil
+            if pressed { send(.confirm) }
+            return
+        }
+        if pressed {
+            confirmHoldWork?.cancel()
+            let work = DispatchWorkItem { [weak self] in
+                guard let self else { return }
+                self.confirmHoldWork = nil
+                self.onCommand(.confirm)
+                hold()
+            }
+            confirmHoldWork = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5, execute: work)
+        } else if let work = confirmHoldWork, !work.isCancelled {
+            // Let go before the hold: an ordinary press.
+            work.cancel()
+            confirmHoldWork = nil
+            send(.confirm)
         }
     }
 

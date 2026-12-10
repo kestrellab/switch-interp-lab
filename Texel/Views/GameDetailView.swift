@@ -240,6 +240,8 @@ struct GameDetailView: View {
             if ProcessInfo.processInfo.arguments.contains("-openGameSettings") { showPreferences = true }
         }
         #endif
+        // The controller grid's Hold A › Game settings opens the page with its settings showing.
+        .task { if GameSettingsRequest.take(gameID) { showPreferences = true } }
     }
 
     // MARK: - Layouts
