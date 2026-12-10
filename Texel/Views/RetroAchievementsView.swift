@@ -71,6 +71,7 @@ struct RetroAchievementsView: View {
                 Text("Achievements load when a game starts and appear on each game's page.")
             }
         }
+        .labelStyle(.tealIcon)
         .navigationTitle("RetroAchievements")
         .confirmationDialog("Sign out of RetroAchievements?", isPresented: $confirmSignOut, titleVisibility: .visible) {
             Button("Sign out", role: .destructive) { achievements.signOut() }
@@ -254,6 +255,7 @@ private struct GameAchievementsList: View {
                 }
             }
         }
+        .labelStyle(.tealIcon)
         .navigationTitle(record.raTitle)
     }
 }
@@ -303,6 +305,7 @@ private struct LeaderboardView: View {
                 if total > 0 { Text(String(format: "%lld entries".localized, total)) }
             }
         }
+        .labelStyle(.tealIcon)
         .navigationTitle(board.title)
         .navigationBarTitleDisplayMode(.inline)
         .task(id: aroundYou) {

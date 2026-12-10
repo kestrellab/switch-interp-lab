@@ -100,6 +100,7 @@ struct KestrelLabsView: View {
                 Text("Experiments that may not work in every game. Turn one off if a game misbehaves.")
             }
         }
+        .labelStyle(.tealIcon)
         .navigationTitle("Kestrel Labs")
         .tint(Theme.v)
     }

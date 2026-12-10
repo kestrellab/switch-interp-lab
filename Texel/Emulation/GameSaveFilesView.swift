@@ -81,6 +81,7 @@ struct GameSaveFilesView: View {
                 if let message { Text(message.localized).font(.footnote) }
                 if busy { ProgressView() }
             }
+            .labelStyle(.tealIcon)
             .disabled(busy)
             .navigationTitle("Save files")
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
@@ -350,7 +351,7 @@ struct SwitchAddOnsView: View {
 
     var body: some View {
         NavigationStack {
-            List { SwitchAddOnsSection(game: game) }
+            List { SwitchAddOnsSection(game: game) }.labelStyle(.tealIcon)
                 .navigationTitle("Updates and DLC")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
@@ -543,7 +544,7 @@ private struct N3DSSaveSection: View {
                     Button("Import extra data") { importingExtData = true; chooseSave() }
                 }
                 if hasUpdate {
-                    Label("Update installed", systemImage: "checkmark.circle").foregroundStyle(.secondary)
+                    Label("Update installed", systemImage: "checkmark.circle").labelStyle(.titleAndIcon).foregroundStyle(.secondary)
                 }
             } else {
                 Text("Kestrel Lab couldn’t read this game’s title ID.").foregroundStyle(.secondary)

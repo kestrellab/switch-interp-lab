@@ -760,7 +760,8 @@ private struct OverlayButtonOptionsSheet: View {
                 if isCustomButton {
                     Section {
                         Button(role: .destructive, action: onDelete) {
-                            Label("Delete button", systemImage: "trash")
+                            // Red with the button's role, not the form's teal icons.
+                            Label("Delete button", systemImage: "trash").labelStyle(.titleAndIcon)
                         }
                         .accessibilityIdentifier("overlay.options.delete")
                     }
@@ -956,6 +957,7 @@ private struct OverlayAddButtonSheet: View {
                     }
                 }
             }
+            .labelStyle(.tealIcon)
             .navigationTitle("Add button")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

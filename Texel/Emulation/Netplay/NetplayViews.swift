@@ -52,6 +52,7 @@ struct NetplaySheet: View {
                     }
                 }
             }
+            .labelStyle(.tealIcon)
             .navigationTitle("Play online")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

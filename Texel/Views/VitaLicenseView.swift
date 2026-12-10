@@ -62,6 +62,7 @@ struct VitaLicenseView: View {
                             }
                             if let problem { Text(problem.localized).foregroundStyle(.red).accessibilityLabel(String(format: "License error. %@".localized, problem.localized)) }
                         }
+                        .labelStyle(.tealIcon)
                         .disabled(saving)
                         .navigationTitle("Vita License")
                         .navigationBarTitleDisplayMode(.inline)

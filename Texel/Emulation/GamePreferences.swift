@@ -641,7 +641,7 @@ struct GamePreferencesView: View {
                 .disabled(state?.isBusy == true)
                 switch state {
                 case .working(let line)?: Text(line).font(.caption).foregroundStyle(.secondary)
-                case .added(let line)?: Label(line, systemImage: "checkmark.circle.fill").font(.caption).foregroundStyle(.green)
+                case .added(let line)?: Label(line, systemImage: "checkmark.circle.fill").labelStyle(.titleAndIcon).font(.caption).foregroundStyle(.green)
                 case .failed(let line)?: Text(line).font(.caption).foregroundStyle(.red)
                 default: EmptyView()
                 }
@@ -882,6 +882,7 @@ struct GamePreferencesView: View {
                 .listRowBackground(pad.isConnected && option.id == optionFocus ? Theme.brand.opacity(0.16) : nil)
                 .accessibilityAddTraits(isChosen(option.id, in: row) ? .isSelected : [])
             }
+            .labelStyle(.tealIcon)
             .onChange(of: optionFocus, initial: true) { _, id in
                 if pad.isConnected { scroll.scrollTo(id, anchor: .center) }
             }

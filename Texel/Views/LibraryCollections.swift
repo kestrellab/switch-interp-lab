@@ -145,6 +145,7 @@ struct GameFactsEditor: View {
                     }
                 }
             }
+            .labelStyle(.tealIcon)
             .navigationTitle(game.displayTitle)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

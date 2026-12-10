@@ -524,6 +524,7 @@ struct LicensesView: View {
                 }
             }
         }
+        .labelStyle(.tealIcon)
         .navigationTitle("Open-source licenses")
         .navigationBarTitleDisplayMode(.inline)
         .accessibilityIdentifier("settings.licenses.list")

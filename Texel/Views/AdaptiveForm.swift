@@ -30,6 +30,7 @@ struct AdaptiveForm<Leading: View, Trailing: View>: View {
                 trailing
             }
         }
+        .labelStyle(.tealIcon)
     }
 }
 

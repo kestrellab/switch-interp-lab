@@ -395,6 +395,7 @@ struct ManualSettingsView: View {
                 Text("Off unless you turn it on. New games without a manual are looked up on ScreenScraper one at a time, never while you play, and found manuals are saved in the Manuals folder. A game's page can also find one when you ask.")
             }
         }
+        .labelStyle(.tealIcon)
         .softScrollEdges()
         .navigationTitle("Manuals")
         .navigationBarTitleDisplayMode(.inline)

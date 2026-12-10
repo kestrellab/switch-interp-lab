@@ -85,6 +85,7 @@ struct CloudSyncView: View {
                 Section("Sync needs attention") { Text(error.localized).foregroundStyle(.secondary) }
             }
         }
+        .labelStyle(.tealIcon)
         .navigationTitle("Cloud Sync")
         .fileImporter(isPresented: $pickFolder, allowedContentTypes: [.folder]) { result in
             do { let url = try result.get(); folderError = nil; sync.chooseFolder(url) }
@@ -127,6 +128,7 @@ private struct SaveConflictView: View {
                 Text("These versions were changed independently. Choose the one you want to use across your devices.")
             }
         }
+        .labelStyle(.tealIcon)
         .disabled(sync.isWorking)
         .navigationTitle(SyncSlot.title(conflict.slot))
         .confirmationDialog("Use this version across your devices?", isPresented: Binding(get: { selected != nil }, set: { if !$0 { selected = nil } }), presenting: selected) { version in

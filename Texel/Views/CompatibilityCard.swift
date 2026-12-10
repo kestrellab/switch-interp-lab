@@ -127,6 +127,7 @@ struct CompatibilityReportSheet: View {
                     Text("Kestrel Lab adds the game's name and ID, the console, your iPhone model and the Kestrel Lab and iOS versions. You'll see the email before it's sent.")
                 }
             }
+            .labelStyle(.tealIcon)
             .navigationTitle("How does it run?")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

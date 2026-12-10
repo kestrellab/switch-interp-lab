@@ -92,3 +92,35 @@ private struct WindowTintProbe: UIViewRepresentable {
         }
     }
 }
+
+// MARK: Teal row icons
+
+/// A Label whose icon is the app's teal, set on the icon itself. Row icons in a Form or List (NavigationLink and Button
+/// labels) take their colour from the UIKit cell's tint, which can be system blue even while SwiftUI's `.tint` is teal;
+/// an explicit foreground style does not depend on either. Applied to whole Forms and Lists with `.labelStyle(.tealIcon)`.
+/// A row whose icon should keep its own colour (a red delete, a green "added") opts out with `.labelStyle(.titleAndIcon)`.
+/// Menus, context menus and swipe actions draw their Labels themselves and ignore this.
+struct TealIconLabelStyle: LabelStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        TealIconLabel(configuration: configuration)
+    }
+}
+
+private struct TealIconLabel: View {
+    let configuration: LabelStyleConfiguration
+    @Environment(\.isEnabled) private var isEnabled
+
+    var body: some View {
+        // .automatic inside, so the row keeps the usual Form layout and this style is not applied to itself again.
+        Label {
+            configuration.title
+        } icon: {
+            configuration.icon.foregroundStyle(isEnabled ? AnyShapeStyle(Theme.v) : AnyShapeStyle(.tertiary))
+        }
+        .labelStyle(.automatic)
+    }
+}
+
+extension LabelStyle where Self == TealIconLabelStyle {
+    static var tealIcon: TealIconLabelStyle { TealIconLabelStyle() }
+}

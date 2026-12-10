@@ -33,6 +33,7 @@ struct OnlineSettingsView: View {
             gamecubeSection
             serversSection
         }
+        .labelStyle(.tealIcon)
         .navigationTitle("Online")
         .alert(OnlinePlay.noticeTitle.localized, isPresented: Binding(get: { pending != nil }, set: { if !$0 { pending = nil } })) {
             Button("Turn on") {

@@ -1123,6 +1123,7 @@ private struct ShortcutHelpSheet: View {
                     }
                 }
             }
+            .labelStyle(.tealIcon)
             .navigationTitle("Add to Home Screen")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
