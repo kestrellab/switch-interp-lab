@@ -1,0 +1,187 @@
+Kestrel: below-1x resolution scale: mip chains that don't fit stay at 1x; texture arrays rebuilt after a rescale.
+
+Hogwarts Legacy crashes about a minute in at 0.75x and 0.5x (1x runs fine): SIGABRT inside Apple's AGX driver,
+called through MoltenVK from TextureArray.GetDescriptorSets <- DescriptorSetUpdater.BindExtraSets <-
+UpdateAndBindDescriptorSets <- RecreateGraphicsPipelineIfNeeded <- DrawIndexedCore.
+
+1. Texture.SetScale: a texture Ryujinx won't scale on its own (more than 3 levels: "Undesired") is still scaled
+   when it is a render target next to a scaled one (TextureManager.UpdateRenderTargetScale), and it keeps its
+   level count (TextureCache.GetCreateInfo scales width and height only). Below 1x a full mip chain can then have
+   more levels than the smaller size holds (1024x512 with 11 levels at 0.75x is 768x384: 10 at most). That image
+   is invalid in Vulkan; MoltenVK makes the Metal texture late, when it is first written into descriptors, and the
+   driver aborts there. Such a texture now stays at 1x (BlacklistScale, as for any texture that can't be scaled),
+   and "Kestrel (0052): ... can't be scaled to ..." names the first 16 in the engine log. Only reached for scales
+   below 1.
+2. TextureBindingsArrayCache: when a binding that can't be scaled reuses a cached array, SynchronizeMemory puts its
+   textures back to 1x (BlacklistScale). That replaces their host textures, but the cached array, already checked,
+   was bound as it was for that draw, with the old (released) views. SynchronizeMemory now says when a scaled
+   texture was put back, and the array is then rebuilt at once. ScaleFactor is 1 for every texture at 1x, so this
+   never happens there and the 1x path does no extra work. (The Vulkan views are reference counted, so a released
+   view in an array becomes the dummy texture rather than freed memory; this part is a correctness fix that may
+   not be the crash.)
+Core label "hogwarts-sky test 8 (..., 0052 below-1x array fix)". Shader cache key unchanged.
+
+diff --git a/src/Ryujinx.Graphics.Gpu/Image/Texture.cs b/src/Ryujinx.Graphics.Gpu/Image/Texture.cs
+index 6cba672..ae6ad4e 100644
+--- a/src/Ryujinx.Graphics.Gpu/Image/Texture.cs
++++ b/src/Ryujinx.Graphics.Gpu/Image/Texture.cs
+@@ -549,6 +549,14 @@ namespace Ryujinx.Graphics.Gpu.Image
+                 return;
+             }
+ 
++            if (ScaleFactor != scale && scale < 1f && ScaleMode != TextureScaleMode.Blacklisted && !KestrelLevelsFitScale(scale))
++            {
++                // Kestrel Lab (0052): see KestrelLevelsFitScale. Kept at 1x the way Ryujinx keeps textures it can't
++                // scale; the other render targets follow it (UpdateRenderTargetScale).
++                BlacklistScale();
++                return;
++            }
++
+             if (ScaleFactor != scale)
+             {
+                 Logger.Debug?.Print(LogClass.Gpu, $"Rescaling {Info.Width}x{Info.Height} {Info.FormatInfo.Format} to ({ScaleFactor} to {scale}). ");
+@@ -587,6 +595,41 @@ namespace Ryujinx.Graphics.Gpu.Image
+             }
+         }
+ 
++        private static int _kestrelLevelReports;
++
++        /// <summary>
++        /// Kestrel Lab (0052): whether this texture's mip levels still fit at a scale below 1. A texture that can't be
++        /// scaled on its own (more than 3 levels, "Undesired") is still scaled when it is a render target next to a
++        /// scaled one (UpdateRenderTargetScale), keeping its level count. At 0.75x or 0.5x a full mip chain can then
++        /// have more levels than the smaller size allows (1024x512 with 11 levels at 0.75x is 768x384: 10 at most).
++        /// That image is invalid in Vulkan, and Metal's driver aborts when MoltenVK makes its texture, which it does
++        /// late, when the texture is first written into descriptors (the Hogwarts Legacy crash at 0.5x and 0.75x,
++        /// in TextureArray.GetDescriptorSets). Never called at 1x or above.
++        /// </summary>
++        private bool KestrelLevelsFitScale(float scale)
++        {
++            TextureCreateInfo native = TextureCache.GetCreateInfo(Info, _context.Capabilities, 1f);
++            TextureCreateInfo scaled = TextureCache.GetCreateInfo(Info, _context.Capabilities, scale);
++
++            int nativeMax = BitOperations.Log2((uint)Math.Max(1, Math.Max(native.Width, native.Height))) + 1;
++            int scaledMax = BitOperations.Log2((uint)Math.Max(1, Math.Max(scaled.Width, scaled.Height))) + 1;
++
++            // Only a texture that is valid at 1x and not at this scale; anything else is left as it was.
++            if (Info.Levels <= scaledMax || Info.Levels > nativeMax)
++            {
++                return true;
++            }
++
++            if (_kestrelLevelReports < 16)
++            {
++                _kestrelLevelReports++;
++                Logger.Warning?.Print(LogClass.Gpu, $"Kestrel (0052): {Info.Width}x{Info.Height} {Info.FormatInfo.Format} with {Info.Levels} levels " +
++                    $"can't be scaled to {scale}x ({scaled.Width}x{scaled.Height} holds {scaledMax}); kept at 1x");
++            }
++
++            return false;
++        }
++
+         /// <summary>
+         /// Checks if the memory for this texture was modified, and returns true if it was.
+         /// The modified flags are optionally consumed as a result.
+diff --git a/src/Ryujinx.Graphics.Gpu/Image/TextureBindingsArrayCache.cs b/src/Ryujinx.Graphics.Gpu/Image/TextureBindingsArrayCache.cs
+index fc3b64c..dc09506 100644
+--- a/src/Ryujinx.Graphics.Gpu/Image/TextureBindingsArrayCache.cs
++++ b/src/Ryujinx.Graphics.Gpu/Image/TextureBindingsArrayCache.cs
+@@ -279,8 +279,11 @@ namespace Ryujinx.Graphics.Gpu.Image
+             /// </summary>
+             /// <param name="isStore">Indicates if the texture may be modified by the access</param>
+             /// <param name="blacklistScale">Indicates if the texture should be blacklisted for scaling</param>
+-            public void SynchronizeMemory(bool isStore, bool blacklistScale)
++            /// <returns>True if a texture was put back to 1x, which replaced its host texture (Kestrel Lab, 0052)</returns>
++            public bool SynchronizeMemory(bool isStore, bool blacklistScale)
+             {
++                bool rescaled = false;
++
+                 foreach (Texture texture in Textures.Keys)
+                 {
+                     texture.SynchronizeMemory();
+@@ -294,9 +297,16 @@ namespace Ryujinx.Graphics.Gpu.Image
+                     {
+                         // Scaling textures used on arrays is currently not supported.
+ 
++                        // Kestrel Lab (0052): a scaled texture gets a new host texture here, and the array still holds
++                        // the old one; the caller then rebuilds the array instead of binding it as it is for this draw.
++                        // Never true at 1x (no texture is scaled).
++                        rescaled |= texture.ScaleFactor != 1f;
++
+                         texture.BlacklistScale();
+                     }
+                 }
++
++                return rescaled;
+             }
+ 
+             /// <summary>
+@@ -634,10 +644,9 @@ namespace Ryujinx.Graphics.Gpu.Image
+             bool isStore = bindingInfo.Flags.HasFlag(TextureUsageFlags.ImageStore);
+             bool resScaleUnsupported = bindingInfo.Flags.HasFlag(TextureUsageFlags.ResScaleUnsupported);
+ 
+-            if (!poolModified && !isNewEntry && entry.ValidateTextures())
++            if (!poolModified && !isNewEntry && entry.ValidateTextures() &&
++                !entry.SynchronizeMemory(isStore, resScaleUnsupported)) // Kestrel Lab (0052): rebuilt if a texture went back to 1x
+             {
+-                entry.SynchronizeMemory(isStore, resScaleUnsupported);
+-
+                 if (isImage)
+                 {
+                     SetImageArray(stage, bindingInfo, entry.ImageArray);
+@@ -781,10 +790,12 @@ namespace Ryujinx.Graphics.Gpu.Image
+ 
+             if (!poolsModified && !isNewEntry && entry.ValidateTextures())
+             {
+-                if (entry.MatchesSequenceNumber(_context.SequenceNumber))
+-                {
+-                    entry.SynchronizeMemory(isStore, resScaleUnsupported);
++                // Kestrel Lab (0052): rebuilt below if a texture went back to 1x (never at 1x).
++                bool kestrelRescaled = false;
+ 
++                if (entry.MatchesSequenceNumber(_context.SequenceNumber) &&
++                    !(kestrelRescaled = entry.SynchronizeMemory(isStore, resScaleUnsupported)))
++                {
+                     if (isImage)
+                     {
+                         SetImageArray(stage, bindingInfo, entry.ImageArray);
+@@ -810,10 +821,10 @@ namespace Ryujinx.Graphics.Gpu.Image
+ 
+                 (_, int samplerWordOffset, _) = TextureHandle.UnpackOffsets(bindingInfo.Handle);
+ 
+-                if (entry.MatchesBufferData(cachedTextureBuffer, cachedSamplerBuffer, separateSamplerBuffer, samplerWordOffset))
++                if (!kestrelRescaled &&
++                    entry.MatchesBufferData(cachedTextureBuffer, cachedSamplerBuffer, separateSamplerBuffer, samplerWordOffset) &&
++                    !entry.SynchronizeMemory(isStore, resScaleUnsupported))
+                 {
+-                    entry.SynchronizeMemory(isStore, resScaleUnsupported);
+-
+                     if (isImage)
+                     {
+                         SetImageArray(stage, bindingInfo, entry.ImageArray);
+diff --git a/src/Ryujinx.Graphics.Vulkan/VulkanRenderer.cs b/src/Ryujinx.Graphics.Vulkan/VulkanRenderer.cs
+index 50936ef..aa825cd 100644
+--- a/src/Ryujinx.Graphics.Vulkan/VulkanRenderer.cs
++++ b/src/Ryujinx.Graphics.Vulkan/VulkanRenderer.cs
+@@ -1032,7 +1032,7 @@ namespace Ryujinx.Graphics.Vulkan
+ 
+         private unsafe void PrintStorageFormatSupport()
+         {
+-            Logger.Notice.Print(LogClass.Gpu, $"Kestrel core: hogwarts-sky test 8 (patches 0033-0038, 0049 texel buffer align, 0050 small blits below 1x, 0051 graphics tests: {(Ryujinx.Common.KestrelGfxTest.Any ? Ryujinx.Common.KestrelGfxTest.Active : "none")})");
++            Logger.Notice.Print(LogClass.Gpu, $"Kestrel core: hogwarts-sky test 8 (patches 0033-0038, 0049 texel buffer align, 0050 small blits below 1x, 0051 graphics tests, 0052 below-1x array fix; tests: {(Ryujinx.Common.KestrelGfxTest.Any ? Ryujinx.Common.KestrelGfxTest.Active : "none")})");
+ 
+             try
+             {
+diff --git a/src/Texel.Switch/KestrelLogFile.cs b/src/Texel.Switch/KestrelLogFile.cs
+index 8524d3c..0ac8b9a 100644
+--- a/src/Texel.Switch/KestrelLogFile.cs
++++ b/src/Texel.Switch/KestrelLogFile.cs
+@@ -83,7 +83,7 @@ namespace Texel.SwitchCore
+             _dirty = false;
+ 
+             var sb = new StringBuilder();
+-            sb.Append("# Kestrel Lab engine log (core: hogwarts-sky test 8, 0049-0051): each message once, first time since start, times seen\n");
++            sb.Append("# Kestrel Lab engine log (core: hogwarts-sky test 8, 0049-0051, 0052 below-1x array fix): each message once, first time since start, times seen\n");
+             foreach (var (text, first, count) in _messages)
+             {
+                 sb.Append($"{first:hh\\:mm\\:ss} x{count} {text}\n");
