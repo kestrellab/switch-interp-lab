@@ -160,10 +160,77 @@ enum ScreenScraper {
         return URLSession(configuration: configuration)
     }()
 
+    /// The player's ScreenScraper allowance, as its answers report it (`ssuser`). Nil fields weren't in the answer.
+    struct Limits: Equatable {
+        /// Requests the account may have running at once.
+        var maxThreads: Int?
+        var maxRequestsPerMinute: Int?
+        var requestsToday: Int?
+        var maxRequestsPerDay: Int?
+        /// Requests today that found nothing ("KO"), and how many of those the account may make in a day.
+        var failuresToday: Int?
+        var maxFailuresPerDay: Int?
+
+        init?(_ user: [String: Any]?) {
+            guard let user else { return nil }
+            maxThreads = Self.number(user["maxthreads"])
+            maxRequestsPerMinute = Self.number(user["maxrequestspermin"])
+            requestsToday = Self.number(user["requeststoday"])
+            maxRequestsPerDay = Self.number(user["maxrequestsperday"])
+            failuresToday = Self.number(user["requestskotoday"])
+            maxFailuresPerDay = Self.number(user["maxrequestskoperday"])
+        }
+
+        /// ScreenScraper writes its numbers as strings.
+        private static func number(_ value: Any?) -> Int? {
+            if let value = value as? Int { return value }
+            if let value = value as? NSNumber { return value.intValue }
+            if let value = value as? String { return Int(value.trimmingCharacters(in: .whitespaces)) }
+            return nil
+        }
+    }
+
+    /// One manual ScreenScraper lists for a game.
+    struct ManualMedia {
+        let url: URL
+        let region: String
+        /// The file's size in bytes, when ScreenScraper gives it.
+        let size: Int64?
+    }
+
+    /// What one game search answered: the game's manuals, best region first, and the account's allowance.
+    struct Lookup {
+        let result: Result<[ManualMedia], Failure>
+        let limits: Limits?
+    }
+
     /// Finds the manual for one game file and downloads it. Returns PDF data.
     static func manual(for system: GameSystem, file: URL) async -> Result<Data, Failure> {
-        guard let developer, let account else { return .failure(.notSetUp) }
-        guard let consoleID = systemID(for: system, fileName: file.lastPathComponent) else { return .failure(.unsupportedConsole) }
+        let lookup = await lookup(for: system, file: file)
+        switch lookup.result {
+        case .failure(let failure):
+            return .failure(failure)
+        case .success(let manuals):
+            var last = Failure.noManual
+            for media in manuals {
+                switch await download(media) {
+                case .success(let data): return .success(data)
+                case .failure(let failure):
+                    last = failure
+                    if case .busy = failure { return .failure(failure) }
+                }
+            }
+            if case .unreachable = last { return .failure(.unreachable) }
+            return .failure(.noManual)
+        }
+    }
+
+    /// One search (`jeuInfos`) for a game file: its manuals, best region first, without downloading any.
+    static func lookup(for system: GameSystem, file: URL) async -> Lookup {
+        guard let developer, let account else { return Lookup(result: .failure(.notSetUp), limits: nil) }
+        guard let consoleID = systemID(for: system, fileName: file.lastPathComponent) else {
+            return Lookup(result: .failure(.unsupportedConsole), limits: nil)
+        }
         let (size, md5) = await Task.detached(priority: .utility) { () -> (Int64, String?) in
             let size = Self.size(of: file)
             return (size, size > 0 && size <= Self.hashLimit ? Self.md5(of: file) : nil)
@@ -186,22 +253,27 @@ enum ScreenScraper {
         parts.queryItems = query
         // `+` is legal in a query but PHP reads it as a space; passwords may contain one.
         parts.percentEncodedQuery = parts.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
-        guard let url = parts.url else { return .failure(.unreachable) }
+        guard let url = parts.url else { return Lookup(result: .failure(.unreachable), limits: nil) }
 
         let answer: (Data, Int)
         switch await load(url) {
         case .success(let value): answer = value
-        case .failure(let failure): return .failure(failure)
+        case .failure(let failure): return Lookup(result: .failure(failure), limits: nil)
         }
         let (body, status) = answer
-        if let refusal = problem(status: status, body: body) { return .failure(refusal) }
+        if let refusal = problem(status: status, body: body) { return Lookup(result: .failure(refusal), limits: nil) }
 
         guard let root = try? JSONSerialization.jsonObject(with: body) as? [String: Any],
-              let response = root["response"] as? [String: Any],
-              let game = response["jeu"] as? [String: Any] else { return .failure(.notFound) }
+              let response = root["response"] as? [String: Any] else {
+            // A closed or overloaded API can answer 200 with a line of text instead of JSON.
+            if let closed = closedNotice(body) { return Lookup(result: .failure(.busy(closed)), limits: nil) }
+            return Lookup(result: .failure(.notFound), limits: nil)
+        }
+        let limits = Limits(response["ssuser"] as? [String: Any])
+        guard let game = response["jeu"] as? [String: Any] else { return Lookup(result: .failure(.notFound), limits: limits) }
         let medias = (game["medias"] as? [[String: Any]]) ?? []
         let manuals = medias.filter { ($0["type"] as? String) == "manuel" && ($0["url"] as? String) != nil }
-        guard !manuals.isEmpty else { return .failure(.noManual) }
+        guard !manuals.isEmpty else { return Lookup(result: .failure(.noManual), limits: limits) }
 
         // The player's own region first, then the usual English ones, then whatever there is.
         let own = Locale.current.region?.identifier.lowercased() ?? "us"
@@ -211,13 +283,41 @@ enum ScreenScraper {
             let r = order.firstIndex(of: (right["region"] as? String) ?? "") ?? order.count
             return l < r
         }
-        for media in ranked {
-            guard let link = (media["url"] as? String).flatMap(URL.init(string:)) else { continue }
-            if case .success(let (data, status)) = await load(link), status == 200, isPDF(data) {
-                return .success(data)
-            }
+        let found: [ManualMedia] = ranked.compactMap { media in
+            guard let link = (media["url"] as? String).flatMap(URL.init(string:)) else { return nil }
+            let region = (media["region"] as? String) ?? ""
+            return ManualMedia(url: link, region: region, size: mediaSize(media["size"]))
         }
-        return .failure(.noManual)
+        if found.isEmpty { return Lookup(result: .failure(.noManual), limits: limits) }
+        return Lookup(result: .success(found), limits: limits)
+    }
+
+    /// Downloads one manual. Only a PDF counts.
+    static func download(_ media: ManualMedia) async -> Result<Data, Failure> {
+        switch await load(media.url) {
+        case .failure(let failure):
+            return .failure(failure)
+        case .success(let (data, status)):
+            if let refusal = problem(status: status, body: data) {
+                if case .notFound = refusal { return .failure(.noManual) }
+                return .failure(refusal)
+            }
+            return isPDF(data) ? .success(data) : .failure(.noManual)
+        }
+    }
+
+    private static func mediaSize(_ value: Any?) -> Int64? {
+        if let value = value as? String, let bytes = Int64(value), bytes > 0 { return bytes }
+        if let value = value as? NSNumber, value.int64Value > 0 { return value.int64Value }
+        return nil
+    }
+
+    /// ScreenScraper's "the API is closed" answers (for everyone, or for non-members while it is overloaded).
+    private static func closedNotice(_ body: Data) -> String? {
+        let text = String(decoding: body.prefix(300), as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+        let lower = text.lowercased()
+        let words = ["api closed", "api fermé", "api ferme", "fermée", "closed for", "surcharg", "overload"]
+        return words.contains(where: { lower.contains($0) }) ? text : nil
     }
 
     private static func load(_ url: URL) async -> Result<(Data, Int), Failure> {
@@ -231,14 +331,18 @@ enum ScreenScraper {
         }
     }
 
-    /// ScreenScraper's answers other than a game (its API documentation lists them).
+    /// ScreenScraper's answers other than a game (its API documentation lists them). 401 is also how it says the API
+    /// is closed to non-members while the servers are overloaded; that is "busy", not a bad login.
     private static func problem(status: Int, body: Data) -> Failure? {
         let text = String(decoding: body.prefix(300), as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
         switch status {
         case 200: return nil
         case 404: return .notFound
-        case 401, 403, 426: return .login(text.isEmpty ? "HTTP \(status)" : text)
-        case 423, 429, 430, 431: return .busy(text.isEmpty ? "HTTP \(status)" : text)
+        case 401:
+            if let closed = closedNotice(body) { return .busy(closed) }
+            return .login(text.isEmpty ? "HTTP \(status)" : text)
+        case 403, 426: return .login(text.isEmpty ? "HTTP \(status)" : text)
+        case 423, 429, 430, 431, 503: return .busy(text.isEmpty ? "HTTP \(status)" : text)
         default: return .unreachable
         }
     }

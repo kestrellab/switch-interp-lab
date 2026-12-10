@@ -328,6 +328,10 @@ struct ManualSettingsView: View {
     @State private var savedAccount: ScreenScraper.Login?
     @State private var savedDeveloper: ScreenScraper.Login?
     @State private var showMatched = false
+    @State private var showBatch = false
+    @State private var confirmRemove = false
+    /// Space the manuals fetched from ScreenScraper take (Manuals › Downloaded); nil until counted.
+    @State private var downloadedBytes: Int64?
 
     var body: some View {
         let manuals = ManualLibrary.shared
@@ -424,7 +428,40 @@ struct ManualSettingsView: View {
             } footer: {
                 Text("Off unless you turn it on. New games without a manual are looked up on ScreenScraper one at a time, never while you play, and found manuals are saved in the Manuals folder. A game's page can also find one when you ask.")
             }
+
+            Section {
+                Button {
+                    showBatch = true
+                } label: {
+                    Label(ManualBatch.shared.isRunning ? "Getting missing manuals…" : "Get all missing manuals", systemImage: "arrow.down.circle")
+                }
+                .disabled(!manuals.onlineReady)
+                LabeledContent("Downloaded manuals use", value: downloadedBytes.map {
+                    ByteCountFormatter.string(fromByteCount: $0, countStyle: .file)
+                } ?? "…")
+                Button("Remove downloaded manuals", role: .destructive) { confirmRemove = true }
+                    .disabled((downloadedBytes ?? 0) == 0 || ManualBatch.shared.isRunning)
+            } header: {
+                Text("Downloaded from ScreenScraper")
+            } footer: {
+                Text("Looks up every game without a manual, within your ScreenScraper account's limits, on Wi-Fi unless you allow cellular data. Opening a game's manual still finds just that one when you ask. Manuals fetched from ScreenScraper stay on this iPhone in Manuals › Downloaded and are not synced or backed up: each device fetches its own. Removing them never touches manuals you added yourself, and they can be fetched again later.")
+            }
         }
+        .sheet(isPresented: $showBatch, onDismiss: { Task { await countDownloaded() } }) {
+            Group { ManualBatchSheet() }.texelEnvironment()
+        }
+        .confirmationDialog("Remove downloaded manuals?", isPresented: $confirmRemove, titleVisibility: .visible) {
+            Button("Remove downloaded manuals", role: .destructive) {
+                Task {
+                    await ManualLibrary.shared.removeDownloaded(library: library)
+                    await countDownloaded()
+                }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Removes the manuals fetched from ScreenScraper from this iPhone. Manuals you added yourself stay. You can fetch them again later.")
+        }
+        .task { await countDownloaded() }
         .labelStyle(.tealIcon)
         .softScrollEdges()
         .navigationTitle("Manuals")
@@ -443,6 +480,10 @@ struct ManualSettingsView: View {
                 developerPassword = developer.password
             }
         }
+    }
+
+    private func countDownloaded() async {
+        downloadedBytes = await ManualLibrary.downloadedBytes()
     }
 
     /// Opens the Files app at the Manuals folder.

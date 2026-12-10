@@ -24,6 +24,8 @@ struct HomeView: View {
     @State private var changingSystem: Game?
     /// Settings › Hide game names in the grid: covers only.
     @AppStorage(LibraryDisplay.hideNamesKey) private var hideNames = false
+    /// The "Get all missing manuals" sheet (`ManualBatch`).
+    @State private var showManualBatch = false
 
     private var sort: LibrarySort { LibrarySort(rawValue: sortRaw) ?? .title }
     private var games: [Game] { library.games(in: system, matching: query, sort: sort, filter: filter) }
@@ -81,6 +83,9 @@ struct HomeView: View {
                         .accessibilityLabel("Quick menu")
                     Menu {
                         Button { app.showAddGames = true } label: { Label("Add games, BIOS & manuals", systemImage: "tray.and.arrow.down") }
+                        if ManualLibrary.shared.onlineReady {
+                            Button { showManualBatch = true } label: { Label("Get all missing manuals", systemImage: "book.closed") }
+                        }
                     } label: {
                         Image(systemName: "plus")
                     }
@@ -99,6 +104,7 @@ struct HomeView: View {
                 if let id = filter.collection, !library.collections.contains(where: { $0.id == id }) { filter.collection = nil }
             }
         }
+        .sheet(isPresented: $showManualBatch) { Group { ManualBatchSheet() }.texelEnvironment() }
         .sheet(item: $directLaunchApp) { item in Group { DirectLaunchSheet(app: item) }.texelEnvironment() }
         .sheet(item: $changingSystem) { game in Group {
             SystemPickerSheet(current: game.system, suggested: SystemPickerSheet.suggestions(for: game)) { system in

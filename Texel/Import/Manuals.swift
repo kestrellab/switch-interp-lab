@@ -9,6 +9,17 @@ import UIKit
 enum ManualFolder {
     static var url: URL { URL.documentsDirectory.appending(path: "Manuals", directoryHint: .isDirectory) }
 
+    /// Manuals fetched from ScreenScraper go in this folder inside Manuals, so they can be told from the player's own:
+    /// Settings › Manuals counts their space and can remove them (each device fetches its own; they are left out of
+    /// the iPhone's iCloud backup). Manuals the player added stay wherever they are.
+    static let downloadedFolderName = "Downloaded"
+    static var downloadedURL: URL { url.appending(path: downloadedFolderName, directoryHint: .isDirectory) }
+
+    /// True for a path (relative to the Manuals folder) inside the Downloaded folder.
+    static func isDownloaded(_ relativePath: String) -> Bool {
+        relativePath.hasPrefix(downloadedFolderName + "/")
+    }
+
     static let pdfExtensions: Set<String> = ["pdf"]
     static let archiveExtensions: Set<String> = ["cbz"]
     static let imageExtensions: Set<String> = ["png", "jpg", "jpeg", "heic", "webp"]
@@ -191,22 +202,31 @@ final class ManualLibrary {
         return destination.lastPathComponent
     }
 
-    private static func write(_ data: Data, named name: String) throws -> String {
-        try FileManager.default.createDirectory(at: ManualFolder.url, withIntermediateDirectories: true)
-        let destination = freeURL(for: name)
+    /// Saves a manual fetched from ScreenScraper into the Downloaded folder; returns its path relative to Manuals.
+    private static func writeDownloaded(_ data: Data, named name: String) throws -> String {
+        let fm = FileManager.default
+        var folder = ManualFolder.downloadedURL
+        if !fm.fileExists(atPath: folder.path) {
+            try fm.createDirectory(at: folder, withIntermediateDirectories: true)
+            // Each device can fetch these again, so they don't take room in the iPhone's iCloud backup.
+            var values = URLResourceValues()
+            values.isExcludedFromBackup = true
+            try? folder.setResourceValues(values)
+        }
+        let destination = freeURL(for: name, in: folder)
         try data.write(to: destination, options: .atomic)
-        return destination.lastPathComponent
+        return ManualFolder.downloadedFolderName + "/" + destination.lastPathComponent
     }
 
     /// "Name.pdf", or "Name 2.pdf" and so on when that is taken.
-    private static func freeURL(for name: String) -> URL {
+    private static func freeURL(for name: String, in folder: URL = ManualFolder.url) -> URL {
         let cleaned = String(name.map { "/:\\".contains($0) ? "-" : $0 }).trimmingCharacters(in: .whitespaces)
         let base = (cleaned as NSString).deletingPathExtension
         let ext = (cleaned as NSString).pathExtension
-        var candidate = ManualFolder.url.appending(path: cleaned)
+        var candidate = folder.appending(path: cleaned)
         var number = 2
         while FileManager.default.fileExists(atPath: candidate.path) {
-            candidate = ManualFolder.url.appending(path: ext.isEmpty ? "\(base) \(number)" : "\(base) \(number).\(ext)")
+            candidate = folder.appending(path: ext.isEmpty ? "\(base) \(number)" : "\(base) \(number).\(ext)")
             number += 1
         }
         return candidate
@@ -230,18 +250,89 @@ final class ManualLibrary {
         let file = library.fileURL(for: game)
         switch await ScreenScraper.manual(for: game.system, file: file) {
         case .failure(let failure):
+            switch failure {
+            case .noManual, .notFound: Self.markNoManual(game.id)
+            default: break
+            }
             return failure.message
         case .success(let data):
-            let name = game.title + ".pdf"
-            let saved = await Task.detached(priority: .utility) { try? Self.write(data, named: name) }.value
-            guard let saved else { return "Couldn't save the manual.".localized }
-            // The game may have been removed meanwhile.
-            guard library.games.contains(where: { $0.id == game.id }) else { return nil }
-            files.insert(saved)
-            library.setManual(saved, for: game.id)
-            refresh()
-            return nil
+            return await saveDownloaded(data, for: game, library: library) ? nil : "Couldn't save the manual.".localized
         }
+    }
+
+    /// Saves a manual fetched from ScreenScraper for a game and makes it the game's manual. False if it couldn't be saved.
+    @MainActor
+    func saveDownloaded(_ data: Data, for game: Game, library: LibraryStore) async -> Bool {
+        let name = game.title + ".pdf"
+        let saved = await Task.detached(priority: .utility) { try? Self.writeDownloaded(data, named: name) }.value
+        guard let saved else { return false }
+        Self.clearNoManual(game.id)
+        // The game may have been removed meanwhile.
+        guard library.games.contains(where: { $0.id == game.id }) else { return true }
+        files.insert(saved)
+        library.setManual(saved, for: game.id)
+        refresh()
+        return true
+    }
+
+    // MARK: "No manual on ScreenScraper"
+
+    /// Games ScreenScraper had no manual for, with when it said so. "Get all missing manuals" skips them for 30 days so
+    /// the same question isn't asked again; a game's own "Find manual online" always asks.
+    private static let noManualKey = "manuals.noManualChecked"
+    static let noManualDays = 30.0
+
+    static func markNoManual(_ id: Game.ID) {
+        var checked = UserDefaults.standard.dictionary(forKey: noManualKey) as? [String: Double] ?? [:]
+        checked[id.uuidString] = Date().timeIntervalSince1970
+        // Old answers are dropped while here.
+        let cutoff = Date().timeIntervalSince1970 - noManualDays * 86_400
+        checked = checked.filter { $0.value >= cutoff }
+        UserDefaults.standard.set(checked, forKey: noManualKey)
+    }
+
+    static func clearNoManual(_ id: Game.ID) {
+        var checked = UserDefaults.standard.dictionary(forKey: noManualKey) as? [String: Double] ?? [:]
+        guard checked.removeValue(forKey: id.uuidString) != nil else { return }
+        UserDefaults.standard.set(checked, forKey: noManualKey)
+    }
+
+    /// The games ScreenScraper said have no manual within the last 30 days.
+    static func recentlyWithoutManual() -> Set<Game.ID> {
+        let checked = UserDefaults.standard.dictionary(forKey: noManualKey) as? [String: Double] ?? [:]
+        let cutoff = Date().timeIntervalSince1970 - noManualDays * 86_400
+        return Set(checked.compactMap { key, value in value >= cutoff ? UUID(uuidString: key) : nil })
+    }
+
+    // MARK: Downloaded manuals
+
+    /// Bytes the Downloaded folder holds. Runs off the main thread.
+    static func downloadedBytes() async -> Int64 {
+        await Task.detached(priority: .utility) { () -> Int64 in
+            let keys: [URLResourceKey] = [.isRegularFileKey, .totalFileAllocatedSizeKey, .fileSizeKey]
+            guard let walker = FileManager.default.enumerator(at: ManualFolder.downloadedURL, includingPropertiesForKeys: keys,
+                                                              options: [.skipsHiddenFiles]) else { return 0 }
+            var total: Int64 = 0
+            for case let file as URL in walker {
+                guard let values = try? file.resourceValues(forKeys: Set(keys)), values.isRegularFile == true else { continue }
+                total += Int64(values.totalFileAllocatedSize ?? values.fileSize ?? 0)
+            }
+            return total
+        }.value
+    }
+
+    /// Removes every manual fetched from ScreenScraper (the Downloaded folder), never the player's own. The games go
+    /// back to matching by name and can fetch their manual again.
+    @MainActor
+    func removeDownloaded(library: LibraryStore) async {
+        for game in library.games {
+            if let chosen = game.manualFile, ManualFolder.isDownloaded(chosen) { library.setManual(nil, for: game.id) }
+        }
+        await Task.detached(priority: .utility) {
+            try? FileManager.default.removeItem(at: ManualFolder.downloadedURL)
+        }.value
+        files = files.filter { !ManualFolder.isDownloaded($0) }
+        refresh()
     }
 
     /// Called when games are added: with "Download manuals automatically" on and ScreenScraper set up, each new game
