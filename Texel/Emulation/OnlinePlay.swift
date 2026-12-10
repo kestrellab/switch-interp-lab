@@ -7,13 +7,15 @@ import Foundation
 /// - Switch (MeloNX): local wireless over the internet through a Ryujinx LDN server.
 /// - GameCube (Dolphin): the broadband adapter, built in (with a DNS server, for Phantasy Star Online servers) or
 ///   through an XLink Kai engine on a computer on the same network.
+/// - DS (melonDS DS) and Wii (Dolphin): Nintendo Wi-Fi Connection through the community servers that replaced it
+///   (Wiimmfi, WiiLink WFC, AltWFC, PKMClassic), see NintendoWFC.
 ///
 /// Everything is off until the player turns it on, in Settings › Online (every game of a console) or in a game's own
 /// settings. The first time, the player reads a note about community servers (`noticeText`) and agrees. Nothing here
 /// ever talks to Nintendo or Sony servers, and no core is told about any.
 enum OnlinePlay {
     enum Console: String, CaseIterable, Identifiable {
-        case dreamcast, psp, nintendoSwitch, gamecube
+        case dreamcast, psp, nintendoSwitch, gamecube, nds, wii
 
         var id: String { rawValue }
 
@@ -23,6 +25,8 @@ enum OnlinePlay {
             case .psp: self = .psp
             case .nintendoSwitch: self = .nintendoSwitch
             case .gamecube: self = .gamecube
+            case .nds: self = .nds
+            case .wii: self = .wii
             default: return nil
             }
         }
@@ -33,6 +37,8 @@ enum OnlinePlay {
             case .psp: "PlayStation Portable"
             case .nintendoSwitch: "Nintendo Switch"
             case .gamecube: "GameCube"
+            case .nds: "Nintendo DS"
+            case .wii: "Wii"
             }
         }
 
@@ -43,6 +49,7 @@ enum OnlinePlay {
             case .psp: "Online ad hoc and infrastructure"
             case .nintendoSwitch: "Local wireless over internet"
             case .gamecube: "Broadband adapter"
+            case .nds, .wii: "Nintendo Wi-Fi Connection"
             }
         }
 
@@ -56,6 +63,10 @@ enum OnlinePlay {
                 "Games' local wireless mode (Mario Kart 8 Deluxe, Super Smash Bros. Ultimate, Splatoon 2 and 3 local play, Animal Crossing: New Horizons, Monster Hunter Rise, Mario Party Superstars and others) reaches players on other Ryujinx-family emulators through an LDN server. Everyone needs the same game version, and a passphrase keeps a room private. Local wireless keeps the console's timing: if the game runs below full speed here, players can lose the connection. This is never Nintendo Switch Online and never connects to Nintendo."
             case .gamecube:
                 "Built in: the game gets its own internet connection, with the DNS server you set. Phantasy Star Online Episode I & II and Episode III, and Homeland, connect to community servers this way (the default is Schtserv's). XLink Kai: the game's LAN traffic goes to an XLink Kai engine on a computer on the same Wi-Fi, which links it with other players. For the LAN games Mario Kart: Double Dash!!, Kirby Air Ride, 1080° Avalanche and Homeland. XLink Kai needs its own free account, made on that computer."
+            case .nds:
+                "DS games that used Nintendo Wi-Fi Connection (Mario Kart DS, the Pokémon games, Animal Crossing: Wild World, Tetris DS and many more) connect to the community server you pick under Nintendo Wi-Fi. In the game, choose its Nintendo WFC option; the first time, the game makes a new Wi-Fi login and friend code. Online DS games run on a second DS core (melonDS DS), which keeps your game's save but not its save states."
+            case .wii:
+                "Wii games that used Nintendo Wi-Fi Connection connect to the community server you pick under Nintendo Wi-Fi. With WiiLink WFC, Mario Kart Wii and about 300 other Wii discs are patched with WiiLink's own codes when they start. With the other servers, Wii games only get the DNS server, which may not be enough."
             }
         }
     }
@@ -230,7 +241,7 @@ enum OnlinePlay {
     // MARK: Launch
 
     /// What one game starts with: core options for libretro cores, and the environment the cores read
-    /// (Tools/patches: flycast-0003, ppsspp-0003, dolphin-0009, melonx/0032).
+    /// (Tools/patches: flycast-0003, ppsspp-0003, dolphin-0009, dolphin-0012, melonx/0032; NintendoWFC).
     struct Launch {
         let isOn: Bool
         let coreOptions: [String: String]
@@ -238,7 +249,11 @@ enum OnlinePlay {
         let environment: [(name: String, value: String?)]
 
         init(system: GameSystem, kind: LibretroCore.Kind?, game: UUID, defaults: UserDefaults = .standard) {
+            // DS and Wii games are online only on a core that can be (NintendoWFC): melonDS DS, and a Dolphin build with
+            // the Wi-Fi redirect.
             let on = OnlinePlay.isOn(for: system, game: game, defaults)
+                && (system != .nds || kind == .melondsDS)
+                && (system != .wii || NintendoWFC.wiiCoreSupported)
             var options: [String: String] = [:]
             var environment: [(name: String, value: String?)] = []
             switch kind {
@@ -261,8 +276,12 @@ enum OnlinePlay {
                         options[String(format: "ppsspp_change_mac_address%02d", index + 1)] = digit
                     }
                 }
+            case .melondsDS?:
+                // Nintendo Wi-Fi on the DS: the emulated access point's DNS server is the chosen community server; off,
+                // the emulated Wi-Fi has no internet at all (NintendoWFC.dsOptions).
+                options.merge(NintendoWFC.dsOptions(on: on, defaults)) { _, wifi in wifi }
             case .dolphin?:
-                // GameCube only (`on` is never true for a Wii game). XLink Kai without an address has nowhere to send the
+                // The broadband adapter is GameCube only. XLink Kai without an address has nowhere to send the
                 // game's traffic: the adapter stays unplugged.
                 let adapter = OnlinePlay.gameCubeAdapter(defaults)
                 let xlink = OnlinePlay.gameCubeXLinkIP(defaults)
@@ -272,6 +291,9 @@ enum OnlinePlay {
                 let xlinkAddress: String? = plugged && adapter == .xlink ? xlink : nil
                 environment.append(("KESTREL_BBA_DNS", dns))
                 environment.append(("KESTREL_BBA_XLINK_IP", xlinkAddress))
+                // Nintendo Wi-Fi on the Wii (dolphin-0012): the community DNS server and WiiLink's patch codes. Unset
+                // for GameCube games and with Nintendo Wi-Fi off, so Nintendo's names stay unresolved.
+                environment += NintendoWFC.wiiEnvironment(on: on && system == .wii, defaults)
             default:
                 break
             }
@@ -294,6 +316,11 @@ enum OnlinePlay {
             if kind == .ppsspp {
                 OnlinePlay.installPPSSPPLists()
                 OnlinePlay.setPSPNickname(isOn ? OnlinePlay.pspNickname() : nil)
+            }
+            if kind == .dolphin, environment.contains(where: { $0.name == "KESTREL_WFC_GECKO_DIR" && $0.value != nil }),
+               NintendoWFC.installWiiLinkPatches() == nil {
+                // Without the codes the game would still reach WiiLink's DNS, but unpatched: leave the folder unset.
+                unsetenv("KESTREL_WFC_GECKO_DIR")
             }
         }
     }
