@@ -22,8 +22,10 @@ struct TexelApp: App {
 
     init() {
         // Sheets and pushed screens sometimes lose SwiftUI's .tint and fall back to the window's colour (system blue),
-        // so the window itself carries the app's teal.
+        // so the window itself carries the app's teal: set by the appearance proxy for new windows, and kept on every
+        // window and presented screen by WindowTint through trait changes, screenshots and returns from the background.
         UIWindow.appearance().tintColor = UIColor(Theme.v)
+        WindowTint.start()
         #if TEXEL_TEST_PRESET
         TestPreset.apply()
         #endif
@@ -64,7 +66,7 @@ struct TexelApp: App {
                     refreshGamesFolder()
                 }
                 .preferredColorScheme(.dark)
-                .tint(Theme.v)
+                .keepsAppTint()
         }
     }
 

@@ -8,7 +8,8 @@ enum MacSupport {
 
 // MARK: - Environment for presented screens
 
-/// The app's shared objects, handed to every presented screen explicitly (`.texelEnvironment()` on each sheet and cover).
+/// The app's shared objects and its teal tint, handed to every presented screen explicitly (`.texelEnvironment()` on each
+/// sheet and cover).
 /// On a Mac, a sheet's root could be laid out without the app's environment and crash with "No Observable object of type
 /// LibraryStore found": the game sheet as soon as a game started. RootView registers them as it draws.
 /// On iPhone and iPad this passes the same objects a second time, so nothing changes there.
@@ -22,13 +23,16 @@ struct TexelObjects {
 
 private struct TexelEnvironment: ViewModifier {
     @MainActor func body(content: Content) -> some View {
+        // Every presented screen also carries the app's teal outside its own NavigationStack, in SwiftUI and in UIKit,
+        // so its rows, icons, toggles and buttons keep it (see WindowTint).
         if let o = TexelObjects.shared {
             content
                 .environment(o.cloudSync).environment(o.app).environment(o.library).environment(o.launcher).environment(o.pad)
                 .environment(o.controls).environment(o.status).environment(o.audio).environment(o.music)
                 .environment(o.skins).environment(o.mappings).environment(o.touchLayouts)
+                .keepsAppTint()
         } else {
-            content
+            content.keepsAppTint()
         }
     }
 }

@@ -294,7 +294,7 @@ private struct LeaderboardView: View {
                             Spacer()
                             Text(verbatim: entry.score).font(.body.monospacedDigit())
                         }
-                        .foregroundStyle(entry.isYou ? Color.accentColor : .primary)
+                        .foregroundStyle(entry.isYou ? Theme.v : .primary)
                     }
                 }
             } header: {
