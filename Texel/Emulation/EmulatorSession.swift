@@ -405,11 +405,14 @@ final class EmulatorSession {
     func setPhoneMotion(_ enabled: Bool) {
         phoneMotion = enabled
         WiiPhoneMotion.shared.configure(enabled: enabled, paused: phase == .paused)
-        if let core, input.system == .wii { withCore { self.connectPort(0, core: core) } }
+        // Off the main thread (`offMain`): a core stuck in a frame doesn't freeze the pause menu's toggle.
+        if let core, input.system == .wii { offMain { _ = self.withCore { self.connectPort(0, core: core) } } }
     }
 
     func setRearTouch(_ rear: Bool) {
-        withCore { self.input.setVitaRearOnly(rear) }
+        // Before the game starts nothing else touches the core; then off the main thread, in order with the rest.
+        guard core != nil else { input.setVitaRearOnly(rear); return }
+        offMain { _ = self.withCore { self.input.setVitaRearOnly(rear) } }
     }
 
     func setSwing(_ enabled: Bool) {
@@ -417,7 +420,7 @@ final class EmulatorSession {
             for player in [self.input] + self.additionalInputs { player.sticksSwing = enabled }
             LibretroHost.options.setSwing(enabled)
         }
-        if core == nil { input.sticksSwing = enabled } else { withCore(update) }
+        if core == nil { input.sticksSwing = enabled } else { offMain { _ = self.withCore(update) } }
     }
 
     private func connectPort(_ index: Int, core: LibretroCore) {
@@ -562,10 +565,19 @@ final class EmulatorSession {
     @ObservationIgnored let history = RewindHistory()
     @ObservationIgnored private var historyEnabled = false
     func setRewindEnabled(_ enabled: Bool) {
-        lockCore(caller: "setRewindEnabled")
-        defer { coreLock.unlock() }
-        historyEnabled = enabled && !onlineLocked
-        if !historyEnabled { history.clear() }
+        let on = enabled && !onlineLocked
+        guard core != nil else {
+            historyEnabled = on
+            if !on { history.clear() }
+            return
+        }
+        // Off the main thread, in order with the other requests (`offMain`).
+        offMain {
+            self.lockCore(caller: "setRewindEnabled")
+            self.historyEnabled = on
+            if !on { self.history.clear() }
+            self.coreLock.unlock()
+        }
     }
     @ObservationIgnored private var lastHistoryFrame = 0
     @ObservationIgnored private var rewindFrame = 0
@@ -577,7 +589,11 @@ final class EmulatorSession {
     @ObservationIgnored private var rewindPlan = GameSystem.n64.rewindPlan
     /// RetroAchievements runs for this game (signed in and a supported console); only then does each frame check it.
     @ObservationIgnored private var achievementsActive = false
-    var rewindTime: Double { withCore { Double(self.rewindFrame) / self.fps } }
+    /// Where the game is on the rewind timeline. Waits a quarter of a second at most for the core: past that, the newest
+    /// quick-rewind capture's time, so opening quick rewind never freezes the app.
+    var rewindTime: Double {
+        withCore(within: 0.25) { Double(self.rewindFrame) / self.fps } ?? history.snapshot().last?.time ?? 0
+    }
 
     // Run-ahead (see `RunAhead`). Read and changed on the emulation thread, or elsewhere under `coreLock`.
     /// The game's core and console can run ahead (set when the game starts).
@@ -616,17 +632,17 @@ final class EmulatorSession {
     /// Game settings can change the sound latency while the game runs; an unchanged choice touches nothing.
     func setSoundLatency(_ choice: SoundLatency) {
         guard core != nil else { soundLatency = choice; return }
-        withCore {
+        offMain { self.withCore {
             guard choice != self.soundLatency else { return }
             self.soundLatency = choice
             self.audio.setLatency(milliseconds: choice.milliseconds, sampleRate: self.audioRate)
             self.pacesBySound = choice != .automatic
-        }
+        } }
     }
 
     func setRunAhead(_ choice: RunAhead) {
         guard core != nil else { runAheadChoice = choice.rawValue; return }
-        withCore {
+        offMain { self.withCore {
             // Unchanged (Game settings closed without touching it): keep any step back already made.
             guard choice.rawValue != self.runAheadChoice else { return }
             self.runAheadChoice = choice.rawValue
@@ -634,7 +650,7 @@ final class EmulatorSession {
             self.runAheadSlowFrames = 0
             self.runAheadFailures = 0
             if self.runAheadFrames == 0 { self.runAheadState = Data() }
-        }
+        } }
     }
 
     // MARK: Lifecycle
@@ -1085,24 +1101,46 @@ final class EmulatorSession {
     }
     #endif
 
+    /// The core work (the Vita's touch, the last PSP or 3DS picture, the disc number, the PS2 renderer, the battery save)
+    /// runs off the main thread (`offMain`), so opening the menu never waits for a frame to end. A plain pause still
+    /// stops the loop at once; it is set again in the queue so a `resume` queued before it can't undo it.
     func pause() {
         guard phase == .running else { return }
         retireTextFrame()
-        if input.system == .vita {
-            withCore {
-                self.pauseFlag = true
-                self.input.setVitaTouchPaused(true)
+        let vita = input.system == .vita, vulkan = capturesVulkanOnDemand
+        let ps2 = usesDirectPS2Metal ? core : nil
+        let discIndex = discCount > 1 ? LibretroHost.discs?.get_image_index : nil
+        if !vita && !vulkan { pauseFlag = true }
+        // Leaving the app pauses too: the background task keeps it running until the battery save is written.
+        var task = UIBackgroundTaskIdentifier.invalid
+        task = UIApplication.shared.beginBackgroundTask(withName: "Pause") {
+            UIApplication.shared.endBackgroundTask(task)
+            task = .invalid
+        }
+        offMain {
+            if vita {
+                self.withCore {
+                    self.pauseFlag = true
+                    self.input.setVitaTouchPaused(true)
+                }
+            } else if vulkan {
+                _ = self.vulkanScreenshot(pausing: true)
+            } else { self.pauseFlag = true }
+            if let discIndex {
+                let index = self.withCore { discIndex() }
+                DispatchQueue.main.async { self.discNumber = self.numberOnDisc(at: index) }
             }
-        } else if capturesVulkanOnDemand {
-            _ = vulkanScreenshot(pausing: true)
-        } else { pauseFlag = true }
+            if let ps2 { _ = self.withCore { ps2.pausePS2Metal?(true) } }
+            self.persistBatterySaveIfChanged()
+            DispatchQueue.main.async {
+                if task != .invalid { UIApplication.shared.endBackgroundTask(task) }
+                task = .invalid
+            }
+        }
         if phoneMotion { WiiPhoneMotion.shared.configure(enabled: true, paused: true) }
-        if discCount > 1, let index = LibretroHost.discs?.get_image_index { discNumber = numberOnDisc(at: withCore { index() }) }
-        if usesDirectPS2Metal { withCore { self.core?.pausePS2Metal?(true) } }
         ControllerRumble.shared.setPaused(true)
         phase = .paused
         audio.flush()
-        persistBatterySaveIfChanged()
         flushCoreNVRAM()
     }
 
@@ -1133,9 +1171,15 @@ final class EmulatorSession {
     func resume() {
         if phoneMotion { WiiPhoneMotion.shared.configure(enabled: true) }
         guard phase == .paused else { return }
-        if input.system == .vita { input.setVitaTouchPaused(false) }
-        if usesDirectPS2Metal { withCore { self.core?.pausePS2Metal?(false) } }
-        pauseFlag = false
+        let vita = input.system == .vita
+        let ps2 = usesDirectPS2Metal ? core : nil
+        // Queued after the pause and anything asked for while paused (a save state, a load, a rewind), so those still
+        // see the paused game, and the main thread doesn't wait for them.
+        offMain {
+            if vita { self.input.setVitaTouchPaused(false) }
+            if let ps2 { _ = self.withCore { ps2.pausePS2Metal?(false) } }
+            self.pauseFlag = false
+        }
         ControllerRumble.shared.setPaused(false)
         phase = .running
     }
@@ -1155,6 +1199,9 @@ final class EmulatorSession {
         // Kestrel Lab diagnostics: a "closing" with no "closed" after it means closing waited for a core that never
         // finished its frame; neither means the app ended without the game being closed.
         KestrelLog.write("\(diagnosticTime): closing the game")
+        // Requests still queued off the main thread (a save state made just before closing, the battery save from the
+        // pause) finish first, with the core still loaded. Stop has always waited for the core.
+        coreRequests.sync {}
         ControllerRumble.shared.end()
         stopFlag = true
         if openGLHooks != nil {
@@ -1813,6 +1860,51 @@ final class EmulatorSession {
         return result!
     }
 
+    /// `withCore` for a quick read from the main thread that must not freeze it: gives up after `timeout` seconds and
+    /// returns nil. On a timeout the work doesn't run (a lock-based core), or runs later and its result is dropped.
+    private func withCore<T>(within timeout: TimeInterval, caller: String = #function, _ work: @escaping () -> T) -> T? {
+        guard openGLHooks != nil || runsCoreWorkOnThread else {
+            guard lockCore(caller: caller, before: Date(timeIntervalSinceNow: timeout)) else { return nil }
+            defer { coreLock.unlock() }
+            return work()
+        }
+        let start = CACurrentMediaTime()
+        var result: T?
+        let done = DispatchSemaphore(value: 0)
+        jobLock.lock()
+        let exited = threadExited
+        if !exited { threadJobs.append { result = work(); done.signal() } }
+        jobLock.unlock()
+        if exited { return work() }
+        guard done.wait(timeout: .now() + timeout) == .success else {
+            KestrelLog.once("core.timeout.\(caller)", "\(diagnosticTime): gave up waiting for the core after \(Int(timeout * 1000)) ms (caller: \(caller))")
+            return nil
+        }
+        noteCoreWait(since: start, caller: caller)
+        return result
+    }
+
+    // MARK: Main-thread requests, run off the main thread
+
+    /// Requests from the main thread that reach into the core (pause and resume, settings, cheats, save states,
+    /// screenshots) run here, one at a time and in the order they were made. `withCore` then waits on this queue's
+    /// thread, not the main thread, so a core that is busy or stuck in a frame no longer freezes the screen and touches.
+    /// `stop` waits for everything queued before it closes the game, so a save made just before closing is written.
+    @ObservationIgnored private let coreRequests = DispatchQueue(label: "texel.emulation.requests", qos: .userInitiated)
+
+    /// Runs `work` on `coreRequests`, without waiting for it.
+    private func offMain(_ work: @escaping () -> Void) {
+        coreRequests.async(execute: work)
+    }
+
+    /// Runs `work` on `coreRequests`, then `done` on the main thread with its result.
+    private func offMain<T>(_ work: @escaping () -> T, then done: @escaping (T) -> Void) {
+        coreRequests.async {
+            let result = work()
+            DispatchQueue.main.async { done(result) }
+        }
+    }
+
     /// Threads waiting in `lockCore` for `coreLock` that don't have it yet. The run loop reads it once a frame and steps
     /// aside while it isn't zero (`giveWayToCoreWaiters`).
     @ObservationIgnored private let coreWaiters = OSAllocatedUnfairLock(initialState: 0)
@@ -1825,6 +1917,19 @@ final class EmulatorSession {
         coreLock.lock()
         coreWaiters.withLock { $0 -= 1 }
         noteCoreWait(since: start, caller: caller)
+    }
+
+    /// `lockCore` that gives up at `deadline`. True when the caller holds `coreLock` (and unlocks it as before).
+    private func lockCore(caller: String, before deadline: Date) -> Bool {
+        let start = CACurrentMediaTime()
+        coreWaiters.withLock { $0 += 1 }
+        let locked = coreLock.lock(before: deadline)
+        coreWaiters.withLock { $0 -= 1 }
+        noteCoreWait(since: start, caller: caller)
+        if !locked {
+            KestrelLog.once("core.timeout.\(caller)", "\(diagnosticTime): gave up waiting for the core after \(Int((CACurrentMediaTime() - start) * 1000)) ms (caller: \(caller))")
+        }
+        return locked
     }
 
     /// Emulation thread, not holding `coreLock`: waits until every thread counted in `coreWaiters` has had the lock, so
@@ -1972,12 +2077,13 @@ final class EmulatorSession {
         return playlistDiscNumbers[slot]
     }
 
-    /// The core changes media with its virtual tray open. Preserve the old disc on failure.
-    func switchDisc() -> Bool {
+    /// The core changes media with its virtual tray open. Preserve the old disc on failure. Off the main thread
+    /// (`offMain`); `done` gets whether it changed, on the main thread, with `discNumber` already updated.
+    func switchDisc(_ done: @escaping (Bool) -> Void) {
         guard discCount > 1, let discs = LibretroHost.discs,
               let eject = discs.set_eject_state, let select = discs.set_image_index,
-              let current = discs.get_image_index, let count = discs.get_num_images else { return false }
-        let index: UInt32? = withCore {
+              let current = discs.get_image_index, let count = discs.get_num_images else { done(false); return }
+        offMain({ () -> UInt32? in self.withCore { () -> UInt32? in
             let previous = current(), total = count()
             guard total > 1, eject(true) else { return nil }
             let next = (previous + 1) % total
@@ -1988,40 +2094,47 @@ final class EmulatorSession {
             }
             self.history.clear()
             return next
-        }
-        guard let index else { return false }
-        discNumber = numberOnDisc(at: index)
-        return true
+        } }, then: { index in
+            guard let index else { done(false); return }
+            self.discNumber = self.numberOnDisc(at: index)
+            done(true)
+        })
     }
 
     func restart() {
         // Resetting one side of a match would split the two games apart.
         guard let core, netplayMatch == nil else { return }
-        withCore {
-            self.history.clear()
-            core.reset()
+        offMain {
+            self.withCore {
+                self.history.clear()
+                core.reset()
+            }
         }
     }
 
+    /// Read from the Cheats screen on the main thread: waits a quarter of a second at most for the core (nil past that).
     var threeDSCheatTitleID: UInt64? {
-        guard let read = core?.threeDSGetTitleID else { return nil }
-        let value = withCore { read() }
+        guard let read = core?.threeDSGetTitleID, let value = withCore(within: 0.25, { read() }) else { return nil }
         return value == 0 ? nil : value
     }
 
+    /// As `threeDSCheatTitleID`: a quarter of a second at most.
     var dolphinCheatDisc: DolphinCheats.Disc? {
         guard let read = core?.dolphinGetDiscID else { return nil }
-        return withCore {
+        let disc = withCore(within: 0.25) { () -> DolphinCheats.Disc? in
             var id = [CChar](repeating: 0, count: 7)
             var revision: UInt16 = 0
             guard read(&id, &revision) else { return nil }
             return DolphinCheats.Disc(id: String(cString: id), revision: revision)
         }
+        return disc ?? nil
     }
 
+    /// The codes go to the core off the main thread (`offMain`), in order with the other requests.
     func applyCheats(_ cheats: [GameCheat]) {
         guard let core, !onlineLocked, input.system.cheatDirectory != nil else { return }
-        withCore { self.cheatCodesOn = Self.installCheats(cheats, system: self.input.system, core: core) }
+        let system = input.system
+        offMain { self.withCore { self.cheatCodesOn = Self.installCheats(cheats, system: system, core: core) } }
         CheatFreezeWatch.changed(game: gameID, title: cheatWatchTitle, cheats: cheats.filter(\.enabled))
     }
 
@@ -2056,7 +2169,16 @@ final class EmulatorSession {
         return enabled
     }
 
-    /// The most recent frame, for save thumbnails and the rewind timeline.
+    /// The most recent frame, for the main thread: at once when it's the last frame shown, otherwise (the PSP's and 3DS's
+    /// Vulkan picture, the PS2's renderer, which need the core) off the main thread (`offMain`). `done` runs on the
+    /// main thread, straight away in the first case.
+    func captureImage(_ done: @escaping (CGImage?) -> Void) {
+        guard capturesVulkanOnDemand || (usesDirectPS2Metal && core?.capturePS2Metal != nil) else { return done(lastImage) }
+        offMain({ () -> CGImage? in self.currentImage }, then: done)
+    }
+
+    /// The most recent frame, for save thumbnails. Can wait for the core: off the main thread (`captureImage`), or in
+    /// the debug test hooks.
     var currentImage: CGImage? {
         if capturesVulkanOnDemand { return vulkanScreenshot(pausing: false) }
         guard usesDirectPS2Metal, let capture = core?.capturePS2Metal else { return lastImage }
@@ -2130,6 +2252,11 @@ final class EmulatorSession {
         }
     }
 
+    /// `rewind(to:)` off the main thread (`offMain`); `done` gets whether it loaded, on the main thread.
+    func rewind(to entry: RewindHistory.Entry, then done: @escaping (Bool) -> Void) {
+        offMain({ () -> Bool in self.rewind(to: entry) }, then: done)
+    }
+
     /// Mesen-S keeps which controller is in each port inside its states, and loading one (a save, a rewind) puts those
     /// back, while its libretro side still holds what it was last told and ignores being told the same again. A state
     /// from before a second controller was plugged in would leave that player without one. The connected ports are
@@ -2154,6 +2281,24 @@ final class EmulatorSession {
     func loadSlot(_ slot: SaveSlot) -> Bool {
         guard let state = SaveStateStore.read(slot) else { return false }
         return loadState(state)
+    }
+
+    /// Saves into the next free slot of `kind` (one past the highest), off the main thread (`offMain`) and in order
+    /// with the other requests, so a save asked for while paused saves the paused game even if the menu closes first.
+    /// `done` gets the slot, or nil if it couldn't save, on the main thread.
+    func saveNextSlot(kind: SaveSlot.Kind = .manual, then done: @escaping (SaveSlot?) -> Void = { _ in }) {
+        guard core != nil else { return done(nil) }
+        let gameID = gameID
+        offMain({ () -> SaveSlot? in
+            let next = (SaveStateStore.slots(for: gameID, kind: kind).map(\.index).max() ?? 0).addingReportingOverflow(1)
+            guard !next.overflow else { return nil }
+            return self.saveSlot(next.partialValue, kind: kind)
+        }, then: done)
+    }
+
+    /// `loadSlot` off the main thread (`offMain`); `done` gets whether it loaded, on the main thread.
+    func loadSlot(_ slot: SaveSlot, then done: @escaping (Bool) -> Void) {
+        offMain({ () -> Bool in self.loadSlot(slot) }, then: done)
     }
 
     func slots(kind: SaveSlot.Kind = .manual) -> [SaveSlot] {

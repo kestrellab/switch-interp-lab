@@ -1084,26 +1084,31 @@ struct PlayerView: View {
         case .sound:
             showPauseSound = true
         case .save:
-            // Each manual save is its own slot, so all of them appear on the rewind timeline.
-            let next = (session.slots().map(\.index).max() ?? 0) + 1
-            if let slot = session.saveSlot(next) {
-                latestSlot = slot
-                show("Saved")
-            } else {
-                show("Couldn't save")
+            // Each manual save is its own slot, so all of them appear on the rewind timeline. The save runs off the main
+            // thread, before the resume that closing the menu asks for, so it still saves the paused game.
+            session.saveNextSlot { slot in
+                if let slot {
+                    latestSlot = slot
+                    show("Saved")
+                } else {
+                    show("Couldn't save")
+                }
             }
             toggleMenu()
         case .load:
             guard let slot = latestSlot else { return }
-            show(session.loadSlot(slot) ? "Loaded" : "Couldn't load")
+            session.loadSlot(slot) { loaded in show(loaded ? "Loaded" : "Couldn't load") }
             toggleMenu()
         case .rewind:
             openRewind()
         case .disc:
-            if game.system.isComputer {
-                show(session.switchDisc() ? String(format: "Disk %lld inserted".localized, session.discNumber) : "Couldn’t change disks")
-            } else {
-                show(session.switchDisc() ? String(format: "Disc %lld inserted".localized, session.discNumber) : "Couldn’t switch discs")
+            let computer = game.system.isComputer
+            session.switchDisc { switched in
+                if computer {
+                    show(switched ? String(format: "Disk %lld inserted".localized, session.discNumber) : "Couldn’t change disks")
+                } else {
+                    show(switched ? String(format: "Disc %lld inserted".localized, session.discNumber) : "Couldn’t switch discs")
+                }
             }
         case .lynxRotation:
             let next = LynxRotation.next(after: session.lynxRotation)
@@ -1112,8 +1117,10 @@ struct PlayerView: View {
         case .fastForward:
             session.speed = session.speed == 1 ? 2 : (session.speed == 2 ? 4 : 1)
         case .screenshot:
-            let image = session.currentImage.map { UIImage(cgImage: $0) }
-            Task { screenshotStatus = await GameScreenshot.save(image) }
+            session.captureImage { frame in
+                let image = frame.map { UIImage(cgImage: $0) }
+                Task { screenshotStatus = await GameScreenshot.save(image) }
+            }
         case .restart: confirmRestart = true
         case .tvSwap: ExternalGameDisplay.shared.swapsScreens.toggle()
         case .preferences: showPreferences = true
@@ -1183,14 +1190,18 @@ struct PlayerView: View {
         case .quickRewind: openQuickRewind()
         case .rewind: openRewind()
         case .saveState:
-            if let slot = session.saveSlot((session.slots().map(\.index).max() ?? 0) + 1) {
-                latestSlot = slot
-                show("Saved")
-            } else {
-                show("Couldn't save")
+            session.saveNextSlot { slot in
+                if let slot {
+                    latestSlot = slot
+                    show("Saved")
+                } else {
+                    show("Couldn't save")
+                }
             }
         case .loadState:
-            if let slot = latestSlot { show(session.loadSlot(slot) ? "Loaded" : "Couldn't load") } else { show("No save yet") }
+            if let slot = latestSlot {
+                session.loadSlot(slot) { loaded in show(loaded ? "Loaded" : "Couldn't load") }
+            } else { show("No save yet") }
         case .fastForward:
             session.speed = session.speed == 1 ? 2 : (session.speed == 2 ? 4 : 1)
             show(session.speed == 1 ? "Normal speed" : String(format: "%lld× speed".localized, session.speed))
@@ -1208,12 +1219,15 @@ struct PlayerView: View {
             if pressed { openQuickRewind() }
         case .quickSave:
             guard pressed else { return }
-            if let slot = session.saveSlot((session.slots().map(\.index).max() ?? 0) + 1) {
+            session.saveNextSlot { slot in
+                guard let slot else { return }
                 latestSlot = slot
                 show("Saved")
             }
         case .quickLoad:
-            if pressed, let slot = latestSlot { show(session.loadSlot(slot) ? "Loaded" : "Couldn't load") }
+            if pressed, let slot = latestSlot {
+                session.loadSlot(slot) { loaded in show(loaded ? "Loaded" : "Couldn't load") }
+            }
         case .toggleFastForward:
             if pressed { session.speed = session.speed == 1 ? 2 : 1 }
         case .fastForward:
@@ -1323,9 +1337,8 @@ struct PlayerView: View {
         guard secondsSinceAutoSave >= interval else { return }
         secondsSinceAutoSave = 0
         let autos = session.slots(kind: .auto)
-        session.saveSlot((autos.map(\.index).max() ?? 0) + 1, kind: .auto)
-        // `slots` is newest first; drop whatever falls past the limit.
-        autos.dropFirst(limit - 1).forEach(SaveStateStore.delete)
+        // Off the main thread; `slots` is newest first, so once it's written, drop whatever falls past the limit.
+        session.saveNextSlot(kind: .auto) { _ in autos.dropFirst(limit - 1).forEach(SaveStateStore.delete) }
     }
 
     /// From the slowdown notice: this game plays without its effect from now on.

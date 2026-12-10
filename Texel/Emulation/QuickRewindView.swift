@@ -25,6 +25,8 @@ struct QuickRewindView: View {
     @State private var openedAt = 0.0
     @State private var restoreFailed = false
     @State private var closing = false
+    /// The chosen moment is being loaded (off the main thread); further choices wait for it.
+    @State private var restoring = false
 
     private let tick = Timer.publish(every: 1.0 / 60, on: .main, in: .common).autoconnect()
 
@@ -338,20 +340,24 @@ struct QuickRewindView: View {
     }
 
     private func finish(play: Bool) {
-        guard !closing, !restoreFailed else { return }
+        guard !closing, !restoreFailed, !restoring else { return }
         stopHold()
         guard play, let current, !atPresent else {
             close(nil)
             return
         }
         let seconds = secondsBack
-        if session.rewind(to: current) {
-            #if DEBUG
-            NSLog("texel-emu rewound %.2fs to frame %d", seconds, current.frame)
-            #endif
-            close(seconds)
-        } else {
-            restoreFailed = true
+        restoring = true
+        session.rewind(to: current) { rewound in
+            restoring = false
+            if rewound {
+                #if DEBUG
+                NSLog("texel-emu rewound %.2fs to frame %d", seconds, current.frame)
+                #endif
+                close(seconds)
+            } else {
+                restoreFailed = true
+            }
         }
     }
 

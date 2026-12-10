@@ -12,6 +12,8 @@ struct RewindTimelineView: View {
     @Environment(ControllerManager.self) private var pad
     @State private var moments: [Moment] = []
     @State private var selection = 0
+    /// A save or load is running (off the main thread); further choices wait for it.
+    @State private var busy = false
 
     static let intervals = [0, 10, 30, 60, 120]
     /// Automatic saves kept per game before the oldest is dropped.
@@ -266,14 +268,21 @@ struct RewindTimelineView: View {
     private func load() {
         moments = Self.savedMoments(in: session)
         selection = moments.count - 1
+        // The picture of "now" can need the core (PSP, 3DS, PS2): it comes off the main thread and fills in.
+        session.captureImage { frame in
+            guard let index = moments.lastIndex(where: \.isCurrent) else { return }
+            let now = moments[index]
+            moments[index] = Moment(id: now.id, date: now.date, image: frame.map { UIImage(cgImage: $0) }, slot: nil)
+        }
     }
 
+    /// The saved moments, oldest first, then "now" (its picture comes from `load`).
     static func savedMoments(in session: EmulatorSession) -> [Moment] {
         let slots = (session.slots(kind: .auto) + session.slots(kind: .manual)).sorted {
             $0.date == $1.date ? $0.id < $1.id : $0.date < $1.date
         }
         var list = slots.map { Moment(id: $0.id, date: $0.date, image: $0.thumbnail, slot: $0) }
-        list.append(Moment(id: "now", date: Date(), image: session.currentImage.map { UIImage(cgImage: $0) }, slot: nil))
+        list.append(Moment(id: "now", date: Date(), image: nil, slot: nil))
         return list
     }
 
@@ -283,22 +292,29 @@ struct RewindTimelineView: View {
 
     /// Jumps to the selected moment and carries on from there.
     private func play() {
-        guard let selected else { return }
+        guard !busy, let selected else { return }
         guard let slot = selected.slot else { return onResume(nil) }
-        let ok = session.loadSlot(slot)
-        onResume(ok ? String(format: "Rewound to %@".localized, slot.date.formatted(date: .omitted, time: .standard)) : "Couldn't load that moment")
+        busy = true
+        session.loadSlot(slot) { ok in
+            busy = false
+            onResume(ok ? String(format: "Rewound to %@".localized, slot.date.formatted(date: .omitted, time: .standard)) : "Couldn't load that moment")
+        }
     }
 
     /// Jumps to the selected moment but first stores where you are, so it stays on the timeline to come back to.
     private func test() {
-        guard let slot = selected?.slot else { return }
+        guard !busy, let slot = selected?.slot else { return }
         let kind: SaveSlot.Kind = game.system.supportsAutoSave ? .auto : .manual
-        let saved = session.slots(kind: kind)
-        let next = (saved.map(\.index).max() ?? 0).addingReportingOverflow(1)
-        guard !next.overflow, session.saveSlot(next.partialValue, kind: kind) != nil else {
-            return onResume("Couldn't save your current place")
+        busy = true
+        session.saveNextSlot(kind: kind) { saved in
+            guard saved != nil else {
+                busy = false
+                return onResume("Couldn't save your current place")
+            }
+            session.loadSlot(slot) { ok in
+                busy = false
+                onResume(ok ? "Testing this moment. Your place is saved in Rewind." : "Couldn't load that moment")
+            }
         }
-        let ok = session.loadSlot(slot)
-        onResume(ok ? "Testing this moment. Your place is saved in Rewind." : "Couldn't load that moment")
     }
 }
