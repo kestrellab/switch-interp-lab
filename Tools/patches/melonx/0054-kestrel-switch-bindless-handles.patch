@@ -1,0 +1,881 @@
+Kestrel: resolve more bindless texture handles instead of reading 0 (test 10)
+
+Graphics test N (0053) skipped 8 compute and 2 fragment programs (1b0bd2a5, b9b3a97a) whose bindless sampled reads
+had no handle source ("Failed to find handle source for bindless access of type texture3D/texture2D/textureCube"),
+and the whole scene went black, so those reads are in core lighting/composite passes; today they read 0.
+
+Upstream (Ryubing, December 2026) has no newer handle tracking than MeloNX: BindlessElimination, BindlessToArray and
+Utils.FindLastOperation are the same (the last upstream change, #7331, is already in MeloNX). TryConvertBindless only
+matches a handle that is one constant buffer word, or an OR of a texture word with a sampler word (masked, shifted by
+20, or a constant), and looks through a phi only when every input is the same OR of two unmasked words.
+GenerateBindlessAccess (whole pool) only takes handles that are a constant buffer word, a shader input or a storage
+buffer load.
+
+New (BindlessElimination.Kestrel.cs), run only where both upstream conversions failed, so every shader they handle is
+translated exactly as before and no other game pays anything: the whole expression that builds the handle is walked,
+and these resolve to constant buffer words (a normal bound texture, same as upstream's separate-sampler handles):
+- IADD, ISCADD/LEA (shift then add) and XOR as well as OR joining texture and sampler parts; BFI of the sampler id
+  into bits 20-31; (x >> 20) << 20 and (x & 0xFFF) << 20 sampler parts; AND 0xFFFFFFFF; copies and shuffles;
+- phis and conditional selects whose inputs all resolve to the same words however each is built (masked, shifted),
+  ignoring undefined inputs and loop back edges carrying the phi's own value;
+- a handle reloaded from local memory (register spill) when every store to that constant address stores the same
+  handle and no local memory store has a runtime address.
+Images take the same walk when it ends in a single word. Handles from shared or global memory, indexed by a runtime
+value outside BindlessToArray's patterns, or different per branch, are still not resolved.
+Log (temporary), first 20 distinct of each: "Kestrel (0054): unresolved bindless <type> handle: <expression>" (the IR
+that made the handle, e.g. Or(And(cb2[0x48], 0xfffff), ShiftLeft(Load.LocalMemory(...), 0x14))) and
+"Kestrel (0054): bindless <type> handle resolved as <words>: <expression>".
+CodeGenVersion 7359 -> 7360 so cached shaders translated without this are not reused. Core label "hogwarts-sky
+test 10".
+diff --git a/src/Ryujinx.Graphics.Gpu/Shader/DiskCache/DiskCacheHostStorage.cs b/src/Ryujinx.Graphics.Gpu/Shader/DiskCache/DiskCacheHostStorage.cs
+index 58ebd41..51dcccb 100644
+--- a/src/Ryujinx.Graphics.Gpu/Shader/DiskCache/DiskCacheHostStorage.cs
++++ b/src/Ryujinx.Graphics.Gpu/Shader/DiskCache/DiskCacheHostStorage.cs
+@@ -22,7 +22,7 @@ namespace Ryujinx.Graphics.Gpu.Shader.DiskCache
+         private const ushort FileFormatVersionMajor = 1;
+         private const ushort FileFormatVersionMinor = 2;
+         private const uint FileFormatVersionPacked = ((uint)FileFormatVersionMajor << 16) | FileFormatVersionMinor;
+-        private const uint CodeGenVersion = 7359; // Kestrel Lab: FMZ multiplies, narrow float target clamp v2, formatted image store clamp (bindless clamp off) (old cached shaders lack them)
++        private const uint CodeGenVersion = 7360; // Kestrel Lab: FMZ multiplies, narrow float target clamp v2, formatted image store clamp (bindless clamp off), 0054 bindless handle resolution (old cached shaders lack them)
+ 
+         private const string SharedTocFileName = "shared.toc";
+         private const string SharedDataFileName = "shared.data";
+diff --git a/src/Ryujinx.Graphics.Shader/Translation/Optimizations/BindlessElimination.Kestrel.cs b/src/Ryujinx.Graphics.Shader/Translation/Optimizations/BindlessElimination.Kestrel.cs
+new file mode 100644
+index 0000000..b5b5911
+--- /dev/null
++++ b/src/Ryujinx.Graphics.Shader/Translation/Optimizations/BindlessElimination.Kestrel.cs
+@@ -0,0 +1,691 @@
++using Ryujinx.Graphics.Shader.IntermediateRepresentation;
++using System.Collections.Generic;
++using System.Text;
++
++namespace Ryujinx.Graphics.Shader.Translation.Optimizations
++{
++    // Kestrel Lab (0054): a second, wider search for the constant buffer words a bindless handle is built from. It runs
++    // only where TryConvertBindless and GenerateBindlessAccess both failed, i.e. where the access would otherwise be
++    // removed and read 0 ("Failed to find handle source for bindless access"), so shaders upstream already handles
++    // are translated exactly as before and no other shader pays anything.
++    //
++    // Upstream (Ryubing, December 2026) has no newer handle tracking than MeloNX: TryConvertBindless only matches a
++    // handle that is one constant buffer word, or an OR of a texture word with a sampler word (masked, shifted by 20 or
++    // a constant), looking through a phi only when every phi input is the same OR of two unmasked words.
++    //
++    // This walks the whole expression that makes the handle and also accepts:
++    // - IADD, ISCADD/LEA (shift then add) and XOR as well as OR to join the texture and sampler parts (the parts
++    //   never share bits, so all four give the same handle), and BFI of the sampler id into bits 20-31;
++    // - (x >> 20) << 20 and (x & 0xFFF) << 20 forms of the sampler part, AND with 0xFFFFFFFF, copies and shuffles;
++    // - phis and conditional selects whose inputs all resolve to the same words, however each input is built
++    //   (masked, shifted, ...), ignoring undefined inputs and loop back edges that carry the phi's own value;
++    // - a handle reloaded from local memory (a register spill): when every store to that constant local memory
++    //   address in the shader stores a handle that resolves to the same words, the reload is that handle.
++    // What it still cannot resolve (handles indexed by a runtime value outside BindlessToArray's patterns, handles
++    // from shared or global memory, handles that differ per branch) is logged with the expression that made it.
++    partial class BindlessElimination
++    {
++        private const int KestrelMaxDepth = 24;
++        private const int KestrelMaxLogs = 20;
++
++        private const int KestrelResolveBudget = 512; // Expression nodes visited per handle.
++        private const int KestrelScanBudget = 65536; // Operations scanned for local memory stores per handle.
++
++        private sealed class ResolveState
++        {
++            public readonly BasicBlock[] Blocks;
++            public readonly HashSet<PhiNode> Visiting = new();
++            public int Budget = KestrelResolveBudget;
++            public int ScanBudget = KestrelScanBudget;
++
++            public ResolveState(BasicBlock[] blocks)
++            {
++                Blocks = blocks;
++            }
++        }
++
++        private static readonly object _kestrelLogLock = new();
++        private static readonly HashSet<string> _kestrelLogged = new();
++        private static int _kestrelResolvedLogs;
++        private static int _kestrelFailedLogs;
++
++        private enum HandleKind
++        {
++            Invalid,
++            Pending, // A phi that is being resolved (a loop back edge): neutral when phis and selects are merged.
++            Constant,
++            Word, // A whole constant buffer word: a combined handle, a texture handle or a sampler handle.
++            WordLow12, // (word & 0xFFF): only meaningful when shifted left by 20 (a sampler id).
++            WordHigh12, // (word >> 20): only meaningful when shifted left by 20 (the sampler half of a handle).
++            Texture, // (word & 0xFFFFF).
++            SamplerHandle, // (word & 0xFFF00000).
++            SamplerId, // (word << 20).
++            Pair, // Texture word joined with a sampler part.
++        }
++
++        private readonly struct HandleValue
++        {
++            public readonly HandleKind Kind;
++            public readonly int Slot;
++            public readonly int Offset;
++            public readonly TextureHandleType PairType;
++            public readonly int SamplerSlot;
++            public readonly int SamplerOffset; // For a constant sampler: the sampler id.
++
++            public HandleValue(HandleKind kind, int slot = 0, int offset = 0, TextureHandleType pairType = TextureHandleType.CombinedSampler, int samplerSlot = 0, int samplerOffset = 0)
++            {
++                Kind = kind;
++                Slot = slot;
++                Offset = offset;
++                PairType = pairType;
++                SamplerSlot = samplerSlot;
++                SamplerOffset = samplerOffset;
++            }
++
++            public static HandleValue Invalid => new(HandleKind.Invalid);
++            public static HandleValue Pending => new(HandleKind.Pending);
++
++            public static HandleValue Const(int value) => new(HandleKind.Constant, offset: value);
++
++            public int Value => Offset;
++
++            public bool IsValid => Kind != HandleKind.Invalid;
++
++            public bool SameAs(in HandleValue other)
++            {
++                return Kind == other.Kind &&
++                    Slot == other.Slot &&
++                    Offset == other.Offset &&
++                    PairType == other.PairType &&
++                    SamplerSlot == other.SamplerSlot &&
++                    SamplerOffset == other.SamplerOffset;
++            }
++
++            public HandleValue WithKind(HandleKind kind) => new(kind, Slot, Offset);
++        }
++
++        private static bool KestrelResolveHandle(
++            BasicBlock[] blocks,
++            BasicBlock block,
++            ResourceManager resourceManager,
++            IGpuAccessor gpuAccessor,
++            TextureOperation texOp,
++            LinkedListNode<INode> node)
++        {
++            bool isImage = texOp.Inst.IsImage();
++
++            if (!isImage && texOp.Inst != Instruction.TextureSample && !texOp.Inst.IsTextureQuery())
++            {
++                return false;
++            }
++
++            Operand bindlessHandle = texOp.GetSource(0);
++
++            HandleValue handle = Resolve(bindlessHandle, new ResolveState(blocks), 0);
++
++            string typeName = isImage
++                ? texOp.Type.GetGlslImageTypeName(texOp.Format.GetComponentType())
++                : texOp.Type.GlslTextureTypeName;
++
++            if (!TryGetHandleOffsets(handle, isImage, out int cbufOffset, out int cbufSlot, out string form))
++            {
++                KestrelLog(gpuAccessor, false, $"unresolved bindless {typeName} handle: {Describe(bindlessHandle, 0)}");
++
++                return false;
++            }
++
++            if (isImage)
++            {
++                SetImageHandle(block, resourceManager, gpuAccessor, texOp, node, cbufOffset, cbufSlot);
++            }
++            else
++            {
++                bool rewriteSamplerType =
++                    texOp.Type == SamplerType.TextureBuffer ||
++                    texOp.Inst == Instruction.TextureQuerySamples ||
++                    texOp.Inst == Instruction.TextureQuerySize;
++
++                SetHandle(resourceManager, gpuAccessor, texOp, cbufOffset, cbufSlot, rewriteSamplerType, isImage: false);
++            }
++
++            KestrelLog(gpuAccessor, true, $"bindless {typeName} handle resolved as {form}: {Describe(bindlessHandle, 0)}");
++
++            return true;
++        }
++
++        private static bool TryGetHandleOffsets(in HandleValue handle, bool isImage, out int cbufOffset, out int cbufSlot, out string form)
++        {
++            cbufOffset = 0;
++            cbufSlot = 0;
++            form = null;
++
++            switch (handle.Kind)
++            {
++                case HandleKind.Word:
++                case HandleKind.Texture:
++                    cbufOffset = handle.Offset;
++                    cbufSlot = handle.Slot;
++                    form = $"cb{handle.Slot}[0x{handle.Offset * 4:x}]";
++
++                    return true;
++
++                case HandleKind.Pair:
++                    if (isImage)
++                    {
++                        // Image handles have no sampler half: a joined handle is not an image handle pattern.
++                        return false;
++                    }
++
++                    // Packed offsets have 14 bits each (TextureHandle.PackOffsets).
++                    if ((uint)handle.Offset > 0x3fff || (uint)handle.SamplerOffset > 0x3fff)
++                    {
++                        return false;
++                    }
++
++                    cbufOffset = TextureHandle.PackOffsets(handle.Offset, handle.SamplerOffset, handle.PairType);
++                    cbufSlot = handle.PairType == TextureHandleType.SeparateConstantSamplerHandle
++                        ? TextureHandle.PackSlots(handle.Slot, 0)
++                        : TextureHandle.PackSlots(handle.Slot, handle.SamplerSlot);
++                    form = handle.PairType == TextureHandleType.SeparateConstantSamplerHandle
++                        ? $"cb{handle.Slot}[0x{handle.Offset * 4:x}] with sampler {handle.SamplerOffset}"
++                        : $"cb{handle.Slot}[0x{handle.Offset * 4:x}] with {handle.PairType} cb{handle.SamplerSlot}[0x{handle.SamplerOffset * 4:x}]";
++
++                    return true;
++            }
++
++            return false;
++        }
++
++        private static HandleValue Resolve(Operand operand, ResolveState state, int depth)
++        {
++            if (operand == null || depth > KestrelMaxDepth || --state.Budget < 0)
++            {
++                return HandleValue.Invalid;
++            }
++
++            switch (operand.Type)
++            {
++                case OperandType.Constant:
++                    return HandleValue.Const(operand.Value);
++                case OperandType.ConstantBuffer:
++                    return new HandleValue(HandleKind.Word, operand.GetCbufSlot(), operand.GetCbufOffset());
++                case OperandType.LocalVariable:
++                    break;
++                default:
++                    return HandleValue.Invalid;
++            }
++
++            if (operand.AsgOp is PhiNode phi)
++            {
++                if (!state.Visiting.Add(phi))
++                {
++                    return HandleValue.Pending;
++                }
++
++                HandleValue merged = HandleValue.Pending;
++
++                for (int index = 0; index < phi.SourcesCount && merged.IsValid; index++)
++                {
++                    Operand source = phi.GetSource(index);
++
++                    if (source.Type == OperandType.Undefined)
++                    {
++                        continue;
++                    }
++
++                    merged = Merge(merged, Resolve(source, state, depth + 1));
++                }
++
++                state.Visiting.Remove(phi);
++
++                return merged;
++            }
++
++            if (operand.AsgOp is not Operation operation || operation is TextureOperation)
++            {
++                return HandleValue.Invalid;
++            }
++
++            depth++;
++
++            switch (operation.Inst)
++            {
++                case Instruction.Copy:
++                case Instruction.Shuffle:
++                case Instruction.ShuffleDown:
++                case Instruction.ShuffleUp:
++                case Instruction.ShuffleXor:
++                    // A shuffled handle is assumed uniform, as TryConvertBindless does for Shuffle.
++                    return Resolve(operation.GetSource(0), state, depth);
++
++                case Instruction.ConditionalSelect:
++                    return Merge(
++                        Resolve(operation.GetSource(1), state, depth),
++                        Resolve(operation.GetSource(2), state, depth));
++
++                case Instruction.BitwiseOr:
++                case Instruction.BitwiseExclusiveOr:
++                case Instruction.Add:
++                    return Join(
++                        operation.Inst,
++                        Resolve(operation.GetSource(0), state, depth),
++                        Resolve(operation.GetSource(1), state, depth));
++
++                case Instruction.BitwiseAnd:
++                    return Mask(
++                        Resolve(operation.GetSource(0), state, depth),
++                        Resolve(operation.GetSource(1), state, depth));
++
++                case Instruction.ShiftLeft:
++                    return ShiftLeft(Resolve(operation.GetSource(0), state, depth), operation.GetSource(1));
++
++                case Instruction.ShiftRightU32:
++                    {
++                        HandleValue value = Resolve(operation.GetSource(0), state, depth);
++                        Operand shift = operation.GetSource(1);
++
++                        if (shift.Type != OperandType.Constant)
++                        {
++                            return HandleValue.Invalid;
++                        }
++
++                        if (value.Kind == HandleKind.Constant)
++                        {
++                            return HandleValue.Const((int)((uint)value.Value >> (shift.Value & 31)));
++                        }
++
++                        return value.Kind == HandleKind.Word && shift.Value == 20 ? value.WithKind(HandleKind.WordHigh12) : HandleValue.Invalid;
++                    }
++
++                case Instruction.BitfieldInsert:
++                    {
++                        // BFI: base with "insert" put into bits [offset, offset + bits).
++                        Operand offset = operation.GetSource(2);
++                        Operand bits = operation.GetSource(3);
++
++                        if (offset.Type != OperandType.Constant || bits.Type != OperandType.Constant ||
++                            offset.Value != 20 || bits.Value != 12)
++                        {
++                            return HandleValue.Invalid;
++                        }
++
++                        HandleValue baseValue = Mask(Resolve(operation.GetSource(0), state, depth), HandleValue.Const(0xFFFFF));
++                        HandleValue sampler = ShiftLeft(Resolve(operation.GetSource(1), state, depth), OperandHelper.Const(20));
++
++                        return Join(Instruction.BitwiseOr, baseValue, sampler);
++                    }
++
++                case Instruction.Load:
++                    return ResolveLoad(operation, state, depth);
++            }
++
++            return HandleValue.Invalid;
++        }
++
++        private static HandleValue ResolveLoad(Operation operation, ResolveState state, int depth)
++        {
++            // Constant buffer loads with constant indices are already constant buffer operands (ConstantFolding), and
++            // loads with runtime indices are BindlessToArray's; only local memory is followed here.
++            if (operation.StorageKind != StorageKind.LocalMemory || operation.SourcesCount != 2 || state.Blocks == null)
++            {
++                return HandleValue.Invalid;
++            }
++
++            Operand id = operation.GetSource(0);
++            Operand address = operation.GetSource(1);
++
++            if (id.Type != OperandType.Constant || address.Type != OperandType.Constant)
++            {
++                return HandleValue.Invalid;
++            }
++
++            // Register spill and reload: every store to this local memory word must store the same handle, and no
++            // store may use an address that is not a constant (it could alias the word).
++            HandleValue merged = HandleValue.Pending;
++            bool anyStore = false;
++
++            foreach (BasicBlock storeBlock in state.Blocks)
++            {
++                for (LinkedListNode<INode> node = storeBlock.Operations.First; node != null; node = node.Next)
++                {
++                    if (--state.ScanBudget < 0)
++                    {
++                        return HandleValue.Invalid;
++                    }
++
++                    if (node.Value is not Operation store ||
++                        store.Inst != Instruction.Store ||
++                        store.StorageKind != StorageKind.LocalMemory)
++                    {
++                        continue;
++                    }
++
++                    if (store.SourcesCount != 3 || store.GetSource(0).Type != OperandType.Constant || store.GetSource(0).Value != id.Value)
++                    {
++                        continue;
++                    }
++
++                    Operand storeAddress = store.GetSource(1);
++
++                    if (storeAddress.Type != OperandType.Constant)
++                    {
++                        return HandleValue.Invalid;
++                    }
++
++                    if (storeAddress.Value != address.Value)
++                    {
++                        continue;
++                    }
++
++                    anyStore = true;
++                    merged = Merge(merged, Resolve(store.GetSource(2), state, depth));
++
++                    if (!merged.IsValid)
++                    {
++                        return merged;
++                    }
++                }
++            }
++
++            return anyStore ? merged : HandleValue.Invalid;
++        }
++
++        private static HandleValue Merge(in HandleValue x, in HandleValue y)
++        {
++            if (x.Kind == HandleKind.Pending)
++            {
++                return y;
++            }
++
++            if (y.Kind == HandleKind.Pending)
++            {
++                return x;
++            }
++
++            return x.IsValid && x.SameAs(y) ? x : HandleValue.Invalid;
++        }
++
++        private static HandleValue Mask(in HandleValue x, in HandleValue y)
++        {
++            if (x.Kind == HandleKind.Constant && y.Kind == HandleKind.Constant)
++            {
++                return HandleValue.Const(x.Value & y.Value);
++            }
++
++            if (x.Kind == HandleKind.Word && y.Kind == HandleKind.Word)
++            {
++                // Both from a constant buffer: be optimistic about the mask, as GetSourceForMaskedHandle is, and avoid
++                // constant buffer 1 (compiler constants on official drivers).
++                return x.Slot == 1 ? y : x;
++            }
++
++            HandleValue value = x;
++            HandleValue mask = y;
++
++            if (value.Kind == HandleKind.Constant)
++            {
++                (value, mask) = (mask, value);
++            }
++
++            if (mask.Kind != HandleKind.Constant)
++            {
++                return HandleValue.Invalid;
++            }
++
++            uint m = (uint)mask.Value;
++
++            if (m == 0xFFFFFFFF)
++            {
++                return value;
++            }
++
++            switch (value.Kind)
++            {
++                case HandleKind.Word:
++                    return m switch
++                    {
++                        0xFFFFF => value.WithKind(HandleKind.Texture),
++                        0xFFF00000 => value.WithKind(HandleKind.SamplerHandle),
++                        0xFFF => value.WithKind(HandleKind.WordLow12),
++                        _ => HandleValue.Invalid,
++                    };
++                case HandleKind.Texture:
++                    return (m & 0xFFFFF) == 0xFFFFF ? value : HandleValue.Invalid;
++                case HandleKind.SamplerHandle:
++                case HandleKind.SamplerId:
++                    return (m & 0xFFF00000) == 0xFFF00000 ? value : HandleValue.Invalid;
++                case HandleKind.WordLow12:
++                case HandleKind.WordHigh12:
++                    return (m & 0xFFF) == 0xFFF ? value : HandleValue.Invalid;
++                case HandleKind.Pair:
++                    // Masking the texture part out of a joined handle, or keeping all of it, is not followed.
++                    return HandleValue.Invalid;
++            }
++
++            return HandleValue.Invalid;
++        }
++
++        private static HandleValue ShiftLeft(in HandleValue value, Operand shift)
++        {
++            if (shift.Type != OperandType.Constant)
++            {
++                return HandleValue.Invalid;
++            }
++
++            if (value.Kind == HandleKind.Constant)
++            {
++                return HandleValue.Const(value.Value << (shift.Value & 31));
++            }
++
++            if (shift.Value != 20)
++            {
++                return HandleValue.Invalid;
++            }
++
++            return value.Kind switch
++            {
++                HandleKind.Word or HandleKind.WordLow12 => value.WithKind(HandleKind.SamplerId),
++                HandleKind.WordHigh12 => value.WithKind(HandleKind.SamplerHandle),
++                _ => HandleValue.Invalid,
++            };
++        }
++
++        private static HandleValue Join(Instruction inst, in HandleValue x, in HandleValue y)
++        {
++            if (x.Kind == HandleKind.Constant && y.Kind == HandleKind.Constant)
++            {
++                return HandleValue.Const(inst switch
++                {
++                    Instruction.Add => x.Value + y.Value,
++                    Instruction.BitwiseExclusiveOr => x.Value ^ y.Value,
++                    _ => x.Value | y.Value,
++                });
++            }
++
++            if (y.Kind == HandleKind.Constant && y.Value == 0)
++            {
++                return x;
++            }
++
++            if (x.Kind == HandleKind.Constant && x.Value == 0)
++            {
++                return y;
++            }
++
++            if (inst != Instruction.BitwiseOr && x.Kind == HandleKind.Word && y.Kind == HandleKind.Word)
++            {
++                // An add of two unmasked words may be an index plus an offset rather than two disjoint halves.
++                return HandleValue.Invalid;
++            }
++
++            // The first source as the texture is tried first, as TryConvertBindless does with two unmasked words.
++            HandleValue joined = JoinOrdered(x, y);
++
++            return joined.IsValid ? joined : JoinOrdered(y, x);
++        }
++
++        private static HandleValue JoinOrdered(in HandleValue texture, in HandleValue sampler)
++        {
++            if (texture.Kind != HandleKind.Word && texture.Kind != HandleKind.Texture)
++            {
++                return HandleValue.Invalid;
++            }
++
++            switch (sampler.Kind)
++            {
++                case HandleKind.Word:
++                    // Two unmasked words: only when the texture side was masked, or in source order (see Join).
++                    return new HandleValue(HandleKind.Pair, texture.Slot, texture.Offset, TextureHandleType.SeparateSamplerHandle, sampler.Slot, sampler.Offset);
++                case HandleKind.SamplerHandle:
++                    return new HandleValue(HandleKind.Pair, texture.Slot, texture.Offset, TextureHandleType.SeparateSamplerHandle, sampler.Slot, sampler.Offset);
++                case HandleKind.SamplerId:
++                    return new HandleValue(HandleKind.Pair, texture.Slot, texture.Offset, TextureHandleType.SeparateSamplerId, sampler.Slot, sampler.Offset);
++                case HandleKind.Constant:
++                    if ((sampler.Value & 0xFFFFF) == 0)
++                    {
++                        return new HandleValue(
++                            HandleKind.Pair,
++                            texture.Slot,
++                            texture.Offset,
++                            TextureHandleType.SeparateConstantSamplerHandle,
++                            0,
++                            (int)(((uint)sampler.Value >> 20) & 0xFFF));
++                    }
++
++                    break;
++            }
++
++            return HandleValue.Invalid;
++        }
++
++        // Kestrel Lab (0054): the expression that makes a handle, for the log ("Or(And(cb2[0x48], 0xfffff), Shl(...))").
++        private static string Describe(Operand operand, int depth)
++        {
++            var sb = new StringBuilder();
++
++            Describe(sb, operand, depth, new HashSet<INode>());
++
++            return sb.ToString();
++        }
++
++        private static void Describe(StringBuilder sb, Operand operand, int depth, HashSet<INode> seen)
++        {
++            if (sb.Length > 600)
++            {
++                sb.Append('~');
++                return;
++            }
++
++            if (operand == null)
++            {
++                sb.Append("null");
++                return;
++            }
++
++            switch (operand.Type)
++            {
++                case OperandType.Constant:
++                    sb.Append($"0x{operand.Value:x}");
++                    return;
++                case OperandType.ConstantBuffer:
++                    sb.Append($"cb{operand.GetCbufSlot()}[0x{operand.GetCbufOffset() * 4:x}]");
++                    return;
++                case OperandType.Undefined:
++                    sb.Append("undef");
++                    return;
++                case OperandType.LocalVariable:
++                    break;
++                default:
++                    sb.Append(operand.Type.ToString());
++                    return;
++            }
++
++            INode asgOp = operand.AsgOp;
++
++            if (asgOp == null)
++            {
++                sb.Append("local");
++                return;
++            }
++
++            if (depth >= 6 || !seen.Add(asgOp))
++            {
++                sb.Append(asgOp is PhiNode ? "phi.." : "..");
++                return;
++            }
++
++            if (asgOp is PhiNode phi)
++            {
++                sb.Append("Phi(");
++
++                for (int index = 0; index < phi.SourcesCount; index++)
++                {
++                    if (index != 0)
++                    {
++                        sb.Append(", ");
++                    }
++
++                    Describe(sb, phi.GetSource(index), depth + 1, seen);
++                }
++
++                sb.Append(')');
++            }
++            else if (asgOp is Operation operation)
++            {
++                sb.Append((operation.Inst & Instruction.Mask).ToString());
++
++                if (operation.Inst == Instruction.Load || operation.Inst == Instruction.Store)
++                {
++                    sb.Append('.').Append(operation.StorageKind.ToString());
++                }
++
++                sb.Append('(');
++
++                for (int index = 0; index < operation.SourcesCount; index++)
++                {
++                    if (index != 0)
++                    {
++                        sb.Append(", ");
++                    }
++
++                    Describe(sb, operation.GetSource(index), depth + 1, seen);
++                }
++
++                sb.Append(')');
++            }
++            else
++            {
++                sb.Append(asgOp.GetType().Name);
++            }
++
++            seen.Remove(asgOp);
++        }
++
++        private static void KestrelLog(IGpuAccessor gpuAccessor, bool resolved, string message)
++        {
++            lock (_kestrelLogLock)
++            {
++                if (resolved ? _kestrelResolvedLogs >= KestrelMaxLogs : _kestrelFailedLogs >= KestrelMaxLogs)
++                {
++                    return;
++                }
++
++                if (!_kestrelLogged.Add(message))
++                {
++                    return;
++                }
++
++                if (resolved)
++                {
++                    _kestrelResolvedLogs++;
++                }
++                else
++                {
++                    _kestrelFailedLogs++;
++                }
++            }
++
++            gpuAccessor.Log($"Kestrel (0054): {message}");
++        }
++    }
++}
+diff --git a/src/Ryujinx.Graphics.Shader/Translation/Optimizations/BindlessElimination.cs b/src/Ryujinx.Graphics.Shader/Translation/Optimizations/BindlessElimination.cs
+index 8eaeac1..0b58482 100644
+--- a/src/Ryujinx.Graphics.Shader/Translation/Optimizations/BindlessElimination.cs
++++ b/src/Ryujinx.Graphics.Shader/Translation/Optimizations/BindlessElimination.cs
+@@ -6,9 +6,9 @@ using System.Collections.Generic;
+ 
+ namespace Ryujinx.Graphics.Shader.Translation.Optimizations
+ {
+-    class BindlessElimination
++    partial class BindlessElimination
+     {
+-        public static void RunPass(BasicBlock block, ResourceManager resourceManager, IGpuAccessor gpuAccessor)
++        public static void RunPass(BasicBlock block, ResourceManager resourceManager, IGpuAccessor gpuAccessor, BasicBlock[] blocks = null)
+         {
+             // We can turn a bindless into regular access by recognizing the pattern
+             // produced by the compiler for separate texture and sampler.
+@@ -32,8 +32,11 @@ namespace Ryujinx.Graphics.Shader.Translation.Optimizations
+                     continue;
+                 }
+ 
++                // Kestrel Lab (0054): KestrelResolveHandle only runs where both upstream conversions failed (the access
++                // would read 0), so every shader they handle is translated exactly as before.
+                 if (!TryConvertBindless(block, resourceManager, gpuAccessor, texOp, node) &&
+-                    !GenerateBindlessAccess(block, resourceManager, gpuAccessor, texOp, node))
++                    !GenerateBindlessAccess(block, resourceManager, gpuAccessor, texOp, node) &&
++                    !KestrelResolveHandle(blocks, block, resourceManager, gpuAccessor, texOp, node))
+                 {
+                     // If we can't do bindless elimination, remove the texture operation.
+                     // Set any destination variables to zero.
+@@ -347,38 +350,48 @@ namespace Ryujinx.Graphics.Shader.Translation.Optimizations
+ 
+                 if (src0.Type == OperandType.ConstantBuffer)
+                 {
+-                    int cbufOffset = src0.GetCbufOffset();
+-                    int cbufSlot = src0.GetCbufSlot();
++                    SetImageHandle(block, resourceManager, gpuAccessor, texOp, node, src0.GetCbufOffset(), src0.GetCbufSlot());
+ 
+-                    // Kestrel Lab: a formatted (SUST.P) store, before the format below may be filled in.
+-                    bool formattedStore = texOp.Inst == Instruction.ImageStore && texOp.Format == TextureFormat.Unknown;
+-
+-                    if (texOp.Format == TextureFormat.Unknown)
+-                    {
+-                        if (texOp.Inst == Instruction.ImageAtomic)
+-                        {
+-                            texOp.Format = ShaderProperties.GetTextureFormatAtomic(gpuAccessor, cbufOffset, cbufSlot);
+-                        }
+-                        else
+-                        {
+-                            texOp.Format = ShaderProperties.GetTextureFormat(gpuAccessor, cbufOffset, cbufSlot);
+-                        }
+-                    }
+-
+-                    bool rewriteSamplerType = texOp.Type == SamplerType.TextureBuffer;
++                    return true;
++                }
++            }
+ 
+-                    SetHandle(resourceManager, gpuAccessor, texOp, cbufOffset, cbufSlot, rewriteSamplerType, isImage: true);
++            return false;
++        }
+ 
+-                    if (formattedStore && texOp.Format == TextureFormat.Unknown)
+-                    {
+-                        ClampBindlessImageStore(block, gpuAccessor, texOp, node, cbufOffset, cbufSlot);
+-                    }
++        // Kestrel Lab (0054): the image half of TryConvertBindless, moved here unchanged so KestrelResolveHandle can use it.
++        private static void SetImageHandle(
++            BasicBlock block,
++            ResourceManager resourceManager,
++            IGpuAccessor gpuAccessor,
++            TextureOperation texOp,
++            LinkedListNode<INode> node,
++            int cbufOffset,
++            int cbufSlot)
++        {
++            // Kestrel Lab: a formatted (SUST.P) store, before the format below may be filled in.
++            bool formattedStore = texOp.Inst == Instruction.ImageStore && texOp.Format == TextureFormat.Unknown;
+ 
+-                    return true;
++            if (texOp.Format == TextureFormat.Unknown)
++            {
++                if (texOp.Inst == Instruction.ImageAtomic)
++                {
++                    texOp.Format = ShaderProperties.GetTextureFormatAtomic(gpuAccessor, cbufOffset, cbufSlot);
++                }
++                else
++                {
++                    texOp.Format = ShaderProperties.GetTextureFormat(gpuAccessor, cbufOffset, cbufSlot);
+                 }
+             }
+ 
+-            return false;
++            bool rewriteSamplerType = texOp.Type == SamplerType.TextureBuffer;
++
++            SetHandle(resourceManager, gpuAccessor, texOp, cbufOffset, cbufSlot, rewriteSamplerType, isImage: true);
++
++            if (formattedStore && texOp.Format == TextureFormat.Unknown)
++            {
++                ClampBindlessImageStore(block, gpuAccessor, texOp, node, cbufOffset, cbufSlot);
++            }
+         }
+ 
+         // Kestrel Lab: patch 0036 clamps formatted image stores into 16-bit and 11/10-bit float images, but only stores
+diff --git a/src/Ryujinx.Graphics.Shader/Translation/Optimizations/Optimizer.cs b/src/Ryujinx.Graphics.Shader/Translation/Optimizations/Optimizer.cs
+index 436db62..e36b861 100644
+--- a/src/Ryujinx.Graphics.Shader/Translation/Optimizations/Optimizer.cs
++++ b/src/Ryujinx.Graphics.Shader/Translation/Optimizations/Optimizer.cs
+@@ -34,7 +34,7 @@ namespace Ryujinx.Graphics.Shader.Translation.Optimizations
+                     BindlessToArray.RunPass(context.Blocks[blkIndex], context.ResourceManager, context.GpuAccessor);
+                 }
+ 
+-                BindlessElimination.RunPass(context.Blocks[blkIndex], context.ResourceManager, context.GpuAccessor);
++                BindlessElimination.RunPass(context.Blocks[blkIndex], context.ResourceManager, context.GpuAccessor, context.Blocks);
+ 
+                 // Kestrel Lab (0053): graphics bisection letters J, L, O and P (off: nothing runs).
+                 if (Ryujinx.Common.KestrelGfxTest.ShaderScan)
+diff --git a/src/Ryujinx.Graphics.Vulkan/VulkanRenderer.cs b/src/Ryujinx.Graphics.Vulkan/VulkanRenderer.cs
+index 5bdd61e..c7e98b8 100644
+--- a/src/Ryujinx.Graphics.Vulkan/VulkanRenderer.cs
++++ b/src/Ryujinx.Graphics.Vulkan/VulkanRenderer.cs
+@@ -1032,7 +1032,7 @@ namespace Ryujinx.Graphics.Vulkan
+ 
+         private unsafe void PrintStorageFormatSupport()
+         {
+-            Logger.Notice.Print(LogClass.Gpu, $"Kestrel core: hogwarts-sky test 9 (patches 0033-0038, 0049 texel buffer align, 0050 small blits below 1x, 0051 graphics tests, 0052 below-1x array fix, 0053 bisect; tests: {(Ryujinx.Common.KestrelGfxTest.Any ? Ryujinx.Common.KestrelGfxTest.Active : "none")})");
++            Logger.Notice.Print(LogClass.Gpu, $"Kestrel core: hogwarts-sky test 10 (patches 0033-0038, 0049 texel buffer align, 0050 small blits below 1x, 0051 graphics tests, 0052 below-1x array fix, 0053 bisect, 0054 bindless handles; tests: {(Ryujinx.Common.KestrelGfxTest.Any ? Ryujinx.Common.KestrelGfxTest.Active : "none")})");
+ 
+             try
+             {
+diff --git a/src/Texel.Switch/KestrelLogFile.cs b/src/Texel.Switch/KestrelLogFile.cs
+index 3366010..c8c4315 100644
+--- a/src/Texel.Switch/KestrelLogFile.cs
++++ b/src/Texel.Switch/KestrelLogFile.cs
+@@ -83,7 +83,7 @@ namespace Texel.SwitchCore
+             _dirty = false;
+ 
+             var sb = new StringBuilder();
+-            sb.Append("# Kestrel Lab engine log (core: hogwarts-sky test 9, 0049-0051, 0052 below-1x array fix, 0053 bisect): each message once, first time since start, times seen\n");
++            sb.Append("# Kestrel Lab engine log (core: hogwarts-sky test 10, 0049-0051, 0052 below-1x array fix, 0053 bisect, 0054 bindless handles): each message once, first time since start, times seen\n");
+             foreach (var (text, first, count) in _messages)
+             {
+                 sb.Append($"{first:hh\\:mm\\:ss} x{count} {text}\n");
