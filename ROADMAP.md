@@ -62,7 +62,8 @@ Ideas to add over time, in the order agreed. Checked items are done; the rest ar
 - [x] Atari 2600/7800 games named `.bin` recognised automatically (checksum lists, build 79)
 - [x] Sega CD CHD files compressed with zstd (build 87) recognised (now filed as Saturn)
 - [x] Lynx screen-rotate button (build 87)
-- [ ] Hogwarts Legacy black sky (Switch graphics bug, shelved by owner 2026-12-09)
+- [x] Hogwarts Legacy black sky fixed (build 248); 0.5x/0.75x crash fixed (build 261)
+- [ ] Hogwarts Legacy black blocks over distant cave rocks: build 262 has per-game "Graphics test" letters to find the cause (lead: texture page-table lookups)
 
 ## Not possible on iPhone
 - PS3, Xbox, Xbox 360: need JIT, which Apple doesn't allow for this kind of app.
@@ -96,3 +97,10 @@ Ideas to add over time, in the order agreed. Checked items are done; the rest ar
 - [ ] American Laser Games: test the new laserdisc wiring with a player's own disc image
 - [x] Settings icons sometimes turned system blue instead of teal (build 95)
 - [x] CPS3 asked to install every launch (build 134)
+
+## Builds 197-262
+- [x] Switch: Hogwarts sky fixed, below-1x scale crash fixed, MK8 shader cache and audio fixes, per-game Graphics test row
+- [x] SNES/controller freeze fixes (controller plug-in, fast-forward)
+- [x] Cheat freeze hint: if a game stalls with cheats on, it offers to turn them off (a libretro cheat froze War of the Gems)
+- [x] Crash report screen no longer freezes on big reports; whole report can be shared
+- [x] Game page focus with a controller, Recent tab default, automatic home layout reset, screen fit
