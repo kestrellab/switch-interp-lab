@@ -1,0 +1,145 @@
+#!/bin/bash
+# Build the alternative cores players can choose in Settings › Emulator cores (CoreChoice.swift) for iPhone and the
+# arm64 simulator (run by .github/workflows/cores.yml). iOS gives the app no JIT: every core here runs an interpreter.
+#   fceumm:      FCEUmm, NES and Famicom Disk System (GPL-2). FDS needs the player's own disksys.rom.
+#   nestopia:    Nestopia UE, NES and Famicom Disk System (GPL-2). FDS needs the player's own disksys.rom.
+#   bsnes:       bsnes (libretro's bsnes-libretro: bsnes 115 with the fast PPU and HD Mode 7; GPL-3). libco switches
+#                stacks with code in __TEXT, so nothing is written as code at run time.
+#   gpsp:        gpSP, Game Boy Advance (GPL-2), built without its dynamic recompiler (HAVE_DYNAREC=0). Its own free
+#                BIOS replacement is built in; the player's gba_bios.bin is used when present.
+#   gambatte:    Gambatte, Game Boy and Game Boy Color (GPL-2).
+#   swanstation: SwanStation, PlayStation (GPL-3), CMake. Without its recompiler or fastmem on iOS
+#                (patches/swanstation-0001): the cached interpreter and plain memory. Uses the player's PS1 BIOS, else
+#                the bundled OpenBIOS (MIT, from PCSX-Redux).
+#   psxhw:       Beetle PSX HW, PlayStation (GPL-2), built with the OpenGL ES 3 renderer only (no Vulkan) and without
+#                Lightrec (its recompiler). Needs the player's PS1 BIOS.
+#   desmume:     DeSmuME, Nintendo DS (GPL-2). Its ARM JIT is 32-bit and x86 only, so arm64 builds the interpreter.
+#   geargrafx:   Geargrafx, PC Engine, SuperGrafx and CD-ROM² (GPL-3). CD games need the player's System Card.
+#   lynx:        Beetle Lynx, Atari Lynx (GPL-2; Handy-derived parts zlib). Needs the player's own lynxboot.img.
+#   jollycv:     JollyCV (BSD-3-Clause), rebuilt so its ColecoVision mode finds the BIOS under the app's name,
+#                colecovision.rom (patches/jollycv-0001). Same pin as the fourth batch.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+root=$PWD
+jobs=${JOBS:-6}
+all="fceumm nestopia gambatte gpsp lynx geargrafx jollycv bsnes desmume psxhw swanstation"
+# repo URL, commit, folder with the libretro build, licence file, then the build kind (make or cmake).
+build=make
+makefile=
+case "${1:-}" in
+  fceumm)      url=https://github.com/libretro/libretro-fceumm;     rev=fb919fb6fa881aaa6279b765d480220579e5c606; dir=.; license=Copying; makefile=Makefile.libretro ;;
+  nestopia)    url=https://github.com/libretro/nestopia;            rev=42058b8d0dd3f1cad84dce3ada9cc42724b57e69; dir=libretro; license=COPYING ;;
+  bsnes)       url=https://github.com/libretro/bsnes-libretro;      rev=f9344df74b3a6de49996cd4841038443ef595502; dir=.; license=LICENSE.txt ;;
+  gpsp)        url=https://github.com/libretro/gpsp;                rev=5819380c2ffb0900219d700a382ee68c464ebb99; dir=.; license=COPYING ;;
+  gambatte)    url=https://github.com/libretro/gambatte-libretro;   rev=b14881d382d251c75dcf465ccc9e0f1e1bb39ca9; dir=.; license=COPYING; makefile=Makefile.libretro ;;
+  swanstation) url=https://github.com/libretro/swanstation;         rev=631f0fb31b809e0f889d7c551fe695788e39c1d3; dir=.; license=LICENSE; build=cmake ;;
+  psxhw)       url=https://github.com/libretro/beetle-psx-libretro; rev=f7878da1395dafc42c1d096d71956c67e152bbeb; dir=.; license=COPYING ;;
+  desmume)     url=https://github.com/libretro/desmume;             rev=95b4d798731caa809125b6c3c11d17cc332ff6ef; dir=desmume/src/frontend/libretro; license=desmume/COPYING; makefile=Makefile.libretro ;;
+  geargrafx)   url=https://github.com/drhelius/Geargrafx;            rev=d86e6254dd4a30d32a4c3fe3959a3b48f71e07e7; dir=platforms/libretro; license=LICENSE ;;
+  lynx)        url=https://github.com/libretro/beetle-lynx-libretro; rev=fcdefcfb3c11d6d2e71be076a5d3df2e88ab73ed; dir=.; license=COPYING ;;
+  jollycv)     url=https://github.com/libretro/jollycv;             rev=2790d59c7194d29e83f8603ffd7e9da17f11575e; dir=libretro; license=LICENSE ;;
+  all)
+    failed=()
+    for core in $all; do "$0" "$core" || failed+=("$core"); done
+    # Partial results are still useful: the workflow keeps every core that was built.
+    if (( ${#failed[@]} )); then echo "Failed: ${failed[*]}" >&2; fi
+    exit ;;
+  *) echo "Usage: $0 {${all// /|}|all}" >&2; exit 2 ;;
+esac
+core=$1
+src="$root/Vendor/${url##*/}"
+work="$root/Vendor/build-$core"
+mkdir -p "$work" "$root/Cores"
+if [[ ! -d "$src/.git" ]]; then
+  git init -q "$src"
+  git -C "$src" remote add origin "$url.git"
+fi
+if ! git -C "$src" cat-file -e "$rev^{commit}" 2>/dev/null; then
+  git -C "$src" fetch -q --depth=1 origin "$rev"
+fi
+git -C "$src" checkout -q --detach "$rev"
+git -C "$src" submodule update -q --init --recursive --depth=1 2>/dev/null || git -C "$src" submodule update -q --init --recursive
+for patch in "$root"/Tools/patches/"$core"-*.patch; do
+  [[ -f "$patch" ]] || continue
+  if ! git -C "$src" apply --reverse --check "$patch" 2>/dev/null; then
+    git -C "$src" apply "$patch"
+  fi
+done
+
+extra_make_args=()
+[[ -n $makefile ]] && extra_make_args+=(-f "$makefile")
+case $core in
+  # The interpreter only: no recompiler, no JIT cache, and no CPU-specific code paths.
+  gpsp) extra_make_args+=(HAVE_DYNAREC=0 MMAP_JIT_CACHE=0 CPU_ARCH=) ;;
+  # OpenGL ES 3 (the frontend's GL context, as for Flycast), no Vulkan, no Lightrec.
+  psxhw) extra_make_args+=(HAVE_OPENGL=1 HAVE_VULKAN=0 HAVE_LIGHTREC=0 THREADED_RECOMPILER=0) ;;
+  desmume) extra_make_args+=(DESMUME_JIT=0 DESMUME_JIT_ARM=0) ;;
+esac
+
+cmake_args=()
+cmake_target=${core}_libretro
+
+build_slice() {
+  local sdk=$1 triple=$2 slice="$work/$1" sdkpath file
+  sdkpath=$(xcrun --sdk "$sdk" --show-sdk-path)
+  mkdir -p "$slice/source"
+  rsync -a --exclude=.git "$src/" "$slice/source/"
+  if [[ $build == make ]]; then
+    find "$slice/source" -maxdepth 6 -name 'Makefile*' -exec sed -i '' 's/-miphoneos-version-min=[0-9.]*//g' {} +
+    local cc="$(xcrun -f clang) -target $triple -isysroot $sdkpath"
+    local cxx="$(xcrun -f clang++) -target $triple -isysroot $sdkpath"
+    make -C "$slice/source/$dir" -j"$jobs" platform=ios-arm64 "CC=$cc" "CXX=$cxx" "IOSSDK=$sdkpath" \
+      MINVERSION= IPHONEMINVER= IOS_MIN_VERSION=18.0 ${extra_make_args[@]+"${extra_make_args[@]}"}
+    # find, not ls: with pipefail an ls of a pattern with no match would end the build here.
+    file=$(find "$slice/source/$dir" -maxdepth 1 \( -name '*_libretro_ios.dylib' -o -name '*_libretro.dylib' \) | sort -r | head -1)
+  else
+    cmake -S "$slice/source/$dir" -B "$slice/cmake" -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_SYSTEM_PROCESSOR=arm64 \
+      -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_SYSROOT="$sdk" -DCMAKE_OSX_DEPLOYMENT_TARGET=18.0 \
+      -DCMAKE_BUILD_TYPE=Release -DCMAKE_POLICY_VERSION_MINIMUM=3.5 ${cmake_args[@]+"${cmake_args[@]}"}
+    cmake --build "$slice/cmake" --target "$cmake_target" --parallel "$jobs"
+    file=$(find "$slice/cmake" -name "${cmake_target}*.dylib" | head -1)
+  fi
+  [[ -f $file ]]
+  local name; name=$(basename "$file" .dylib); name=${name%_ios}
+  echo "$name" > "$slice/name"
+  local fw="$slice/$name.framework" platform=IOS
+  [[ $sdk == iphoneos ]] || platform=IOSSIMULATOR
+  rm -rf "$fw"
+  mkdir -p "$fw"
+  cp "$file" "$fw/$name"
+  install_name_tool -id "@rpath/$name.framework/$name" "$fw/$name"
+  strip -x "$fw/$name"
+  xcrun vtool -show-build "$fw/$name" | awk -v expected="$platform" '$1=="platform" && $2==expected {ok=1} END {exit !ok}'
+  cp "$src/$license" "$fw/LICENSE"
+  echo "$url/tree/$rev" > "$fw/SOURCE"
+  cat > "$fw/Info.plist" <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0"><dict>
+<key>CFBundleExecutable</key><string>$name</string>
+<key>CFBundleIdentifier</key><string>com.samgoldsteinm.kestrellab.core.${core//_/-}</string>
+<key>CFBundleName</key><string>$name</string>
+<key>CFBundlePackageType</key><string>FMWK</string>
+<key>CFBundleShortVersionString</key><string>1.0</string>
+<key>CFBundleVersion</key><string>1</string>
+<key>MinimumOSVersion</key><string>18.0</string>
+</dict></plist>
+EOF
+}
+
+for sdk in iphoneos iphonesimulator; do
+  triple=arm64-apple-ios18.0
+  [[ $sdk == iphoneos ]] || triple+=-simulator
+  echo "Building $core ($sdk)"
+  (set -e; build_slice "$sdk" "$triple") > "$work/$sdk.log" 2>&1 &
+  pid=$!
+  wait "$pid" || { tail -60 "$work/$sdk.log" >&2; exit 1; }
+done
+name=$(cat "$work/iphoneos/name")
+out="$name.xcframework"
+rm -rf "$work/$out" 2>/dev/null
+xcodebuild -create-xcframework -framework "$work/iphoneos/$name.framework" \
+  -framework "$work/iphonesimulator/$name.framework" -output "$work/$out"
+mkdir -p "$root/Cores/$out"
+"$root/Tools/privacy/package-core-manifest.sh" "$work/$out"
+rsync -a --delete "$work/$out/" "$root/Cores/$out/"
+du -sh "$root/Cores/$out"

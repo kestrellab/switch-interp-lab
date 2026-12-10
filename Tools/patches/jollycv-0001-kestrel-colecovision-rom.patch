@@ -1,0 +1,19 @@
+diff --git a/libretro/libretro.c b/libretro/libretro.c
+index c4ddedd..6f51fb6 100644
+--- a/libretro/libretro.c
++++ b/libretro/libretro.c
+@@ -695,7 +695,13 @@ bool retro_load_game(const struct retro_game_info *info) {
+ 
+     char biospath[256];
+     if (systype == JCV_SYS_COLECO) {
+-        snprintf(biospath, sizeof(biospath), "%s%c%s", sysdir, pss, "coleco.rom");
++        // Kestrel Lab keeps the player's ColecoVision BIOS as colecovision.rom; coleco.rom is the core's own name.
++        snprintf(biospath, sizeof(biospath), "%s%c%s", sysdir, pss, "colecovision.rom");
++        FILE *kestrel_bios = fopen(biospath, "rb");
++        if (kestrel_bios)
++            fclose(kestrel_bios);
++        else
++            snprintf(biospath, sizeof(biospath), "%s%c%s", sysdir, pss, "coleco.rom");
+ 
+         if (!jcv_bios_load_file(biospath)) {
+             log_cb(RETRO_LOG_ERROR, "Failed to load bios at: %s\n", biospath);
