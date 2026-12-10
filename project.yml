@@ -509,6 +509,15 @@ targets:
         UIBackgroundModes: [audio]
         UIFileSharingEnabled: true
         LSSupportsOpeningDocumentsInPlace: true
+        # iCloud (automatic) sync (CloudSync, ICloudSyncStorage): the container's Documents folder shows in iCloud Drive as
+        # "Kestrel" on iPhone, iPad and Mac, and in iCloud for Windows, which the Windows version reads. The entitlements
+        # (Texel/Texel.entitlements: CloudDocuments, iCloud.com.samgoldsteinm.kestrellab) are on the App ID since build 45.
+        # iCloud Drive picks up a change here only with a higher CFBundleVersion, which every CI build has.
+        NSUbiquitousContainers:
+          iCloud.com.samgoldsteinm.kestrellab:
+            NSUbiquitousContainerIsDocumentScopePublic: true
+            NSUbiquitousContainerName: Kestrel
+            NSUbiquitousContainerSupportedFolderLevels: Any
         ITSAppUsesNonExemptEncryption: false
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true

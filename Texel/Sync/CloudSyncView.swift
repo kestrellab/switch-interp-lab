@@ -7,6 +7,7 @@ struct CloudSyncView: View {
     @State private var confirmDisconnect = false
     @State private var folderError: String?
     @State private var folderService: SyncService?
+    @State private var confirmSwitch = false
 
     var body: some View {
         Form {
@@ -14,11 +15,25 @@ struct CloudSyncView: View {
                 Section {
                     Toggle(isOn: Binding(get: { sync.connection?.service == .icloud },
                                          set: { if $0 { sync.connectICloud() } else { confirmDisconnect = true } })) {
-                        Label("iCloud Sync", systemImage: "icloud.fill")
+                        Label("iCloud (automatic)", systemImage: "icloud.fill")
                     }
-                    .disabled(sync.isWorking)
+                    .disabled(sync.isWorking || sync.checkingICloud)
                 } footer: {
-                    Text("Your games, battery saves and save states stay together on iPhone, iPad and Mac with the same Apple Account. Nothing to set up. Uses your iCloud storage.")
+                    if sync.connection == nil && sync.icloud == .notSetUp {
+                        Text(ICloudContainer.notSetUpMessage.localized)
+                    } else if sync.connection == nil && sync.icloud == .unavailable {
+                        Text(ICloudContainer.unavailableMessage.localized)
+                    } else {
+                        Text("Your games, battery saves and save states stay together on iPhone, iPad and Mac with the same Apple Account. Nothing to set up. Uses your iCloud storage. In iCloud Drive they're in the Kestrel folder, which iCloud for Windows shows too.")
+                    }
+                }
+            }
+            if sync.connection?.service == .folder && sync.icloud == .available {
+                Section {
+                    Button { confirmSwitch = true } label: { Label("Switch to iCloud (automatic)", systemImage: "icloud.fill") }
+                        .disabled(sync.isWorking || sync.checkingICloud)
+                } footer: {
+                    Text("Sync through Kestrel Lab's own iCloud folder, with nothing to choose on each device. Switch each of your devices. Your current folder isn't changed or deleted.")
                 }
             }
             if let connection = sync.connection {
@@ -59,9 +74,9 @@ struct CloudSyncView: View {
                 .disabled(sync.isWorking)
             } else {
                 Section {
-                    Button { pickFolder = true } label: { Label("Choose iCloud Drive folder", systemImage: "icloud") }
+                    Button { pickFolder = true } label: { Label("Choose a folder in Files", systemImage: "folder") }
                 } footer: {
-                    Text("Choose the same folder on each device. Kestrel Lab creates a Kestrel Lab Sync folder inside it. Other Files locations that allow folder access work here too.")
+                    Text("Choose the same folder on each device, in iCloud Drive or a provider such as Dropbox, OneDrive or Google Drive. Kestrel Lab creates a Kestrel Lab Sync folder inside it.")
                 }
                 Section {
                     ForEach([SyncService.google, .dropbox], id: \.self) { service in
@@ -95,6 +110,12 @@ struct CloudSyncView: View {
         .confirmationDialog("Disconnect this device from cloud sync?", isPresented: $confirmDisconnect) {
             Button("Disconnect", role: .destructive) { sync.disconnect() }
         }
+        .confirmationDialog("Switch this device to iCloud (automatic)?", isPresented: $confirmSwitch, titleVisibility: .visible) {
+            Button("Switch to iCloud") { sync.switchToICloud() }
+        } message: {
+            Text("This device uploads its games and saves to iCloud. Your current sync folder stays as it is; delete it yourself once all your devices have switched.")
+        }
+        .task { await sync.refreshICloud() }
         .alert(String(format: "Use %@ in Files".localized, folderService?.title ?? "a provider".localized),
                isPresented: Binding(get: { folderService != nil }, set: { if !$0 { folderService = nil } })) {
             Button("Choose folder") { pickFolder = true }
