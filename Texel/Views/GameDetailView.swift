@@ -1248,12 +1248,20 @@ private struct EqualColumns: Layout {
     }
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        let width = proposal.width ?? subviews.map { $0.sizeThatFits(.unspecified).width }.max().map {
-            $0 * CGFloat(max(columns, 1)) + spacing * CGFloat(max(columns - 1, 0))
-        } ?? 0
+        let width: CGFloat
+        if let proposed = proposal.width {
+            width = proposed
+        } else {
+            var widest: CGFloat = 0
+            for subview in subviews { widest = max(widest, subview.sizeThatFits(.unspecified).width) }
+            let count = CGFloat(max(columns, 1))
+            let gaps: CGFloat = spacing * CGFloat(max(columns - 1, 0))
+            width = widest * count + gaps
+        }
         let heights = rowHeights(cell: cellWidth(width), subviews: subviews)
-        let height = heights.reduce(0, +) + rowSpacing * CGFloat(max(heights.count - 1, 0))
-        return CGSize(width: width, height: height)
+        let total: CGFloat = heights.reduce(0, +)
+        let gaps: CGFloat = rowSpacing * CGFloat(max(heights.count - 1, 0))
+        return CGSize(width: width, height: total + gaps)
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
