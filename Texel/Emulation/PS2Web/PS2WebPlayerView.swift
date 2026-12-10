@@ -170,10 +170,16 @@ struct PS2WebPlayerView: View {
     @State private var showPauseSound = false
     @State private var menuIndex = 0
     @State private var menuHold: DispatchWorkItem?
+    /// The picture moved and zoomed from the menu's Adjust picture.
+    @State private var picture = PictureAdjuster()
 
     private enum MenuItem: Int, CaseIterable {
         case resume, musicSource, track, playback, brightness, sound, preferences, exit, touchControls, screenshot
+        case adjustPicture, resetPicture
     }
+
+    /// TV mode: the picture is on the TV and this device shows the controller panel.
+    private var onTV: Bool { ExternalGameDisplay.shared.connected && ExternalGameDisplay.shared.webPS2 === session }
 
     private var showsTouchPad: Bool {
         #if DEBUG
@@ -196,7 +202,10 @@ struct PS2WebPlayerView: View {
                                 onQuickAction: { action in
                                     if action == .controls { showControlSettings = true } else if action == .menu { toggleMenu() }
                                 },
-                                menu: toggleMenu) { _ in screen }
+                                menu: toggleMenu) { space in
+                    screen.pictureAdjustment(picture, space: space, landscape: geo.size.width > geo.size.height,
+                                             aspect: session.displayAspect, enabled: !onTV)
+                }
                     .disabled(showMenu)
             }
 
@@ -233,6 +242,12 @@ struct PS2WebPlayerView: View {
             }
 
             if showMenu { menu }
+            if picture.isEditing {
+                PictureAdjustOverlay(adjuster: picture) {
+                    pad.suppressNavigation = true
+                    session.setPaused(false)
+                }
+            }
             ExitConfirmationCard(confirmation: exitConfirmation, gameTitle: game.displayTitle, exit: exit)
         }
         .modifier(InGameControls(game: game, presented: $showControlSettings, supportsImports: false))
@@ -279,6 +294,12 @@ struct PS2WebPlayerView: View {
                     row(.touchControls, "Touch controls", "gamecontroller")
                     row(.screenshot, "Save screenshot", "camera")
                     if let screenshotStatus { Text(screenshotStatus.localized).font(.caption) }
+                    // Always listed: the controller's focus here is the item's position in MenuItem.
+                    HStack(spacing: 6) {
+                        row(.adjustPicture, "Adjust picture", "arrow.up.and.down.and.arrow.left.and.right")
+                        row(.resetPicture, "Reset picture", "arrow.uturn.backward")
+                    }
+                    .pauseTile(2)
                     Text("Use the game's own memory card saves on this PlayStation 2 core.")
                         .font(.caption).foregroundStyle(.white.opacity(0.6)).multilineTextAlignment(.center).padding(.top, 4)
                 }
@@ -316,6 +337,13 @@ struct PS2WebPlayerView: View {
                 screenshotStatus = await GameScreenshot.save(image)
             }
         case .exit: exit()
+        case .adjustPicture:
+            // The menu closes with the game still paused; the controller drives Adjust picture.
+            picture.begin()
+            showMenu = false
+            screenshotStatus = nil
+            pad.suppressNavigation = false
+        case .resetPicture: picture.resetAll()
         }
     }
 
@@ -332,6 +360,7 @@ struct PS2WebPlayerView: View {
         ExternalGameDisplay.shared.webPS2 = session
         library.markPlayed(game)
         session.input.mapping = mappings.active(for: game)
+        picture.load(game.id)
         session.start(disc: library.fileURL(for: game), aspect: GamePreferences.read(game.id).aspect.ratio)
         pad.suppressNavigation = true
         pad.push("player") { command in
