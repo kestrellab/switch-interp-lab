@@ -1,0 +1,306 @@
+diff --git a/src/Ryujinx.Audio.Backends.Apple/AppleHardwareDeviceSession.cs b/src/Ryujinx.Audio.Backends.Apple/AppleHardwareDeviceSession.cs
+index 80fa708..34e4741 100644
+--- a/src/Ryujinx.Audio.Backends.Apple/AppleHardwareDeviceSession.cs
++++ b/src/Ryujinx.Audio.Backends.Apple/AppleHardwareDeviceSession.cs
+@@ -78,6 +78,34 @@ namespace Ryujinx.Audio.Backends.Apple
+         private const int HealthCheckBuffers = 100;
+         private int _buffersSinceCheck;
+         private int _restarts;
++        // Kestrel Lab diagnostics, always on and only a few counters: what the output went through, written to
++        // kestrel-log.txt (KestrelLogFile keeps Notice lines) every 30 s when something happened, and once when the
++        // session closes. They tell a starved output (the game's audio came late or in bursts) from one the system
++        // stopped or reconfigured (restarts, a category, sample rate or route change).
++        private const long ReportMs = 30000;
++        private const long GapMs = 50;
++        private const long SessionStateMs = 5000;
++        private static int s_nextId;
++        private static readonly object s_sessionStateLock = new();
++        private static string s_sessionState;
++        private static long s_sessionStateChecked;
++        private static int s_sessionStateChecking;
++        private readonly int _id;
++        private readonly long _openedAt;
++        private long _reportedAt;
++        private long _lastQueuedAt;
++        // Window counters (since the last report), then the totals for the closing summary.
++        private int _dry;
++        private int _slowdowns;
++        private long _stretchedFrames;
++        private int _gaps;
++        private long _longestGap;
++        private int _restartsReported;
++        private int _dryTotal;
++        private int _slowdownsTotal;
++        private long _stretchedFramesTotal;
++        private int _gapsTotal;
++        private long _longestGapTotal;
+         private bool _started;
+         private bool _disposed;
+         private float _volume;
+@@ -102,6 +130,9 @@ namespace Ryujinx.Audio.Backends.Apple
+             _cushionFrames = requestedSampleRate * (ulong)s_cushionMs / 1000;
+             _starvingFrames = requestedSampleRate * 10 / 1000;
+             _stretchStartFrames = requestedSampleRate * 20 / 1000;
++            _id = Interlocked.Increment(ref s_nextId);
++            _openedAt = Environment.TickCount64;
++            _reportedAt = _openedAt;
+ 
+             try
+             {
+@@ -192,6 +223,17 @@ namespace Ryujinx.Audio.Backends.Apple
+ 
+                 AVFoundation.Release(buffer.NativeBuffer);
+ 
++                if (_stretching)
++                {
++                    Interlocked.Add(ref _stretchedFrames, (long)remainingSamples);
++                }
++
++                if (_started && _queuedBuffers.IsEmpty)
++                {
++                    // Nothing left for the speaker: it plays silence until the game's next buffer arrives.
++                    Interlocked.Increment(ref _dry);
++                }
++
+                 if (_timePitch != nint.Zero)
+                 {
+                     UpdateRate();
+@@ -233,6 +275,7 @@ namespace Ryujinx.Audio.Backends.Apple
+                 _rate = 1f;
+                 _appliedRate = 1f;
+                 _stretching = true;
++                Interlocked.Increment(ref _slowdowns);
+                 _stretchStart = Environment.TickCount64;
+                 _stretchCleared = _stretchStart;
+                 _slowReported = false;
+@@ -443,13 +486,127 @@ namespace Ryujinx.Audio.Backends.Apple
+             // Within the cushion this buffer already counts as played; let the audio system release it now.
+             _updateRequiredEvent.Set();
+ 
++            long now = Environment.TickCount64;
++            if (_started && _lastQueuedAt != 0)
++            {
++                long gap = now - _lastQueuedAt;
++                if (gap >= GapMs)
++                {
++                    _gaps++;
++                    _longestGap = Math.Max(_longestGap, gap);
++                }
++            }
++            _lastQueuedAt = now;
++
+             if (++_buffersSinceCheck >= HealthCheckBuffers)
+             {
+                 _buffersSinceCheck = 0;
+                 CheckOutput();
++                CheckSessionState(now);
++
++                if (now - _reportedAt >= ReportMs)
++                {
++                    Report(now, closing: false);
++                }
+             }
+         }
+ 
++        /// <summary>
++        /// Logs the audio session's category, sample rate, I/O buffer and output once, then each time they change
++        /// (Game sound in Silent Mode or Picture in Picture switching the category, headphones, Bluetooth, a call).
++        /// At most every 5 s for all sessions together, off the thread that queues audio: AVAudioSession's getters can
++        /// ask the media server.
++        /// </summary>
++        private static void CheckSessionState(long now)
++        {
++            if (now - Interlocked.Read(ref s_sessionStateChecked) < SessionStateMs ||
++                Interlocked.Exchange(ref s_sessionStateChecking, 1) != 0)
++            {
++                return;
++            }
++
++            Interlocked.Exchange(ref s_sessionStateChecked, now);
++            ThreadPool.UnsafeQueueUserWorkItem(_ =>
++            {
++                try
++                {
++                    string state = AVFoundation.AudioSessionState();
++                    if (state == null)
++                    {
++                        return;
++                    }
++
++                    lock (s_sessionStateLock)
++                    {
++                        if (state == s_sessionState)
++                        {
++                            return;
++                        }
++
++                        Logger.Notice.Print(LogClass.Audio, s_sessionState == null
++                            ? $"Texel audio: output {state}"
++                            : $"Texel audio: the output changed to {state}");
++                        s_sessionState = state;
++                    }
++                }
++                catch
++                {
++                    // Diagnostics must never stop the sound.
++                }
++                finally
++                {
++                    Volatile.Write(ref s_sessionStateChecking, 0);
++                }
++            }, null);
++        }
++
++        /// <summary>
++        /// Every 30 s on the thread that queues audio, when something happened in that time, and once at close: how
++        /// often the output ran dry, how many slowdowns (time stretch) began and how much audio was played stretched,
++        /// gaps of 50 ms or more between the game's buffers (the game's audio stalled), and restarts of a stopped output.
++        /// </summary>
++        private void Report(long now, bool closing)
++        {
++            int dry = Interlocked.Exchange(ref _dry, 0);
++            int slowdowns = Interlocked.Exchange(ref _slowdowns, 0);
++            long stretched = Interlocked.Exchange(ref _stretchedFrames, 0);
++            int gaps = _gaps;
++            long longestGap = _longestGap;
++            int restarts = Volatile.Read(ref _restarts);
++            int newRestarts = restarts - _restartsReported;
++            _gaps = 0;
++            _longestGap = 0;
++            _restartsReported = restarts;
++            _dryTotal += dry;
++            _slowdownsTotal += slowdowns;
++            _stretchedFramesTotal += stretched;
++            _gapsTotal += gaps;
++            _longestGapTotal = Math.Max(_longestGapTotal, longestGap);
++
++            long seconds = (now - _reportedAt) / 1000;
++            long at = (now - _openedAt) / 1000;
++            _reportedAt = now;
++
++            if (closing)
++            {
++                Logger.Notice.Print(LogClass.Audio,
++                    $"Texel audio {_id} ({RequestedSampleRate} Hz, {RequestedChannelCount} ch) closed after {at / 60}:{at % 60:D2}: " +
++                    $"ran dry {_dryTotal} times, {_slowdownsTotal} slowdowns ({_stretchedFramesTotal * 1000 / RequestedSampleRate} ms of audio stretched), " +
++                    $"{_gapsTotal} gaps of {GapMs} ms or more in the game's audio (longest {_longestGapTotal} ms), {restarts} output restarts");
++                return;
++            }
++
++            if (dry == 0 && slowdowns == 0 && gaps == 0 && newRestarts == 0)
++            {
++                return;
++            }
++
++            Logger.Notice.Print(LogClass.Audio,
++                $"Texel audio {_id} at {at / 60}:{at % 60:D2}, last {seconds} s: ran dry {dry} times, {slowdowns} slowdowns " +
++                $"({stretched * 1000 / RequestedSampleRate} ms of audio stretched), {gaps} gaps of {GapMs} ms or more in the game's audio " +
++                $"(longest {longestGap} ms), {newRestarts} output restarts");
++        }
++
+         public override void Start()
+         {
+             lock (_lock)
+@@ -461,7 +618,11 @@ namespace Ryujinx.Audio.Backends.Apple
+ 
+                 AVFoundation.Play(_playerNode);
+                 _started = true;
++                // A pause isn't a gap in the game's audio.
++                _lastQueuedAt = 0;
+             }
++
++            CheckSessionState(Environment.TickCount64);
+         }
+ 
+         public override void Stop()
+@@ -559,6 +720,15 @@ namespace Ryujinx.Audio.Backends.Apple
+         {
+             if (_driver.Unregister(this))
+             {
++                try
++                {
++                    Report(Environment.TickCount64, closing: true);
++                }
++                catch
++                {
++                    // Diagnostics must never stop the shutdown.
++                }
++
+                 ReleaseResources();
+             }
+             GC.SuppressFinalize(this);
+diff --git a/src/Ryujinx.Audio.Backends.Apple/Native/AVFoundation.cs b/src/Ryujinx.Audio.Backends.Apple/Native/AVFoundation.cs
+index 1304810..f5ca002 100644
+--- a/src/Ryujinx.Audio.Backends.Apple/Native/AVFoundation.cs
++++ b/src/Ryujinx.Audio.Backends.Apple/Native/AVFoundation.cs
+@@ -119,6 +119,70 @@ namespace Ryujinx.Audio.Backends.Apple.Native
+         [return: MarshalAs(UnmanagedType.I1)]
+         private static partial bool bool_objc_msgSend_out_nint(nint receiver, nint selector, out nint value);
+ 
++        [LibraryImport(ObjCRuntime, EntryPoint = "objc_msgSend")]
++        private static partial double double_objc_msgSend(nint receiver, nint selector);
++
++        [LibraryImport(ObjCRuntime)]
++        private static partial nint objc_autoreleasePoolPush();
++
++        [LibraryImport(ObjCRuntime)]
++        private static partial void objc_autoreleasePoolPop(nint pool);
++
++        /// <summary>
++        /// The app's audio session as the output sees it, for the log: category, sample rate, I/O buffer and the first
++        /// output port (Speaker, Headphones, BluetoothA2DPOutput, ...). Null where there is no AVAudioSession (macOS).
++        /// In its own autorelease pool: the engine's threads have none.
++        /// </summary>
++        internal static string AudioSessionState()
++        {
++            nint sessionClass = GetClass("AVAudioSession");
++            if (sessionClass == nint.Zero)
++            {
++                return null;
++            }
++
++            nint pool = objc_autoreleasePoolPush();
++            try
++            {
++                nint session = nint_objc_msgSend(sessionClass, GetSelector("sharedInstance"));
++                if (session == nint.Zero)
++                {
++                    return null;
++                }
++
++                string category = NSStringValue(nint_objc_msgSend(session, GetSelector("category")));
++                double sampleRate = double_objc_msgSend(session, GetSelector("sampleRate"));
++                double ioBuffer = double_objc_msgSend(session, GetSelector("IOBufferDuration"));
++                nint route = nint_objc_msgSend(session, GetSelector("currentRoute"));
++                nint outputs = route == nint.Zero ? nint.Zero : nint_objc_msgSend(route, GetSelector("outputs"));
++                nint first = outputs == nint.Zero ? nint.Zero : nint_objc_msgSend(outputs, GetSelector("firstObject"));
++                string port = first == nint.Zero ? "none" : NSStringValue(nint_objc_msgSend(first, GetSelector("portType")));
++
++                const string CategoryPrefix = "AVAudioSessionCategory";
++                if (category != null && category.StartsWith(CategoryPrefix, StringComparison.Ordinal))
++                {
++                    category = category[CategoryPrefix.Length..];
++                }
++
++                return $"category {category ?? "?"}, {sampleRate:F0} Hz, I/O buffer {ioBuffer * 1000:F1} ms, output {port ?? "?"}";
++            }
++            finally
++            {
++                objc_autoreleasePoolPop(pool);
++            }
++        }
++
++        private static string NSStringValue(nint value)
++        {
++            if (value == nint.Zero)
++            {
++                return null;
++            }
++
++            nint utf8 = nint_objc_msgSend(value, GetSelector("UTF8String"));
++            return utf8 == nint.Zero ? null : Marshal.PtrToStringUTF8(utf8);
++        }
++
+         internal static nint GetClass(string name)
+         {
+             return objc_getClass(name);
