@@ -310,35 +310,94 @@ final class EmulatorSession {
         return seats
     }
 
+    /// A controller was connected, disconnected or moved to another player (ControllerManager, on the main thread).
+    /// The change is handed to the emulation thread and made there between two frames: the main thread never waits
+    /// for the core (it used to take `coreLock` here, so a core stuck in a frame, or a long wait for the lock, froze
+    /// the whole app the moment a controller was plugged in). Before the core is loaded the seats are just kept.
     func updatePlayers(_ assigned: [GCController?], motionPlus: Bool, wiiController: WiiController = .nunchuk) {
         input.wiiController = wiiController
-        // Only mutate the roster between core frames (including hot-plug and pause).
-        guard let core else { seats = assigned; self.motionPlus = motionPlus; self.wiiController = wiiController; return }
-        let controllers = Self.fourControllerSeats(assigned)
-        withCore {
-            let previous = self.seats
-            let changedType = self.motionPlus != motionPlus || self.wiiController != wiiController
+        guard let core else {
+            seats = assigned
+            seatNames = assigned.map { seat in seat.map { $0.vendorName ?? "controller" } }
             self.motionPlus = motionPlus
             self.wiiController = wiiController
-            // The Classic Controller has a right stick of its own; with the Remote it aims the pointer.
-            let pointerStick = core.kind == .dolphin && self.input.system == .wii && wiiController != .classic
-            for player in [self.input] + self.additionalInputs {
-                player.wiiController = wiiController
-                player.stickDrivesPointer = pointerStick
+            return
+        }
+        let controllers = Self.fourControllerSeats(assigned)
+        // Read from the controllers here, on the main thread, so the emulation thread only swaps references.
+        let names: [String?] = controllers.map { seat in seat.map { $0.vendorName ?? "controller" } }
+        let vitaTouchpad = input.system == .vita ? VitaRearTouchpad(controller: controllers.first.flatMap { $0 }) : nil
+        // Weak: a change still queued when the game closes must not keep the closed core alive.
+        runBetweenFrames { [weak self, weak core] in
+            guard let self, let core, self.core === core, !self.stopFlag else { return }
+            self.applyPlayers(controllers, names: names, vitaTouchpad: vitaTouchpad, motionPlus: motionPlus,
+                              wiiController: wiiController, core: core)
+        }
+    }
+
+    /// Names of the controllers in `seats`, for the connect and disconnect notes. Emulation thread (or before it runs).
+    @ObservationIgnored private var seatNames: [String?] = []
+
+    /// `updatePlayers`, on the emulation thread between frames, with no other thread inside the core.
+    private func applyPlayers(_ controllers: [GCController?], names: [String?], vitaTouchpad: VitaRearTouchpad?,
+                              motionPlus: Bool, wiiController: WiiController, core: LibretroCore) {
+        let previous = seats
+        let previousNames = seatNames
+        let changedType = self.motionPlus != motionPlus || self.wiiController != wiiController
+        self.motionPlus = motionPlus
+        self.wiiController = wiiController
+        // The Classic Controller has a right stick of its own; with the Remote it aims the pointer.
+        let pointerStick = core.kind == .dolphin && input.system == .wii && wiiController != .classic
+        for player in [input] + additionalInputs {
+            player.wiiController = wiiController
+            player.stickDrivesPointer = pointerStick
+        }
+        seats = controllers
+        seatNames = names
+        if input.system == .vita, previous.first.flatMap({ $0 }) !== controllers.first.flatMap({ $0 }) {
+            input.bindVitaTouchpad(vitaTouchpad)
+        }
+        activeSecondaryPorts = (1..<playerCount).filter { controllers[$0] != nil }
+        for port in 1..<playerCount where previous[port] != nil && controllers[port] == nil {
+            additionalInputs[port - 1].releaseAll()
+            additionalInputs[port - 1].poll(nil)
+        }
+        for index in 0..<playerCount where changedType || previous[index] !== controllers[index] {
+            connectPort(index, core: core)
+        }
+        // Kestrel Lab diagnostics: each controller change during a game, so a freeze right after one shows in the log.
+        for index in 0..<controllers.count {
+            let before: GCController? = index < previous.count ? previous[index] : nil
+            guard before !== controllers[index] else { continue }
+            if before != nil {
+                let name = (index < previousNames.count ? previousNames[index] : nil) ?? "controller"
+                KestrelLog.write("\(diagnosticTime): controller disconnected: \(name), port \(index + 1); applied between frames")
             }
-            self.seats = controllers
-            if self.input.system == .vita, previous.first.flatMap({ $0 }) !== controllers.first.flatMap({ $0 }) {
-                self.input.bindVitaTouchpad(VitaRearTouchpad(controller: controllers.first.flatMap { $0 }))
-            }
-            self.activeSecondaryPorts = (1..<self.playerCount).filter { controllers[$0] != nil }
-            for port in 1..<self.playerCount where previous[port] != nil && controllers[port] == nil {
-                self.additionalInputs[port - 1].releaseAll()
-                self.additionalInputs[port - 1].poll(nil)
-            }
-            for index in 0..<self.playerCount where changedType || previous[index] !== controllers[index] {
-                self.connectPort(index, core: core)
+            if controllers[index] != nil {
+                KestrelLog.write("\(diagnosticTime): controller connected: \(names[index] ?? "controller"), port \(index + 1); applied between frames")
             }
         }
+    }
+
+    /// Runs `work` on the emulation thread between two frames, without waiting for it. For a core whose work stays on
+    /// that thread (OpenGL ES, Dolphin) it runs as it is; for the others it holds `coreLock`, as `withCore` does, so a
+    /// save state or cheat change from the main thread can't overlap it. The thread picks it up at the top of its next
+    /// loop, paused or not. Once a game has stopped, queued work does nothing (each job checks its core).
+    private func runBetweenFrames(_ work: @escaping () -> Void) {
+        let ownsCore = openGLHooks != nil || runsCoreWorkOnThread
+        let job: () -> Void = { [weak self] in
+            guard let self else { return }
+            if ownsCore {
+                work()
+            } else {
+                self.coreLock.lock()
+                work()
+                self.coreLock.unlock()
+            }
+        }
+        jobLock.lock()
+        if !threadExited { threadJobs.append(job) }
+        jobLock.unlock()
     }
 
     @ObservationIgnored private var phoneMotion = false
@@ -2005,11 +2064,25 @@ final class EmulatorSession {
         guard let core, !onlineLocked else { return false }
         return withCore {
             guard state.withUnsafeBytes({ core.unserialize($0.baseAddress, $0.count) }) else { return false }
+            if core.kind == .mesens { self.reconnectMesenSPorts(core) }
             self.audio.flush()
             if let frame { self.history.keep(through: frame) } else { self.history.clear() }
             self.rewindFrame = frame ?? 0
             self.lastHistoryFrame = self.rewindFrame
             return true
+        }
+    }
+
+    /// Mesen-S keeps which controller is in each port inside its states, and loading one (a save, a rewind) puts those
+    /// back, while its libretro side still holds what it was last told and ignores being told the same again. A state
+    /// from before a second controller was plugged in would leave that player without one. The connected ports are
+    /// unplugged and plugged in again, so they match the seats; Mesen-S makes the change at the end of the next frame.
+    /// Holding `coreLock` (inside `restore`). Player 1, which Mesen-S always has, is left alone.
+    private func reconnectMesenSPorts(_ core: LibretroCore) {
+        guard let setDevice = core.setControllerPortDevice, playerCount > 1 else { return }
+        for index in 1..<playerCount where index < seats.count && seats[index] != nil {
+            setDevice(UInt32(index), 0)
+            connectPort(index, core: core)
         }
     }
 
