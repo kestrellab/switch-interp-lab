@@ -798,18 +798,6 @@ A64_CC void a64_op_neon_2misc(A64State *s, const A64Op *op) {
             }
         }
         break;
-    case 23u: // FCVTAS (aux 0) / FCVTAU (aux 1): to nearest, ties away from zero
-        if (size == 0u) r = op->aux ? vreinterpretq_u8_u32(vcvtaq_u32_f32(vreinterpretq_f32_u8(a)))
-                                    : vreinterpretq_u8_s32(vcvtaq_s32_f32(vreinterpretq_f32_u8(a)));
-        else            r = op->aux ? vreinterpretq_u8_u64(vcvtaq_u64_f64(vreinterpretq_f64_u8(a)))
-                                    : vreinterpretq_u8_s64(vcvtaq_s64_f64(vreinterpretq_f64_u8(a)));
-        break;
-    case 24u: // FCVTPS (aux 0) / FCVTPU (aux 1): toward plus infinity
-        if (size == 0u) r = op->aux ? vreinterpretq_u8_u32(vcvtpq_u32_f32(vreinterpretq_f32_u8(a)))
-                                    : vreinterpretq_u8_s32(vcvtpq_s32_f32(vreinterpretq_f32_u8(a)));
-        else            r = op->aux ? vreinterpretq_u8_u64(vcvtpq_u64_f64(vreinterpretq_f64_u8(a)))
-                                    : vreinterpretq_u8_s64(vcvtpq_s64_f64(vreinterpretq_f64_u8(a)));
-        break;
     }
     a64_stq_u8(s, op->rd, r, Q);
 #else
@@ -2545,14 +2533,12 @@ bool a64_decode_neon(uint32_t insn, A64Op *op) {
             if (opc == 0x1Du) { kind = U ? 1u : 0u; out_sz = sz_fp; }       // SCVTF / UCVTF
             else if (opc == 0x1Au) { kind = U ? 5u : 4u; out_sz = sz_fp; }  // FCVTNU / FCVTNS
             else if (opc == 0x1Bu) { kind = U ? 7u : 6u; out_sz = sz_fp; }  // FCVTMU / FCVTMS
-            else if (opc == 0x1Cu) { kind = 23u; out_sz = sz_fp; aux = U; } // FCVTAU / FCVTAS
             else if (opc == 0x17u && !U && size == 1u) { kind = 11u; out_sz = 0u; }   // FCVTL / FCVTL2 (2S->2D)
             else if (opc == 0x16u && !U && size == 1u) { kind = 12u; out_sz = 0u; }   // FCVTN / FCVTN2 (2D->2S)
             else if (opc == 0x18u) { kind = 22u; out_sz = sz_fp; aux = U ? 4u : 0u; } // FRINTA / FRINTN
             else if (opc == 0x19u) { kind = 22u; out_sz = sz_fp; aux = U ? 6u : 2u; } // FRINTX / FRINTM
         } else {
             if (opc == 0x1Bu) { kind = U ? 3u : 2u; out_sz = sz_fp; }       // FCVTZU / FCVTZS
-            else if (opc == 0x1Au) { kind = 24u; out_sz = sz_fp; aux = U; } // FCVTPU / FCVTPS
             else if (opc == 0x0Cu) { kind = 20u; out_sz = sz_fp; aux = U ? 1u : 0u; } // FCMGE/GT #0
             else if (opc == 0x0Du) { kind = 20u; out_sz = sz_fp; aux = U ? 3u : 2u; } // FCMLE/EQ #0
             else if (opc == 0x0Eu && !U) { kind = 20u; out_sz = sz_fp; aux = 4u; }    // FCMLT #0
@@ -2598,7 +2584,7 @@ bool a64_decode_neon(uint32_t insn, A64Op *op) {
         }
         if (kind != 0xFFu) {
             // Check Q=0 validity for 64-bit elements
-            bool needs_q = (kind <= 10u || (kind >= 20u && kind <= 24u)) ? (out_sz == 1u)
+            bool needs_q = (kind <= 10u || kind == 20u || kind == 21u || kind == 22u) ? (out_sz == 1u)
                          : (kind == 14u || kind == 15u || kind == 19u) ? (out_sz == 3u) : false;
             if (needs_q && !Q) return false;
             op->handler = a64_op_neon_2misc;

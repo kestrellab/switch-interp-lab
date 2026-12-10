@@ -1522,15 +1522,6 @@ typedef struct { A64Handler first, second, both; } A64P16Row;
 static A64P16Row g_p16_hash[A64_P16_HASH_SIZE];
 static pthread_once_t g_p16_hash_once = PTHREAD_ONCE_INIT;
 
-// The home slot must use all A64_P16_HASH_BITS bits. a64_pair_slot gives only A64_PAIR_HASH_BITS (9): masked to 12
-// bits, every one of the ~1,700 rows started in the first 512 slots and they formed one solid run, so a lookup that
-// finds nothing (most adjacent pairs) walked ~1,400 rows. On the device that was ~2.4% of all guest-thread time in a
-// game that decodes a lot.
-static inline uint32_t a64_p16_slot(A64Handler a, A64Handler b) {
-    uint64_t k = (uint64_t)(uintptr_t)a * UINT64_C(0x9E3779B97F4A7C15) ^ (uint64_t)(uintptr_t)b * UINT64_C(0xC2B2AE3D27D4EB4F);
-    return (uint32_t)(k >> (64u - A64_P16_HASH_BITS));
-}
-
 static void a64_p16_hash_build(void) {
     static const A64P16Row pairs[] = {
 #define A64_P16_ROW_2(a, b) { a64_op_##a, a64_op_##b, a64_op_p16_##a##__##b },
@@ -1546,7 +1537,7 @@ static void a64_p16_hash_build(void) {
     };
     _Static_assert(sizeof(pairs) / sizeof(pairs[0]) * 2u <= A64_P16_HASH_SIZE, "16-byte pair hash table too small");
     for (uint32_t k = 0; k < sizeof(pairs) / sizeof(pairs[0]); k++) {
-        uint32_t i = a64_p16_slot(pairs[k].first, pairs[k].second);
+        uint32_t i = a64_pair_slot(pairs[k].first, pairs[k].second) & (A64_P16_HASH_SIZE - 1u);
         while (g_p16_hash[i].first) i = (i + 1u) & (A64_P16_HASH_SIZE - 1u);
         g_p16_hash[i] = pairs[k];
     }
@@ -1567,7 +1558,7 @@ static int a64_c16_form(const A64Op *rec, uint64_t page, A64Op *out) {
 static A64Handler a64_p16_match(const A64Op *first, const A64Op *second, uint64_t page) {
     pthread_once(&g_p16_hash_once, a64_p16_hash_build);
     A64Handler both = NULL;
-    for (uint32_t j = a64_p16_slot(first->handler, second->handler);;
+    for (uint32_t j = a64_pair_slot(first->handler, second->handler) & (A64_P16_HASH_SIZE - 1u);;
          j = (j + 1u) & (A64_P16_HASH_SIZE - 1u)) {
         const A64P16Row *row = &g_p16_hash[j];
         if (!row->first) break;
