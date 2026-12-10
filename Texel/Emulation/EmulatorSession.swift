@@ -480,6 +480,12 @@ final class EmulatorSession {
     @ObservationIgnored private var pictureWatch = PictureWatch()
     /// Software frames the main thread put on the display layers, counted against `pictureWatch.presented`.
     @ObservationIgnored private let shownFrames = OSAllocatedUnfairLock(initialState: 0)
+    /// Watches the emulation and main threads from its own timer, so a stall is noted even when this thread is stuck.
+    @ObservationIgnored private let watchdog = EmulationWatchdog()
+    /// Software frames handed to the main thread and not yet put up. Past `presentBacklog`, frames aren't queued, so a
+    /// main thread that stops answering doesn't pile up pictures until iOS ends the app for its memory.
+    @ObservationIgnored private let pendingPresents = OSAllocatedUnfairLock(initialState: 0)
+    private static let presentBacklog = 8
     /// Cheat codes the core was given when the game started or the cheats last changed, for the diagnostics.
     @ObservationIgnored private var cheatCodesOn = 0
     // jobLock protects the registered request. Only the emulation thread arms or consumes nextTextFrame.
@@ -981,6 +987,10 @@ final class EmulatorSession {
             stopFlag = false
             pauseFlag = false
             phase = .running
+            watchdog.start { [weak self] in
+                guard let self else { return (time: "?", context: "") }
+                return (time: self.diagnosticTime, context: self.watchdogContext)
+            }
             let thread = Thread { [weak self] in self?.runLoop() }
             thread.name = "texel.emulation"
             thread.qualityOfService = .userInteractive
@@ -1069,6 +1079,9 @@ final class EmulatorSession {
         retireTextFrame()
         if phoneMotion { WiiPhoneMotion.shared.configure(enabled: false) }
         guard let core else { return }
+        // Kestrel Lab diagnostics: a "closing" with no "closed" after it means closing waited for a core that never
+        // finished its frame; neither means the app ended without the game being closed.
+        KestrelLog.write("\(diagnosticTime): closing the game")
         ControllerRumble.shared.end()
         stopFlag = true
         if openGLHooks != nil {
@@ -1113,6 +1126,8 @@ final class EmulatorSession {
             NetplayLobby.shared.gameStopped(gameID)
         }
         if activeSession === self { activeSession = nil }
+        watchdog.stop()
+        KestrelLog.write("game closed")
         phase = .idle
     }
 
@@ -1170,8 +1185,10 @@ final class EmulatorSession {
             // Objects the frameworks autorelease on this thread (frames, input, Metal) are let go every frame; the thread's
             // own pool would otherwise keep them until the game closes.
             let carryOn = autoreleasepool { () -> Bool in
+                watchdog.mark(.queuedWork, newLoop: true)
                 runThreadJobs()
                 if pauseFlag {
+                    watchdog.mark(.paused)
                     Thread.sleep(forTimeInterval: 0.01)
                     next = CACurrentMediaTime()
                     // Keeps RetroAchievements' connection alive while the game is paused.
@@ -1180,7 +1197,9 @@ final class EmulatorSession {
                 }
                 let steps = speedFlag
                 let audioBefore = audio.totalFrames
+                watchdog.mark(.waitingForCore)
                 coreLock.lock()
+                watchdog.mark(.core)
                 if !stopFlag, let core {
                     if let engine = netplay {
                         // A match: the engine decides what runs (nothing, one frame, or a rollback and one frame).
@@ -1193,7 +1212,11 @@ final class EmulatorSession {
                         for step in 0..<steps {
                             presentFrame = step == steps - 1
                             core.run()
-                            if achievementsActive { kra_do_frame() }
+                            if achievementsActive {
+                                watchdog.mark(.achievements)
+                                kra_do_frame()
+                                watchdog.mark(.core)
+                            }
                         }
                     }
                     if let message = core.bootError?() {
@@ -1204,9 +1227,11 @@ final class EmulatorSession {
                 rewindFrame += steps
                 if !stopFlag, historyEnabled, !history.isUnavailable, rewindFrame - lastHistoryFrame >= historyInterval {
                     lastHistoryFrame = rewindFrame
+                    watchdog.mark(.rewind)
                     recordHistory()
                 }
                 coreLock.unlock()
+                watchdog.mark(.betweenFrames)
                 if bootFailure != nil { return false }
                 frameCount += steps
                 windowFrames += steps
@@ -1256,6 +1281,7 @@ final class EmulatorSession {
                 if pacesBySound && steps == 1 && netplay == nil { next += audio.pacingAdjustment(frameTime: 1 / fps) }
                 let wait = next - CACurrentMediaTime()
                 if wait > 0 {
+                    watchdog.mark(.sleeping)
                     Thread.sleep(forTimeInterval: wait)
                 } else if wait < -0.25 {
                     next = CACurrentMediaTime()
@@ -1264,6 +1290,7 @@ final class EmulatorSession {
             }
             if !carryOn { break }
         }
+        watchdog.mark(.stopped)
     }
 
     /// One shown frame with run-ahead, as RetroArch's single-instance mode: the real frame moves the game on with its
@@ -1596,8 +1623,18 @@ final class EmulatorSession {
         if GamePictureInPicture.shared.wantsFrame() {
             GamePictureInPicture.shared.offer(bytes, width: width, height: height, rgba: rgba, displayWidth: size.width)
         }
+        let queued = pendingPresents.withLock { (count: inout Int) -> Bool in
+            guard count < Self.presentBacklog else { return false }
+            count += 1
+            return true
+        }
+        guard queued else {
+            KestrelLog.once("present.backlog", "\(diagnosticTime): the main thread is \(Self.presentBacklog) frames behind; newer frames are skipped until it catches up · \(diagnosticContext)")
+            return
+        }
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
+            self.pendingPresents.withLock { $0 -= 1 }
             CATransaction.begin()
             CATransaction.setDisableActions(true)
             if self.input.system == .vita && !self.displayedVitaFrame { self.displayedVitaFrame = true }
@@ -1753,9 +1790,20 @@ final class EmulatorSession {
 
     /// The settings that change what runs each frame.
     private var diagnosticContext: String {
-        "run-ahead \(runAheadFrames) · speed \(speedFlag)x · rewind \(historyEnabled ? "on" : "off") · cheats \(cheatCodesOn)"
-            + " · achievements \(achievementsActive ? "on" : "off") · online \(netplay != nil ? "yes" : "no")"
-            + " · PiP auto \(GamePictureInPicture.automatic ? "on" : "off") · memory \(MemoryInfo.footprint >> 20) MiB"
+        let settings: String = "run-ahead \(runAheadFrames) · speed \(speedFlag)x · rewind \(historyEnabled ? "on" : "off") · cheats \(cheatCodesOn)"
+        let extras: String = " · achievements \(achievementsActive ? "on" : "off") · online \(netplay != nil ? "yes" : "no")"
+        let machine: String = " · PiP auto \(GamePictureInPicture.automatic ? "on" : "off") · memory \(MemoryInfo.footprint >> 20) MiB"
+        let thread: String = " · " + watchdog.lastSecondSummary
+        return settings + extras + machine + thread
+    }
+
+    /// The settings for the watchdog's notes. Read from the watchdog's queue, so only plain values (no objects).
+    private var watchdogContext: String {
+        let settings: String = "run-ahead \(runAheadFrames) · speed \(speedFlag)x · rewind \(historyEnabled ? "on" : "off") · cheats \(cheatCodesOn)"
+        let extras: String = " · achievements \(achievementsActive ? "on" : "off") · online \(onlineLocked ? "yes" : "no")"
+        let machine: String = " · PiP auto \(GamePictureInPicture.automatic ? "on" : "off") · memory \(MemoryInfo.footprint >> 20) MiB"
+        let thread: String = " · " + watchdog.lastSecondSummary
+        return settings + extras + machine + thread
     }
 
     /// A cheap fingerprint of a frame: up to about 4,000 of its pixels, spread over the whole picture.
