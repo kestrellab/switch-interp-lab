@@ -55,7 +55,7 @@ extension LibretroCore.Kind {
     /// core as the libretro pointer device.
     /// ScummVM's mouse is the finger too: a tap on the picture clicks there (Engines.optionDefaults).
     /// Numero's calculator keys are on its picture: a tap presses the key under the finger.
-    var usesPointer: Bool { self == .melonds || self == .desmume || self == .azahar || self == .dolphin || self == .vita || self == .scummvm || self == .numero }
+    var usesPointer: Bool { self == .melonds || self == .melondsDS || self == .desmume || self == .azahar || self == .dolphin || self == .vita || self == .scummvm || self == .numero }
 
     /// Where the core centres its pointer on the picture and how far half its range reaches. Measured for
     /// Dolphin on Super Mario Galaxy's file select: with the sensor bar "below the TV" the centre sits low
@@ -154,6 +154,9 @@ extension LibretroCore.Kind {
         case .melonds:
             return ["melonds_console_mode": "DS", "melonds_touch_mode": "Touch",
                     "melonds_screen_layout": "Top/Bottom", "melonds_use_fw_settings": "disabled"]
+        case .melondsDS:
+            // The Nintendo Wi-Fi options (network and DNS server) come from OnlinePlay.Launch.
+            return NintendoWFC.dsOptions(on: false)
         case .mupen:
             return ["mupen64plus-cpucore": "cached_interpreter", "mupen64plus-rsp-plugin": "hle",
                     "mupen64plus-rdp-plugin": "gliden64", "mupen64plus-ThreadedRenderer": "False",
@@ -416,6 +419,9 @@ final class CoreOptions {
         if key == "citra_large_screen_proportion", let value = layoutLock.withLock({ threeDSLayout }) {
             return value == DualScreenLayout.touchTopRightOption ? "1.50" : "2.00"
         }
+        // Nintendo Wi-Fi on the DS (NintendoWFC.dsOptions): always the app's values, never a stored choice, and the DNS
+        // server even when it isn't one of the few the core lists, so a DS game only ever asks the chosen community.
+        if key == "melonds_network_mode" || key == "melonds_firmware_wfc_dns", let forced = presets[key] { return forced }
         let option = options.first { $0.key == key }
         let own = netplay && !Netplay.isLocalOption(key) ? nil : UserDefaults.standard.string(forKey: "coreOption.\(key)")
         for candidate in [own, presets[key]] {
@@ -587,6 +593,9 @@ enum LibretroHost {
             guard let data else { return false }
             data.storeBytes(of: retro_rumble_interface(set_rumble_state: rumbleCallback), as: retro_rumble_interface.self)
             return true
+        case 38 where kind == .melondsDS: // RETRO_ENVIRONMENT_GET_USERNAME: this phone's id, for the DS's Wi-Fi MAC address
+            data?.storeBytes(of: NintendoWFC.dsUsernamePointer, as: UnsafePointer<CChar>?.self)
+            return data != nil
         case 38 where kind == .ppsspp: // RETRO_ENVIRONMENT_GET_USERNAME: the nickname for online play (OnlinePlay)
             guard let data, let name = OnlinePlay.pspNicknamePointer else { return false }
             data.storeBytes(of: name, as: UnsafePointer<CChar>?.self)

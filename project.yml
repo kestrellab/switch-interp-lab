@@ -147,6 +147,11 @@ targets:
       - framework: Cores/melonds_libretro.xcframework
         embed: true
         link: false
+      # melonDS DS, the DS core with Nintendo Wi-Fi (NintendoWFC.swift). Built by cores.yml with
+      # Tools/build_core_melondsds.sh.
+      - framework: Cores/melondsds_libretro.xcframework
+        embed: true
+        link: false
       - framework: Cores/mupen64plus_next_libretro.xcframework
         embed: true
         link: false

@@ -487,6 +487,9 @@ final class EmulatorSession {
     @ObservationIgnored private var nextTextFrame: ThreeDSTextFrameRequest?
     @ObservationIgnored private var pendingScreenshot: (done: DispatchSemaphore, pause: Bool)?
     @ObservationIgnored private var lastBatterySave = Data()
+    /// melonDS DS only: where the usual DS core keeps this game's save, copied in before the game starts and back
+    /// after every save (NintendoWFC.dsLegacySave).
+    @ObservationIgnored private var dsLegacySave: URL?
     @ObservationIgnored private(set) var frameCount = 0
     /// Quick-rewind snapshots captured between frames when the player has access.
     @ObservationIgnored let history = RewindHistory()
@@ -671,7 +674,9 @@ final class EmulatorSession {
         let stillPicture = false
         #endif
         // Consoles with more than one core use the one chosen in Game settings or Settings › Emulator cores (CoreChoice).
-        let chosenEngine = LibretroCore.Kind.forGame(game, file: fileURL)
+        var chosenEngine = LibretroCore.Kind.forGame(game, file: fileURL)
+        // A DS game with Nintendo Wi-Fi on plays on melonDS DS, the DS core with Wi-Fi (NintendoWFC).
+        if game.system == .nds && NintendoWFC.usesDSCore(game: game.id) { chosenEngine = LibretroCore.Kind.melondsDS }
         // Quake II's mission packs are builds of their own, picked in Game settings (ExtrasBatch.swift).
         let engine: LibretroCore.Kind? = game.system == .quake2 ? LibretroCore.Kind.quake2Pack(GamePreferences.read(game.id).computerModel) : chosenEngine
         guard let kind = stillPicture ? LibretroCore.Kind.mgba : engine else {
@@ -759,6 +764,7 @@ final class EmulatorSession {
                 PadSpec.arcadeButtons = ArcadeSets.set(named: name)?.buttons ?? 6
                 PadSpec.arcadeNeoGeo = ArcadeSets.runsOnNeoGeo(name)
             }
+            dsLegacySave = kind == .melondsDS ? NintendoWFC.dsLegacySave(launchURL: launchURL) : nil
             activeSession = self
             pictureWatch = PictureWatch()
             shownFrames.withLock { $0 = 0 }
@@ -1986,6 +1992,10 @@ final class EmulatorSession {
     }
 
     private func restoreBatterySave() {
+        // A DS game on melonDS DS continues from the save the usual DS core wrote.
+        if let legacy = dsLegacySave, let data = try? Data(contentsOf: legacy), !data.isEmpty {
+            try? data.write(to: SaveStateStore.batterySaveURL(for: gameID), options: .atomic)
+        }
         guard let core, let saved = try? Data(contentsOf: SaveStateStore.batterySaveURL(for: gameID)) else { return }
         let size = core.getMemorySize(0)
         guard size > 0, let pointer = core.getMemoryData(0) else { return }
@@ -1998,6 +2008,8 @@ final class EmulatorSession {
         // A cartridge that was never written is all 0xFF or all zero; nothing worth keeping.
         guard data.contains(where: { $0 != 0xFF }) && data.contains(where: { $0 != 0 }) else { return }
         try? data.write(to: SaveStateStore.batterySaveURL(for: gameID), options: .atomic)
+        // ...and the usual DS core finds it again offline.
+        if let legacy = dsLegacySave { try? data.write(to: legacy, options: .atomic) }
         lastBatterySave = data
     }
 

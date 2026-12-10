@@ -84,6 +84,8 @@ final class LibretroCore {
         case clownmdemu = "clownmdemu_libretro"
         case pcsx = "pcsx_rearmed_libretro"
         case melonds = "melonds_libretro"
+        /// Nintendo DS with Wi-Fi: melonDS DS, used only while Nintendo Wi-Fi is on for a DS game (NintendoWFC).
+        case melondsDS = "melondsds_libretro"
         case mupen = "mupen64plus_next_libretro"
         case flycast = "flycast_libretro"
         case mgba = "mgba_libretro"

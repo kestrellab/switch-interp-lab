@@ -19,6 +19,14 @@ struct OnlineSettingsView: View {
     @AppStorage(OnlinePlay.storageKey(.gamecube, "adapter")) private var gamecubeAdapter = OnlinePlay.Adapter.builtIn.rawValue
     @AppStorage(OnlinePlay.storageKey(.gamecube, "dns")) private var gamecubeDNS = ""
     @AppStorage(OnlinePlay.storageKey(.gamecube, "xlinkIP")) private var gamecubeXLinkIP = ""
+    @AppStorage(OnlinePlay.storageKey(.nds, "all")) private var dsAll = false
+    @AppStorage(OnlinePlay.storageKey(.wii, "all")) private var wiiAll = false
+    @AppStorage(NintendoWFC.serverKey) private var wfcServerID = NintendoWFC.defaultServerID
+    @State private var wfcServers = NintendoWFC.servers()
+    @State private var wfcInfo: NintendoWFC.Server?
+    @State private var wfcRefreshing = false
+    @State private var wfcMessage: String?
+    @State private var wfcConfirmReset = false
     /// The console waiting for the player to read the note about community servers.
     @State private var pending: OnlinePlay.Console?
 
@@ -31,6 +39,7 @@ struct OnlineSettingsView: View {
             pspSection
             switchSection
             gamecubeSection
+            wfcSection
             serversSection
         }
         .labelStyle(.tealIcon)
@@ -54,6 +63,8 @@ struct OnlineSettingsView: View {
             case .psp: pspAll
             case .nintendoSwitch: switchAll
             case .gamecube: gamecubeAll
+            case .nds: dsAll
+            case .wii: wiiAll
             }
         }, set: { on in
             if on && !noticeAccepted { pending = console } else { setAll(on, console) }
@@ -66,6 +77,8 @@ struct OnlineSettingsView: View {
         case .psp: pspAll = on
         case .nintendoSwitch: switchAll = on
         case .gamecube: gamecubeAll = on
+        case .nds: dsAll = on
+        case .wii: wiiAll = on
         }
     }
 
@@ -182,6 +195,129 @@ struct OnlineSettingsView: View {
         }
     }
 
+    // MARK: Nintendo Wi-Fi (DS & Wii)
+
+    /// The server in use: the stored choice, else WiiLink WFC, else the first.
+    private var wfcChosen: NintendoWFC.Server? {
+        wfcServers.first { $0.id == wfcServerID } ?? wfcServers.first { $0.id == NintendoWFC.defaultServerID } ?? wfcServers.first
+    }
+
+    private var wfcSection: some View {
+        Section {
+            Toggle(isOn: allBinding(.nds)) {
+                Text("Nintendo DS")
+                Text((NintendoWFC.dsCoreInstalled ? "For every DS game. A game's own setting wins."
+                      : "Not available in this version yet: it needs the DS core with Wi-Fi (melonDS DS).").localized)
+            }
+            .disabled(!NintendoWFC.dsCoreInstalled)
+            Toggle(isOn: allBinding(.wii)) {
+                Text("Wii")
+                Text((NintendoWFC.wiiCoreSupported ? "For every Wii game. A game's own setting wins."
+                      : "Not available in this version yet: it needs a newer Wii core.").localized)
+            }
+            .disabled(!NintendoWFC.wiiCoreSupported)
+            ForEach(wfcServers) { server in
+                wfcServerRow(server)
+            }
+            if wfcServers.isEmpty {
+                Text("No server list. Tap Refresh server list.").foregroundStyle(.secondary)
+            }
+            if let chosen = wfcChosen {
+                Text(wfcNote(for: chosen).localized).font(.footnote).foregroundStyle(.secondary)
+            }
+            Button {
+                refreshWFCServers()
+            } label: {
+                HStack {
+                    Text("Refresh server list")
+                    if wfcRefreshing { Spacer(); ProgressView() }
+                }
+            }
+            .disabled(wfcRefreshing)
+            if let wfcMessage {
+                Text(wfcMessage).font(.footnote).foregroundStyle(.secondary)
+            }
+            Button("Reset Nintendo Wi-Fi login", role: .destructive) { wfcConfirmReset = true }
+        } header: {
+            Text("Nintendo Wi-Fi (DS & Wii)")
+        } footer: {
+            Text("Nintendo closed its Nintendo Wi-Fi Connection in 2014. These community servers took its place, and Kestrel Lab only ever sends DS and Wii games to the one you pick, never to Nintendo. Every player you meet must use the same server. In the game, use its own Nintendo WFC menu.".localized)
+        }
+        .alert(Text(verbatim: wfcInfo?.name ?? ""), isPresented: Binding(get: { wfcInfo != nil }, set: { if !$0 { wfcInfo = nil } })) {
+            if let site = wfcInfo.flatMap({ URL(string: $0.site) }), wfcInfo?.site.isEmpty == false {
+                Link("Open website", destination: site)
+            }
+            Button("OK", role: .cancel) { wfcInfo = nil }
+        } message: {
+            Text(verbatim: wfcInfo.map { $0.info.localized + "\n\n" + String(format: "DNS server: %@".localized, $0.dns) } ?? "")
+        }
+        .confirmationDialog("Reset Nintendo Wi-Fi login?", isPresented: $wfcConfirmReset, titleVisibility: .visible) {
+            Button("Reset", role: .destructive) {
+                let removed = NintendoWFC.resetLoginData()
+                wfcMessage = (removed > 0 ? "The Nintendo Wi-Fi login is reset. The next connection makes a new one."
+                              : "There was no Nintendo Wi-Fi login to reset.").localized
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("This clears the Wi-Fi login the DS and the Wii keep for Nintendo Wi-Fi Connection. Your friend codes in every DS and Wii game are lost and your friends must add you again; some servers also treat you as a new player. Game saves stay. Do this when you change servers and a game won't connect.")
+        }
+    }
+
+    private func wfcServerRow(_ server: NintendoWFC.Server) -> some View {
+        HStack {
+            Button {
+                wfcServerID = server.id
+            } label: {
+                HStack {
+                    Image(systemName: wfcChosen?.id == server.id ? "largecircle.fill.circle" : "circle")
+                        .foregroundStyle(.tint)
+                    VStack(alignment: .leading) {
+                        Text(verbatim: server.name).foregroundStyle(.primary)
+                        Text(server.bestFor.localized).font(.footnote).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.borderless)
+            Button {
+                wfcInfo = server
+            } label: {
+                Image(systemName: "info.circle")
+            }
+            .buttonStyle(.borderless)
+            .accessibilityLabel(Text(String(format: "About %@".localized, server.name)))
+        }
+    }
+
+    private func wfcNote(for server: NintendoWFC.Server) -> String {
+        var parts: [String] = []
+        if !server.ds { parts.append("DS games can't use this server.") }
+        if server.patchesWiiGames {
+            parts.append("Wii: Mario Kart Wii and about 300 other Wii discs are patched with WiiLink's codes when they start.")
+        } else if server.wiiExperimental {
+            parts.append("Wii: only the DNS server is changed, which many Wii games need more than. For Mario Kart Wii, pick WiiLink WFC.")
+        } else {
+            parts.append("Wii games can't use this server.")
+        }
+        return parts.joined(separator: " ")
+    }
+
+    private func refreshWFCServers() {
+        wfcRefreshing = true
+        wfcMessage = nil
+        Task { @MainActor in
+            do {
+                let count = try await NintendoWFC.refresh()
+                wfcServers = NintendoWFC.servers()
+                wfcMessage = String(format: "Server list updated: %d servers.".localized, count)
+            } catch {
+                wfcMessage = (error as? LocalizedError)?.errorDescription ?? "Couldn't download the server list. The current list is kept.".localized
+            }
+            wfcRefreshing = false
+        }
+    }
+
     private var serversSection: some View {
         Section {
             Link("DCNet (Dreamcast)", destination: URL(string: "https://flyca.st/")!)
@@ -190,6 +326,9 @@ struct OnlineSettingsView: View {
             Link("Ryujinx LDN server status", destination: URL(string: "https://ldn.ryujinx.app/")!)
             Link("Schtserv rules (Phantasy Star Online)", destination: URL(string: "https://www.schtserv.com/forums/app.php/schtserv-server-rules")!)
             Link("XLink Kai disclaimer and privacy", destination: URL(string: "https://www.teamxlink.co.uk/disclaimer")!)
+            Link("Wiimmfi (DS and Wii)", destination: URL(string: "https://wiimmfi.de/")!)
+            Link("WiiLink WFC (DS and Wii)", destination: URL(string: "https://wfc.wiilink.ca/")!)
+            Link("PKMClassic (Pokémon DS)", destination: URL(string: "https://pkmnclassic.net/")!)
         } header: {
             Text("Servers and their rules")
         } footer: {
