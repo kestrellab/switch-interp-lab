@@ -1,132 +1,192 @@
 import SwiftUI
 
-/// What changed in this version, shown once on the first launch after an update (not on a fresh install, where there
-/// is nothing to compare with). Edit `items` and `version` for each release; the App Store notes in
-/// `Config/AppStoreRelease.md` say the same in more words.
+/// Everything Kestrel Lab adds on top of Texel (the list is in WhatsNewList.swift). Shown once on the first launch of
+/// each new build for players who used the app before (not on a fresh install, which gets the welcome tour), and again
+/// from Settings > What's New.
 enum WhatsNew {
-    struct Item: Identifiable {
-        let symbol: String
-        let title: String
-        let detail: String
-        var id: String { title }
+    /// The build last shown, from CFBundleVersion (each TestFlight build has a higher one).
+    private static let buildKey = "kestrel.whatsNew.lastSeenBuild"
+    /// Texel's own record (a version string). Onboarding and CloudSync read it to tell a returning player from a new
+    /// one, so it is still written.
+    private static let legacyKey = "whatsNew.lastShownVersion"
+
+    static var build: String {
+        Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? ""
     }
 
-    static let version = "1.0.6"
+    static var version: String {
+        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ""
+    }
 
-    static let items: [Item] = [
-        Item(symbol: "hand.tap.fill", title: "Hold buttons",
-             detail: "Tap a touch button once to keep it pressed and again to let go. Choose which buttons hold in a game's settings, under Controller."),
-        Item(symbol: "arrow.up.left.and.arrow.down.right", title: "Fit, Fill or Stretch with touch controls",
-             detail: "Choose how the picture fills the screen while the touch controls show, for every game in Settings or for one game in its settings."),
-        Item(symbol: "pencil", title: "Rename games",
-             detail: "Give a game your own name from its page or by pressing and holding it. Search and sorting use it; cover art and manuals still find the game. Settings can also hide names in the grid for covers only."),
-        Item(symbol: "speaker.wave.2.fill", title: "Game sound in Silent Mode",
-             detail: "Turn it on in Settings to hear games with the Ring/Silent switch on silent. Music from other apps keeps playing."),
-        Item(symbol: "gamecontroller.fill", title: "Better with controllers on iPad",
-             detail: "Controller buttons no longer open the game menu by accident, and the d-pad moves through the game menu as it is laid out."),
-        Item(symbol: "l.joystick.fill", title: "L3 and R3 on Switch touch controls",
-             detail: "Click the sticks in Switch games from the touch controls. On iPhone Duo, skins use the whole cover screen when it is folded."),
-        Item(symbol: "flask.fill", title: "New in Kestrel Labs",
-             detail: "Export and import saves for Switch, Wii, Wii U, PSP and Vita games as a zip, and slide your finger from one button to the next."),
-        Item(symbol: "wrench.and.screwdriver.fill", title: "Fixes",
-             detail: "Dreamcast games such as Crazy Taxi run at the right speed, and a game's page fits an iPhone held sideways."),
-    ]
-
-    private static let key = "whatsNew.lastShownVersion"
-
-    /// True once per version for players who already used Texel. A fresh install records the version silently.
+    /// True once per build for players who already used the app. A fresh install records the build silently.
+    /// Call `Onboarding.shouldShow` first: it reads the legacy record before this writes it.
     @MainActor
     static func shouldShow(hasGames: Bool, defaults: UserDefaults = .standard, arguments: [String] = ProcessInfo.processInfo.arguments) -> Bool {
         // Device and UI test launches go straight to their game or screen.
         let testHooks = ["-openGame", "-playPath", "-importInbox", "-installSystemFile", "-forceTouchPad", "-skipWhatsNew", "-showWhatsNew"]
         if arguments.contains("-showWhatsNew") { return true }
         if arguments.contains(where: testHooks.contains) { return false }
-        let shown = defaults.string(forKey: key)
-        if shown == version { return false }
-        if shown == nil && !hasGames {
-            defaults.set(version, forKey: key)
-            return false
+        let seen = defaults.string(forKey: buildKey)
+        if seen == build { return false }
+        if seen == nil {
+            // Someone who used Texel or an earlier Kestrel Lab build: games, the welcome tour done, or Texel's record.
+            let returning = hasGames || defaults.bool(forKey: "onboarding.done") || defaults.string(forKey: legacyKey) != nil
+            if !returning {
+                markShown(defaults: defaults)
+                return false
+            }
         }
         return true
     }
 
     static func markShown(defaults: UserDefaults = .standard) {
-        defaults.set(version, forKey: key)
+        defaults.set(build, forKey: buildKey)
+        defaults.set(version, forKey: legacyKey)
     }
 }
 
 struct WhatsNewSheet: View {
     @Environment(\.dismiss) private var dismiss
 
+    private var topics: [WhatsNew.Topic] { WhatsNew.orderedTopics }
+
+    private var firstFocusID: String? {
+        guard let topic = topics.first, !topic.items.isEmpty else { return nil }
+        return Self.focusID(topic, 0)
+    }
+
+    private static func focusID(_ topic: WhatsNew.Topic, _ index: Int) -> String {
+        "whatsNew.\(topic.id).\(index)"
+    }
+
+    private var subtitle: String {
+        let build = WhatsNew.build
+        let lead = "Everything Kestrel Lab adds on top of Texel. Lines marked New arrived in this build.".localized
+        guard !build.isEmpty else { return lead }
+        return lead + " " + String(format: "Version %@ (build %@).".localized, WhatsNew.version, build)
+    }
+
+    private func close() {
+        WhatsNew.markShown()
+        dismiss()
+    }
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 22) {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(String(format: "What's new in Kestrel Lab %@".localized, WhatsNew.version))
-                        .font(Theme.display(30))
-                        .foregroundStyle(Theme.brand)
-                    Text("Here's what changed in this update.")
-                        .font(.subheadline)
-                        .foregroundStyle(.white.opacity(0.7))
+                header
+                ForEach(topics) { topic in
+                    topicCard(topic)
                 }
-                .padding(.top, 28)
-
-                VStack(alignment: .leading, spacing: 18) {
-                    ForEach(WhatsNew.items) { item in
-                        HStack(alignment: .top, spacing: 14) {
-                            Image(systemName: item.symbol)
-                                .font(.system(size: 20, weight: .semibold))
-                                .foregroundStyle(Theme.v)
-                                .frame(width: 40, height: 40)
-                                .background(Theme.v.opacity(0.14), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                            VStack(alignment: .leading, spacing: 3) {
-                                Text(item.title.localized)
-                                    .font(.system(.headline, design: .rounded))
-                                    .foregroundStyle(.white)
-                                Text(item.detail.localized)
-                                    .font(.subheadline)
-                                    .foregroundStyle(.white.opacity(0.72))
-                                    .fixedSize(horizontal: false, vertical: true)
-                            }
-                        }
-                        .accessibilityElement(children: .combine)
-                    }
-                }
-                .padding(18)
-                .glassCard(cornerRadius: 22)
             }
             .padding(.horizontal, 22)
             .padding(.bottom, 12)
             .frame(maxWidth: 620, alignment: .leading)
             .frame(maxWidth: .infinity)
+            .padScrollTop()
+            .padScrollsToTop(Set([firstFocusID].compactMap { $0 }))
         }
         // The button sits in its own bar below the list, so the list scrolls up to it and never under it.
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            Button {
-                WhatsNew.markShown()
-                dismiss()
-            } label: {
-                Text("Continue")
-                    .font(.system(.headline, design: .rounded))
-                    .foregroundStyle(.white)
-                    .frame(maxWidth: 420, minHeight: 52)
-                    .background(Theme.brand, in: Capsule())
-            }
-            .accessibilityIdentifier("whatsNew.continue")
-            .padding(.horizontal, 22)
-            .padding(.top, 14)
-            .padding(.bottom, 10)
-            .frame(maxWidth: .infinity)
-            .background(Theme.graphite)
-            .overlay(alignment: .top) {
-                LinearGradient(colors: [Theme.graphite.opacity(0), Theme.graphite], startPoint: .top, endPoint: .bottom)
-                    .frame(height: 24)
-                    .offset(y: -24)
-                    .allowsHitTesting(false)
-            }
+            continueBar
         }
         .background(Theme.graphite.ignoresSafeArea())
         .preferredColorScheme(.dark)
+        // Controller: the d-pad or stick moves line by line (the list scrolls along), A or B closes.
+        .padFocusScope("whatsNew", initial: firstFocusID, back: { close() }, extra: { command in
+            guard command == .confirm else { return false }
+            close()
+            return true
+        })
         .onDisappear { WhatsNew.markShown() }
+    }
+
+    private var header: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("What's new in Kestrel Lab")
+                .font(Theme.display(30))
+                .foregroundStyle(Theme.brand)
+            Text(verbatim: subtitle)
+                .font(.subheadline)
+                .foregroundStyle(.white.opacity(0.7))
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(.top, 28)
+    }
+
+    private func topicCard(_ topic: WhatsNew.Topic) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 12) {
+                Image(systemName: topic.symbol)
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(Theme.v)
+                    .frame(width: 34, height: 34)
+                    .background(Theme.v.opacity(0.14), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                Text(topic.title.localized)
+                    .font(.system(.headline, design: .rounded))
+                    .foregroundStyle(.white)
+            }
+            .accessibilityAddTraits(.isHeader)
+            VStack(alignment: .leading, spacing: 8) {
+                ForEach(Array(topic.items.enumerated()), id: \.offset) { index, item in
+                    itemRow(item)
+                        .padFocusable(Self.focusID(topic, index), cornerRadius: 10) { close() }
+                }
+            }
+        }
+        .padding(18)
+        .glassCard(cornerRadius: 22)
+    }
+
+    private func itemRow(_ item: WhatsNew.Item) -> some View {
+        HStack(alignment: .top, spacing: 10) {
+            Circle()
+                .fill(Theme.v.opacity(0.8))
+                .frame(width: 6, height: 6)
+                .padding(.top, 7)
+            VStack(alignment: .leading, spacing: 4) {
+                if item.isNew {
+                    Text("NEW")
+                        .font(.system(size: 10, weight: .heavy, design: .rounded))
+                        .foregroundStyle(Theme.graphite)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(Theme.v, in: Capsule())
+                }
+                Text(item.text.localized)
+                    .font(.subheadline)
+                    .foregroundStyle(.white.opacity(0.85))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.vertical, 3)
+        .padding(.horizontal, 4)
+        .accessibilityElement(children: .combine)
+    }
+
+    private var continueBar: some View {
+        Button {
+            close()
+        } label: {
+            Text("Continue")
+                .font(.system(.headline, design: .rounded))
+                .foregroundStyle(.white)
+                .frame(maxWidth: 420, minHeight: 52)
+                .background(Theme.brand, in: Capsule())
+        }
+        .accessibilityIdentifier("whatsNew.continue")
+        .padFocusable("whatsNew.continue", cornerRadius: 26) { close() }
+        .padding(.horizontal, 22)
+        .padding(.top, 14)
+        .padding(.bottom, 10)
+        .frame(maxWidth: .infinity)
+        .background(Theme.graphite)
+        .overlay(alignment: .top) {
+            LinearGradient(colors: [Theme.graphite.opacity(0), Theme.graphite], startPoint: .top, endPoint: .bottom)
+                .frame(height: 24)
+                .offset(y: -24)
+                .allowsHitTesting(false)
+        }
     }
 }

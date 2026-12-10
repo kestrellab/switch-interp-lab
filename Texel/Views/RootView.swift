@@ -42,6 +42,8 @@ struct RootView: View {
     var body: some View {
         let _ = TexelObjects.shared = texelObjects
         @Bindable var app = app
+        // One-time alerts wait until What's New or the welcome tour has closed (an alert can't show over a sheet).
+        let holdAlerts = showWhatsNew || showOnboarding
 
         ZStack {
             AuroraBackground()
@@ -185,14 +187,15 @@ struct RootView: View {
             }
         }
         // Once, for a player who syncs through a chosen folder (CloudSync.attach): iCloud (automatic) is offered, never forced.
-        .alert("Switch Cloud Sync to iCloud?", isPresented: Binding(get: { cloudSync.offerICloud && !showArcadeChipAlert },
+        .alert("Switch Cloud Sync to iCloud?", isPresented: Binding(get: { cloudSync.offerICloud && !showArcadeChipAlert && !holdAlerts },
                                                                    set: { if !$0 { cloudSync.offerICloud = false } })) {
             Button("Switch to iCloud") { cloudSync.switchToICloud() }
             Button("Not now", role: .cancel) { cloudSync.declineICloudOffer() }
         } message: {
             Text("Kestrel Lab can now sync through its own iCloud folder, with nothing to choose on each device. Your current sync folder isn't changed. You can switch later in Settings › Cloud Sync.")
         }
-        .alert("Arcade ROM chips in your library", isPresented: $showArcadeChipAlert) {
+        .alert("Arcade ROM chips in your library", isPresented: Binding(get: { showArcadeChipAlert && !holdAlerts },
+                                                                       set: { showArcadeChipAlert = $0 })) {
             Button("Delete them", role: .destructive) {
                 arcadeChipSuspects.forEach { library.delete($0) }
                 arcadeChipSuspects = []
@@ -210,7 +213,7 @@ struct RootView: View {
                 builtHome = true
                 builtGrid = true
             }
-            // Once per version, after an update: what changed (WhatsNewSheet).
+            // Once per build, after an update: everything Kestrel Lab adds (WhatsNewSheet, list in WhatsNewList.swift).
             var screenshots = false
             #if DEBUG
             screenshots = ScreenshotMode.isOn

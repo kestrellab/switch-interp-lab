@@ -109,6 +109,7 @@ struct SettingsView: View {
     @AppStorage(TouchPicture.preferenceKey) private var touchPicture = TouchPicture.fit
     @AppStorage(LibraryDisplay.hideNamesKey) private var hideGameNames = false
     @State private var showOnboarding = false
+    @State private var showWhatsNew = false
 
     var body: some View {
         @Bindable var app = app
@@ -175,6 +176,8 @@ struct SettingsView: View {
                 Section {
                     Button { showOnboarding = true } label: { Label("Welcome tour", systemImage: "hand.wave") }
                         .accessibilityIdentifier("settings.welcomeTour")
+                    Button { showWhatsNew = true } label: { Label("What's New", systemImage: "sparkles") }
+                        .accessibilityIdentifier("settings.whatsNew")
                     NavigationLink { AddingGamesGuide() } label: { Label("Adding games", systemImage: "questionmark.circle") }
                         .accessibilityIdentifier("settings.addingGames")
                     NavigationLink { SystemFilesView() } label: { Label("System files", systemImage: "key") }
@@ -372,6 +375,7 @@ struct SettingsView: View {
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { app.showAddGames = true }
                 }
             }.texelEnvironment() }
+            .sheet(isPresented: $showWhatsNew) { Group { WhatsNewSheet() }.texelEnvironment() }
             .softScrollEdges()
             .accessibilityIdentifier("settings.form")
             .navigationTitle("Settings")
