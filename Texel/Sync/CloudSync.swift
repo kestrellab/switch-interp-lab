@@ -16,6 +16,11 @@ final class CloudSync {
     private(set) var status = ""
     private(set) var problem: String?
     private(set) var conflicts: [SyncConflict] = []
+    /// iCloud (automatic) on this device: nil until checked.
+    private(set) var icloud: ICloudContainer.Status?
+    private(set) var checkingICloud = false
+    /// Once, for a player who syncs through a chosen folder: offer to move to iCloud (automatic). Never switched silently.
+    var offerICloud = false
     @ObservationIgnored private weak var library: LibraryStore?
     @ObservationIgnored private var work: Task<Void, Never>?
     @ObservationIgnored private var scheduled: Task<Void, Never>?
@@ -23,6 +28,10 @@ final class CloudSync {
     @ObservationIgnored private var active = false
     @ObservationIgnored private var retry = false
     @ObservationIgnored private let signIn = CloudSignIn()
+    /// A first launch: no sync settings and nothing recorded by the onboarding or What's New.
+    @ObservationIgnored private var freshInstall = false
+    private static let defaultKey = "kestrel.icloudDefault.v1"
+    private static let offerKey = "kestrel.icloudOffer.v1"
 
     private struct Settings: Codable {
         var connection: SyncConnection?
@@ -35,7 +44,12 @@ final class CloudSync {
     }
 
     init() {
-        guard FileManager.default.fileExists(atPath: Self.settingsURL.path) else { return }
+        guard FileManager.default.fileExists(atPath: Self.settingsURL.path) else {
+            let defaults = UserDefaults.standard
+            freshInstall = !defaults.bool(forKey: Self.defaultKey) && !defaults.bool(forKey: "onboarding.done")
+                && defaults.string(forKey: "whatsNew.lastShownVersion") == nil
+            return
+        }
         do {
             let saved = try JSONDecoder().decode(Settings.self, from: Data(contentsOf: Self.settingsURL))
             connection = saved.connection
@@ -54,10 +68,33 @@ final class CloudSync {
         try JSONEncoder().encode(settings).write(to: Self.settingsURL, options: .atomic)
     }
 
-    func attach(_ library: LibraryStore) { self.library = library; schedule() }
+    func attach(_ library: LibraryStore) {
+        self.library = library
+        let fresh = freshInstall && library.games.isEmpty
+        freshInstall = false
+        schedule()
+        Task {
+            await refreshICloud()
+            if fresh {
+                // New installs sync through iCloud (automatic) when it's available. Otherwise the player chooses later.
+                UserDefaults.standard.set(true, forKey: Self.defaultKey)
+                if icloud == .available, connection == nil {
+                    do { try connect(SyncConnection(service: .icloud)) } catch { problem = error.localizedDescription }
+                }
+            } else if connection?.service == .folder, icloud == .available, players.isEmpty,
+                      !UserDefaults.standard.bool(forKey: Self.offerKey) {
+                offerICloud = true
+            }
+        }
+    }
     func foreground(_ value: Bool) {
         active = value
-        if value { schedule() } else { scheduled?.cancel(); work?.cancel() }
+        if value { schedule(); Task { await refreshICloud() } } else { scheduled?.cancel(); work?.cancel() }
+    }
+
+    /// Whether iCloud (automatic) can be used on this device right now.
+    func refreshICloud() async {
+        icloud = await ICloudContainer.check()
     }
 
     func beginPlaying(_ id: UUID) {
@@ -100,11 +137,46 @@ final class CloudSync {
 
     /// iCloud Sync: the same folder sync, in Kestrel Lab's own iCloud container, so there is no folder to choose.
     func connectICloud() {
-        guard FileManager.default.ubiquityIdentityToken != nil else {
-            problem = "Sign in to iCloud and turn on iCloud Drive in the Settings app, then try again."
-            return
+        guard !checkingICloud else { return }
+        checkingICloud = true
+        Task {
+            await refreshICloud()
+            checkingICloud = false
+            guard usableICloud() else { return }
+            do { try connect(SyncConnection(service: .icloud)) } catch { problem = error.localizedDescription }
         }
-        do { try connect(SyncConnection(service: .icloud)) } catch { problem = error.localizedDescription }
+    }
+
+    /// Moves a folder-sync player to iCloud (automatic). Games and saves stay on this device and in the old folder,
+    /// which the player can delete once every device has switched.
+    func switchToICloud() {
+        guard connection?.service == .folder, !checkingICloud else { return }
+        offerICloud = false
+        UserDefaults.standard.set(true, forKey: Self.offerKey)
+        checkingICloud = true
+        Task {
+            await refreshICloud()
+            checkingICloud = false
+            guard usableICloud() else { return }
+            guard work == nil else { problem = "Wait for the current sync to finish, then switch to iCloud."; return }
+            disconnect()
+            guard connection == nil else { return }
+            do { try connect(SyncConnection(service: .icloud)) } catch { problem = error.localizedDescription }
+        }
+    }
+
+    func declineICloudOffer() {
+        offerICloud = false
+        UserDefaults.standard.set(true, forKey: Self.offerKey)
+    }
+
+    private func usableICloud() -> Bool {
+        switch icloud {
+        case .available: return true
+        case .notSetUp: problem = ICloudContainer.notSetUpMessage
+        case .unavailable, nil: problem = ICloudContainer.unavailableMessage
+        }
+        return false
     }
 
     func connectAccount(_ service: SyncService) async {
@@ -159,19 +231,21 @@ final class CloudSync {
                 if retry { retry = false; schedule() }
             }
             do {
-                conflicts = try await Self.synchronize(connection, store: library, games: games, root: root, device: device,
-                                                       restore: restoreRemoved, choice: choice) { self.status = $0 }
+                let result = try await Self.synchronize(connection, store: library, games: games, root: root, device: device,
+                                                        restore: restoreRemoved, choice: choice) { self.status = $0 }
+                conflicts = result.conflicts
                 lastSync = Date()
                 try persist()
+                if let warning = result.warning { problem = warning }
             } catch {
-                if !Task.isCancelled { problem = error.localizedDescription }
+                if !Task.isCancelled { problem = ICloudContainer.explain(error).localizedDescription }
             }
         }
     }
 
     private nonisolated static func synchronize(_ connection: SyncConnection, store: LibraryStore, games: [Game], root: URL, device: String,
                                                 restore: Bool, choice: SyncChoice?,
-                                                status: @MainActor (String) -> Void) async throws -> [SyncConflict] {
+                                                status: @MainActor (String) -> Void) async throws -> (conflicts: [SyncConflict], warning: String?) {
         try SaveStateStore.finishWritesForSync()
         WiiUSession.finishWritesForSync()
         try Task.checkCancellation()
@@ -180,14 +254,15 @@ final class CloudSync {
             guard let bookmark = connection.bookmark else { throw SyncProblem("Reconnect your sync folder in Settings.") }
             storage = try FolderSyncStorage(bookmark: bookmark)
         } else if connection.service == .icloud {
-            // Looked up off the main thread: the first call can wait for iCloud to set the container up.
-            guard let container = FileManager.default.url(forUbiquityContainerIdentifier: nil) else {
-                throw SyncProblem("iCloud isn't available. Check that you're signed in to iCloud with iCloud Drive on.")
-            }
-            storage = FolderSyncStorage(directory: container.appendingPathComponent("Documents", isDirectory: true))
+            // Looked up off the main thread: the first call can wait for iCloud to set the container up. The same
+            // container and Documents/Kestrel Lab Sync folder as the first iCloud Sync builds, so nothing moves.
+            guard ICloudContainer.signedIn else { throw SyncProblem(ICloudContainer.unavailableMessage) }
+            guard let documents = ICloudContainer.documents() else { throw SyncProblem(ICloudContainer.notSetUpMessage) }
+            storage = ICloudSyncStorage(documents: documents)
         } else { storage = AccountSyncStorage(connection) }
         let disk = try SyncDisk(support: .applicationSupportDirectory, games: root, writer: connection.id)
         let engine = SyncEngine(storage: storage, disk: disk, writer: connection.id, deviceName: device)
-        return try await engine.run(store: store, games: games, restoreRemoved: restore, choice: choice, status: status)
+        let conflicts = try await engine.run(store: store, games: games, restoreRemoved: restore, choice: choice, status: status)
+        return (conflicts, (storage as? ICloudSyncStorage)?.warning)
     }
 }

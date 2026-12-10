@@ -17,7 +17,7 @@ protocol SyncStorage {
 final class FolderSyncStorage: SyncStorage {
     private let parent: URL
     private let scoped: Bool
-    private var root: URL { parent.lastPathComponent == "Kestrel Lab Sync" ? parent : parent.appendingPathComponent("Kestrel Lab Sync", isDirectory: true) }
+    var root: URL { parent.lastPathComponent == "Kestrel Lab Sync" ? parent : parent.appendingPathComponent("Kestrel Lab Sync", isDirectory: true) }
     private let fm = FileManager.default
 
     init(bookmark: Data) throws {

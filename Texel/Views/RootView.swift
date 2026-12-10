@@ -184,6 +184,14 @@ struct RootView: View {
                 showArcadeChipAlert = true
             }
         }
+        // Once, for a player who syncs through a chosen folder (CloudSync.attach): iCloud (automatic) is offered, never forced.
+        .alert("Switch Cloud Sync to iCloud?", isPresented: Binding(get: { cloudSync.offerICloud && !showArcadeChipAlert },
+                                                                   set: { if !$0 { cloudSync.offerICloud = false } })) {
+            Button("Switch to iCloud") { cloudSync.switchToICloud() }
+            Button("Not now", role: .cancel) { cloudSync.declineICloudOffer() }
+        } message: {
+            Text("Kestrel Lab can now sync through its own iCloud folder, with nothing to choose on each device. Your current sync folder isn't changed. You can switch later in Settings › Cloud Sync.")
+        }
         .alert("Arcade ROM chips in your library", isPresented: $showArcadeChipAlert) {
             Button("Delete them", role: .destructive) {
                 arcadeChipSuspects.forEach { library.delete($0) }
