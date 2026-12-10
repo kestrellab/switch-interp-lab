@@ -31,6 +31,9 @@ struct PadStyle: Identifiable, Equatable {
     var stick: Color = Color(hex: 0x3A3C44)
     /// Gaming-handheld lights: a rainbow ring round each stick that turns slowly and breathes.
     var rgbLights = false
+    /// Brushed-metal shell (the Kestrel colors' Gold Leaf, Silver and Gunmetal): a fine horizontal grain and a soft band
+    /// of reflected light, drawn by `ConsoleShellArtwork`.
+    var metallic = false
 
     /// The console's own buttons in white plastic with grey letters, for the full-screen overlay's White look.
     func whiteButtons(for system: GameSystem) -> PadStyle {
@@ -38,7 +41,7 @@ struct PadStyle: Identifiable, Equatable {
         let white = Color(hex: 0xF3F4F6), ink = Color(hex: 0x7E838D)
         s.dpad = Color(hex: 0xEEEFF2); s.face = white; s.faceText = ink
         s.key = white; s.keyText = ink; s.stick = Color(hex: 0xF4F5F7)
-        s.translucentResin = false; s.rgbLights = false
+        s.translucentResin = false; s.rgbLights = false; s.metallic = false
         // Every face button white too, whatever colour the console gave it.
         s.faceFill = [:]; s.faceInk = [:]
         for face in PadSpec.spec(for: system).faces { s.faceFill[face.label] = white; s.faceInk[face.label] = ink }
@@ -588,6 +591,110 @@ struct PadStyle: Identifiable, Equatable {
             let keepsLegacy: Set<GameSystem> = [.nes, .snes, .gamecube, .psp, .nds, .n3ds, .wiiu]
             return [original] + variants + solid + crystal.map { finish($0, clear: true) }
                 + (keepsLegacy.contains(system) ? legacy.map { themed($0, on: original, system: system) } : [])
+        }
+    }
+}
+
+// MARK: - Kestrel colors
+
+extension PadStyle {
+    /// One of the Kestrel colors: a shell (two-stop, top to bottom), the buttons, and the ink printed on the shell.
+    private struct KestrelColor {
+        let id: String
+        let name: String
+        let light: UInt32
+        let deep: UInt32
+        var dpad: UInt32
+        var face: UInt32
+        var faceText: UInt32
+        /// Ink for names printed on the shell (Select, Start, shoulders); chosen to read at both ends of the gradient.
+        var label: UInt32
+        var stick: UInt32? = nil
+        /// Two-tone gradients split across the Switch's Joy-Con: the left one in the first colour, the right in the second.
+        var pair = false
+        var metallic = false
+        var resin = false
+    }
+
+    private static let kestrelPalette: [KestrelColor] = [
+        // Two-tone gradients.
+        KestrelColor(id: "kc-wing", name: "Kestrel Wing", light: 0x46E3CC, deep: 0x8466F2,
+                     dpad: 0x251650, face: 0x5534C4, faceText: 0xF1ECFF, label: 0x170E3A, pair: true),
+        KestrelColor(id: "kc-ember", name: "Ember", light: 0xFFB347, deep: 0xE2476F,
+                     dpad: 0x3A1324, face: 0xFFF0DA, faceText: 0x7A1E36, label: 0x3A0E1E, pair: true),
+        KestrelColor(id: "kc-lagoon", name: "Lagoon", light: 0x6AD4F7, deep: 0x3F74E0,
+                     dpad: 0x0C1D3F, face: 0x0F2553, faceText: 0xA9E8FF, label: 0x0A1838, pair: true),
+        KestrelColor(id: "kc-berry", name: "Berry Fizz", light: 0xF27BB0, deep: 0xA052C4,
+                     dpad: 0x37103F, face: 0xFFE2EF, faceText: 0x6A2386, label: 0x2A0A33, pair: true),
+        KestrelColor(id: "kc-mint", name: "Mint Chip", light: 0xBDF5DC, deep: 0x52C7A2,
+                     dpad: 0x2D201B, face: 0x3A2A23, faceText: 0xCDF7E5, label: 0x123A2E),
+        // Neon.
+        KestrelColor(id: "kc-hivis", name: "Hi-Vis", light: 0xDDFF45, deep: 0x86CC24,
+                     dpad: 0x141619, face: 0x15171A, faceText: 0xD9FF3B, label: 0x15200A),
+        // Metallics.
+        KestrelColor(id: "kc-gold", name: "Gold Leaf", light: 0xF4D88E, deep: 0xB58D3E,
+                     dpad: 0x1D1911, face: 0x17150F, faceText: 0xEBCB72, label: 0x2A1F0A, metallic: true),
+        KestrelColor(id: "kc-silver", name: "Silver", light: 0xF0F2F6, deep: 0x9AA1AC,
+                     dpad: 0x2A2D34, face: 0x2B2E35, faceText: 0xE8EBF0, label: 0x1E2128, metallic: true),
+        KestrelColor(id: "kc-gunmetal", name: "Gunmetal", light: 0x5E6570, deep: 0x22262D,
+                     dpad: 0x111317, face: 0x14161A, faceText: 0x2EE6C5, label: 0xE8EBF0, metallic: true),
+        // Translucent plastics.
+        KestrelColor(id: "kc-glow", name: "Glow in the Dark", light: 0xD4FBB6, deep: 0x7CCB5C,
+                     dpad: 0x8CCB70, face: 0xB2E894, faceText: 0x1E4A1B, label: 0x173D15, stick: 0x9AD67E, resin: true),
+        KestrelColor(id: "kc-atomic", name: "Atomic Violet", light: 0x8A55DA, deep: 0x3E1A80,
+                     dpad: 0x2C2240, face: 0x372A52, faceText: 0xEBE0FF, label: 0xF4F0FF, resin: true),
+        KestrelColor(id: "kc-glacier", name: "Glacier", light: 0xA6E1F8, deep: 0x3D93CC,
+                     dpad: 0x1D5A85, face: 0xEAF8FF, faceText: 0x1A5480, label: 0x0C2D47, resin: true),
+    ]
+
+    /// The Kestrel colors: finishes laid over each console's own drawn controller, so every system gets them. Their ids
+    /// start with "kc-", apart from every other built-in skin's.
+    static func kestrelColors(for system: GameSystem) -> [PadStyle] {
+        let original = original(for: system)
+        let spec = PadSpec.spec(for: system)
+        func hex(_ value: UInt32) -> Color { Color(hex: value) }
+        /// Letters that read on a cap of this colour: a deep shade of it on pale caps, a pale one on dark caps.
+        func ink(on cap: Color) -> Color { cap.luminance > 0.55 ? cap.mix(with: .black, by: 0.72) : cap.mix(with: .white, by: 0.88) }
+        return kestrelPalette.map { (color: KestrelColor) -> PadStyle in
+            var style = original
+            style.id = color.id
+            style.name = color.name
+            let light = hex(color.light), deep = hex(color.deep)
+            style.shell = [light, deep]
+            style.rightShell = nil
+            if system == .nintendoSwitch && color.pair {
+                // Each Joy-Con in one end of the gradient, as the two-colour Joy-Con pairs come.
+                style.shell = [light, light.mix(with: deep, by: 0.25)]
+                style.rightShell = [deep.mix(with: light, by: 0.25), deep]
+            }
+            style.translucentResin = color.resin
+            style.metallic = color.metallic
+            style.rgbLights = false
+            style.gradientFaces = false
+            // Letters sit on the caps, in an ink picked for the cap, rather than printed on a shell whose colour changes.
+            style.labelsOutside = false
+            let dpad = hex(color.dpad), face = hex(color.face), text = hex(color.faceText)
+            style.dpad = dpad
+            style.face = face; style.faceText = text
+            style.key = dpad; style.keyText = ink(on: dpad)
+            style.stick = color.stick.map(hex) ?? dpad
+            style.label = hex(color.label)
+            // Every face button in the finish's colour, whatever colours the console's own buttons had.
+            style.faceFill = [:]; style.faceInk = [:]
+            for button in spec.faces {
+                style.faceFill[button.label] = face
+                // PlayStation shapes keep their own colours on dark caps, where they read; on lighter caps they take the
+                // finish's ink.
+                if button.symbol != nil, button.text != nil, face.luminance < 0.3 { continue }
+                style.faceInk[button.label] = text
+            }
+            if system == .snes {
+                // Two tones, as on the Super NES pad: X and Y paler, A and B deeper, each with letters that read on it.
+                let pale = face.mix(with: .white, by: 0.35), dark = face.mix(with: .black, by: 0.22)
+                for label in ["X", "Y"] { style.faceFill[label] = pale; style.faceInk[label] = ink(on: pale) }
+                for label in ["A", "B"] { style.faceFill[label] = dark; style.faceInk[label] = ink(on: dark) }
+            }
+            return style
         }
     }
 }

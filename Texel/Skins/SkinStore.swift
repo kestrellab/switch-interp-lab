@@ -57,7 +57,8 @@ final class SkinStore {
     func selection(for system: GameSystem) -> String {
         _ = revision
         let saved = UserDefaults.standard.string(forKey: key(system)) ?? "builtin:original"
-        if system == .gb, saved.hasPrefix("builtin:") { return "builtin:original" }
+        // The Game Boy keeps its original housing, except for the Kestrel colors, which are new and opt-in.
+        if system == .gb, saved.hasPrefix("builtin:"), !saved.hasPrefix("builtin:kc-") { return "builtin:original" }
         return saved
     }
 
@@ -144,6 +145,7 @@ final class SkinStore {
         let id = selection(for: system).replacingOccurrences(of: "builtin:", with: "")
         // Anything unknown, including an imported skin with no layout for this orientation, uses the original.
         let style = PadStyle.choices(for: system).first { $0.id == id }
+            ?? PadStyle.kestrelColors(for: system).first { $0.id == id }
             ?? PadStyle.legacy.first { $0.id == id }.map { PadStyle.themed($0, on: .original(for: system), system: system) }
         return style ?? .original(for: system)
     }

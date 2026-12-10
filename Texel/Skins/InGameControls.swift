@@ -152,6 +152,9 @@ struct InGameControls: ViewModifier {
                                     ForEach(PadStyle.choices(for: game.system)) { style in
                                         Text(style.name.localized).tag("builtin:" + style.id)
                                     }
+                                    ForEach(PadStyle.kestrelColors(for: game.system)) { style in
+                                        Text(style.name.localized).tag("builtin:" + style.id)
+                                    }
                                     if supportsImports {
                                         ForEach(skins.skins(for: game.system)) { skin in Text(skin.name).tag("import:" + skin.id) }
                                     }

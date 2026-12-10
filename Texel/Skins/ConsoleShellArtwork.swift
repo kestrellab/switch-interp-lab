@@ -20,7 +20,7 @@ enum ConsoleShellArtwork {
         let system = layout.system
         let separatePad = [.nes, .snes, .genesis, .n64, .gamecube, .wii].contains(system)
         let colors = style.shell ?? [.gray, .black]
-        let finish: Finish = style.translucentResin ? .resin : .matte
+        let finish: Finish = style.translucentResin ? .resin : (style.metallic ? .metal : .matte)
 
         // The shell piece that holds the display, and its top corner radius, so the bezel can stay inside it.
         var holder = bounds
@@ -573,7 +573,7 @@ enum ConsoleShellArtwork {
         }
     }
 
-    enum Finish { case matte, gloss, resin }
+    enum Finish { case matte, gloss, resin, metal }
 
     /// One molded half of a housing: its body colour, the roll of its edges, its texture and, for clear plastic, what
     /// can be seen through it.
@@ -604,8 +604,10 @@ enum ConsoleShellArtwork {
             sheen.translateBy(x: rect.minX + w * 0.34, y: rect.minY + h * 0.16)
             sheen.scaleBy(x: 1, y: min(1, h / w) * 0.9)
             let reach = max(w, h) * 0.62
+            let matteSheen = Double(0.14 + (1 - lum) * 0.05)
+            let sheenAlpha: Double = finish == .gloss ? (lum < 0.3 ? 0.09 : 0.30) : (finish == .metal ? 0.20 : matteSheen)
             sheen.fill(Path(ellipseIn: CGRect(x: -reach * 1.6, y: -reach * 1.6, width: reach * 3.2, height: reach * 3.2)),
-                       with: .radialGradient(Gradient(colors: [.white.opacity(finish == .gloss ? (lum < 0.3 ? 0.09 : 0.30) : 0.14 + (1 - lum) * 0.05), .clear]),
+                       with: .radialGradient(Gradient(colors: [.white.opacity(sheenAlpha), .clear]),
                                              center: .zero, startRadius: 0, endRadius: reach))
             if finish == .gloss {
                 // A sharp mirror reflection across the upper left, as on lacquered plastic.
@@ -617,6 +619,16 @@ enum ConsoleShellArtwork {
                 band.closeSubpath()
                 inside.fill(band, with: .linearGradient(Gradient(colors: [.white.opacity(lum < 0.3 ? 0.13 : 0.08), .white.opacity(0.02)]),
                                                         startPoint: CGPoint(x: rect.midX, y: rect.minY), endPoint: CGPoint(x: rect.midX, y: rect.maxY)))
+            }
+            if finish == .metal {
+                // Brushed metal: a fine horizontal grain, and the light caught as a soft band across the upper part with
+                // a faint dark one below it, as on anodised aluminium.
+                if let brushed { inside.fill(path, with: .tiledImage(brushed, scale: 1 / 3)) }
+                inside.fill(path, with: .linearGradient(
+                    Gradient(stops: [.init(color: .clear, location: 0.10), .init(color: .white.opacity(0.24), location: 0.28),
+                                     .init(color: .clear, location: 0.46), .init(color: .black.opacity(0.10), location: 0.76),
+                                     .init(color: .clear, location: 1)]),
+                    startPoint: CGPoint(x: rect.midX, y: rect.minY), endPoint: CGPoint(x: rect.midX, y: rect.maxY)))
             }
             // The Mega Drive pad and the Wii Remote are smooth satin plastic, with no grain.
             if finish == .matte, layout.system != .genesis, layout.system != .wii, let grain {
@@ -669,6 +681,33 @@ enum ConsoleShellArtwork {
         }
         guard let provider = CGDataProvider(data: Data(bytes) as CFData),
               let cg = CGImage(width: side, height: side, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: side * 4,
+                               space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue),
+                               provider: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent) else { return nil }
+        return Image(decorative: cg, scale: 1)
+    }()
+
+    /// Brushed-metal texture: faint streaks that run the full width of the tile, each row a little lighter or darker.
+    private static let brushed: Image? = {
+        let width = 192, height = 96
+        var rng = Noise(seed: 211)
+        var bytes = [UInt8](repeating: 0, count: width * height * 4)
+        for y in 0..<height {
+            let row = Double(rng.unit()) - 0.5
+            let phase = Double(rng.unit()) * 2 * Double.pi
+            for x in 0..<width {
+                // Two whole waves across the tile, so it wraps without a seam.
+                let drift = sin(Double(x) / Double(width) * 4 * Double.pi + phase) * 0.3
+                let value = row * (1.2 + drift) + (Double(rng.unit()) - 0.5) * 0.22
+                let alpha = min(1, abs(value)) * 0.11
+                let tone: Double = value > 0 ? 1 : 0
+                let i = (y * width + x) * 4
+                let a = UInt8(alpha * 255)
+                let t = UInt8(tone * alpha * 255)
+                bytes[i] = t; bytes[i + 1] = t; bytes[i + 2] = t; bytes[i + 3] = a
+            }
+        }
+        guard let provider = CGDataProvider(data: Data(bytes) as CFData),
+              let cg = CGImage(width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: width * 4,
                                space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue),
                                provider: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent) else { return nil }
         return Image(decorative: cg, scale: 1)

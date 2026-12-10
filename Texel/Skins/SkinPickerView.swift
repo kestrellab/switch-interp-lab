@@ -44,29 +44,15 @@ struct SkinPickerView: View {
                 }
                 .pickerStyle(.segmented)
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 158), spacing: 12)], spacing: 12) {
-                    ForEach(PadStyle.choices(for: system)) { style in
-                        tile(
-                            title: style.name,
-                            selected: skins.selection(for: system) == "builtin:\(style.id)"
-                        ) {
-                            ZStack {
-                                Color.black
-                                if style.usesButtonColors {
-                                    ConsoleSkinPreview(system: system, style: style, presentation: landscapePreview ? .landscape : .portrait)
-                                        .padding(5)
-                                } else {
-                                    let width: CGFloat = landscapePreview ? 650 : 350
-                                    SkinnedPad(input: preview, style: style, system: system, compact: landscapePreview)
-                                        .frame(width: width, height: 340)
-                                        .scaleEffect(140 / width)
-                                        .frame(width: 140, height: 340 * 140 / width)
-                                        .allowsHitTesting(false)
-                                }
-                            }
-                        } action: {
-                            skins.select("builtin:\(style.id)", for: system)
-                        }
-                    }
+                    ForEach(PadStyle.choices(for: system)) { style in builtInTile(style) }
+                }
+
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Kestrel colors").font(Theme.display(18))
+                    Text("Finishes for every console's controller.").font(.footnote).foregroundStyle(.secondary)
+                }
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 158), spacing: 12)], spacing: 12) {
+                    ForEach(PadStyle.kestrelColors(for: system)) { style in builtInTile(style) }
                 }
 
                 HStack {
@@ -117,6 +103,31 @@ struct SkinPickerView: View {
             if names.isEmpty { note = problems.joined(separator: " ") }
         }
         .onAppear { if !systems.contains(system), let first = systems.first { system = first } }
+    }
+
+    /// A built-in skin's tile, with a live preview of the controller in that style.
+    private func builtInTile(_ style: PadStyle) -> some View {
+        tile(
+            title: style.name,
+            selected: skins.selection(for: system) == "builtin:\(style.id)"
+        ) {
+            ZStack {
+                Color.black
+                if style.usesButtonColors {
+                    ConsoleSkinPreview(system: system, style: style, presentation: landscapePreview ? .landscape : .portrait)
+                        .padding(5)
+                } else {
+                    let width: CGFloat = landscapePreview ? 650 : 350
+                    SkinnedPad(input: preview, style: style, system: system, compact: landscapePreview)
+                        .frame(width: width, height: 340)
+                        .scaleEffect(140 / width)
+                        .frame(width: 140, height: 340 * 140 / width)
+                        .allowsHitTesting(false)
+                }
+            }
+        } action: {
+            skins.select("builtin:\(style.id)", for: system)
+        }
     }
 
     private func tile<Preview: View>(

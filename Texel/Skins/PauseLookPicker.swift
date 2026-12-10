@@ -21,6 +21,7 @@ struct PauseLookPicker: View {
     /// Every skin the console can wear: the built-in finishes, then the player's imported skins.
     static func entries(for system: GameSystem, skins: SkinStore, supportsImports: Bool) -> [Entry] {
         var list = PadStyle.choices(for: system).map { Entry(id: "builtin:" + $0.id, name: $0.name, style: $0) }
+        list += PadStyle.kestrelColors(for: system).map { Entry(id: "builtin:" + $0.id, name: $0.name, style: $0) }
         if supportsImports {
             list += skins.skins(for: system).map { Entry(id: "import:" + $0.id, name: $0.name, style: nil) }
         }
