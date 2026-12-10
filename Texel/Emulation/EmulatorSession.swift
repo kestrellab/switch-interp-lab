@@ -469,6 +469,10 @@ final class EmulatorSession {
     @ObservationIgnored fileprivate var followsCoreTiming = false
     /// The core's audio sample rate, for pacing by sound (`followsCoreTiming`).
     @ObservationIgnored private var audioRate = 0.0
+    /// Sound latency (`SoundLatency`) for this game. Automatic leaves `GameAudio` and the frame pacing as they always were.
+    @ObservationIgnored private var soundLatency = SoundLatency.automatic
+    /// True with a latency other than Automatic: the run loop steers its pacing by the sound queue. Emulation thread.
+    @ObservationIgnored private var pacesBySound = false
     @ObservationIgnored private var pixels = [UInt32]()
     @ObservationIgnored private var lastImage: CGImage?
     @ObservationIgnored private var snapshotSerial: UInt64 = 0
@@ -539,6 +543,17 @@ final class EmulatorSession {
     func clearRunAheadNotice() { runAheadNotice = nil }
 
     /// The player's choice for this game, from the main thread. Applies from the next frame.
+    /// Game settings can change the sound latency while the game runs; an unchanged choice touches nothing.
+    func setSoundLatency(_ choice: SoundLatency) {
+        guard core != nil else { soundLatency = choice; return }
+        withCore {
+            guard choice != self.soundLatency else { return }
+            self.soundLatency = choice
+            self.audio.setLatency(milliseconds: choice.milliseconds, sampleRate: self.audioRate)
+            self.pacesBySound = choice != .automatic
+        }
+    }
+
     func setRunAhead(_ choice: RunAhead) {
         guard core != nil else { runAheadChoice = choice.rawValue; return }
         withCore {
@@ -951,6 +966,9 @@ final class EmulatorSession {
                 core.setInputState(netplayInputStateCallback)
                 NetplayLobby.shared.attach(engine)
             }
+            soundLatency = gamePreferences.soundLatency()
+            audio.setLatency(milliseconds: soundLatency.milliseconds, sampleRate: av.sampleRate)
+            pacesBySound = soundLatency != .automatic
             audio.start(sampleRate: av.sampleRate)
             audioRate = av.sampleRate
 
@@ -1228,6 +1246,8 @@ final class EmulatorSession {
                 } else {
                     next += 1 / fps
                 }
+                // Sound latency other than Automatic: a nudge of at most half a percent toward the queue's target.
+                if pacesBySound && steps == 1 && netplay == nil { next += audio.pacingAdjustment(frameTime: 1 / fps) }
                 let wait = next - CACurrentMediaTime()
                 if wait > 0 {
                     Thread.sleep(forTimeInterval: wait)

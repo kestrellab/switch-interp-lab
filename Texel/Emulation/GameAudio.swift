@@ -16,6 +16,13 @@ final class GameAudio {
     private var ring: [Int16]
     private var readIndex = 0
     private var count = 0
+    /// Sound latency (`SoundLatency`): the frames the ring aims to hold, 0 for Automatic, where the ring plays whatever
+    /// it holds exactly as before. Guarded by `lock`.
+    private var targetFrames = 0
+    /// With a target: playback has the target queued and is draining. Cleared by a flush or the ring running dry.
+    private var primed = false
+    /// With a target: the queue's smoothed level (`pacingAdjustment`). Guarded by `lock`.
+    private var level = 0.0
 
     init() {
         ring = [Int16](repeating: 0, count: capacity * 2)
@@ -30,15 +37,19 @@ final class GameAudio {
             let right = buffers.count > 1 ? buffers[1].mData?.assumingMemoryBound(to: Float.self) : nil
             let scale = self.gain / 32_768
             os_unfair_lock_lock(&self.lock)
-            for frame in 0..<Int(frameCount) {
-                if self.count > 0 {
-                    left?[frame] = Float(self.ring[self.readIndex * 2]) * scale
-                    right?[frame] = Float(self.ring[self.readIndex * 2 + 1]) * scale
-                    self.readIndex = (self.readIndex + 1) % self.capacity
-                    self.count -= 1
-                } else {
-                    left?[frame] = 0
-                    right?[frame] = 0
+            if self.targetFrames > 0 {
+                self.drainTowardTarget(left: left, right: right, frames: Int(frameCount), scale: scale)
+            } else {
+                for frame in 0..<Int(frameCount) {
+                    if self.count > 0 {
+                        left?[frame] = Float(self.ring[self.readIndex * 2]) * scale
+                        right?[frame] = Float(self.ring[self.readIndex * 2 + 1]) * scale
+                        self.readIndex = (self.readIndex + 1) % self.capacity
+                        self.count -= 1
+                    } else {
+                        left?[frame] = 0
+                        right?[frame] = 0
+                    }
                 }
             }
             os_unfair_lock_unlock(&self.lock)
@@ -80,12 +91,70 @@ final class GameAudio {
             count += 1
         }
         totalFrames += frames
+        if targetFrames > 0 && count > targetFrames * 2 {
+            // Far past the target (after fast-forward, or a core that sent a burst): the oldest sound goes in one cut
+            // instead of the queue taking many seconds to drain back by pacing alone.
+            let extra = count - targetFrames
+            readIndex = (readIndex + extra) % capacity
+            count -= extra
+        }
         os_unfair_lock_unlock(&lock)
     }
 
     func flush() {
         os_unfair_lock_lock(&lock)
         count = 0
+        primed = false
         os_unfair_lock_unlock(&lock)
+    }
+
+    // MARK: Sound latency
+
+    /// Sets the queue to aim for (`SoundLatency`); nil is Automatic. Any thread.
+    func setLatency(milliseconds: Int?, sampleRate: Double) {
+        var frames = 0
+        if let milliseconds, sampleRate > 0 {
+            let wanted = Int(Double(milliseconds) * sampleRate / 1000)
+            frames = max(1, min(wanted, capacity / 2))
+        }
+        os_unfair_lock_lock(&lock)
+        targetFrames = frames
+        primed = false
+        level = Double(frames)
+        os_unfair_lock_unlock(&lock)
+    }
+
+    /// The render callback with a target, holding `lock`: silence until the target is queued, then the queue plays;
+    /// running dry waits for the target again rather than stuttering on every late frame.
+    private func drainTowardTarget(left: UnsafeMutablePointer<Float>?, right: UnsafeMutablePointer<Float>?,
+                                   frames: Int, scale: Float) {
+        if !primed && count >= targetFrames { primed = true }
+        for frame in 0..<frames {
+            if primed && count > 0 {
+                left?[frame] = Float(ring[readIndex * 2]) * scale
+                right?[frame] = Float(ring[readIndex * 2 + 1]) * scale
+                readIndex = (readIndex + 1) % capacity
+                count -= 1
+            } else {
+                left?[frame] = 0
+                right?[frame] = 0
+            }
+        }
+        if count == 0 { primed = false }
+    }
+
+    /// Emulation thread, once a frame, only with a target: seconds to add to (or, negative, take from) the wait before
+    /// the next frame so the queue settles at the target. At most half a percent of a frame, which no one can hear or
+    /// see, as RetroArch's dynamic rate control; it steers the game's speed instead of resampling its sound.
+    func pacingAdjustment(frameTime: Double) -> Double {
+        os_unfair_lock_lock(&lock)
+        let target = targetFrames
+        let draining = primed
+        if target > 0, draining { level += (Double(count) - level) * 0.05 }
+        let smoothed = level
+        os_unfair_lock_unlock(&lock)
+        guard target > 0, draining else { return 0 }
+        let error = min(max((smoothed - Double(target)) / Double(target), -1), 1)
+        return frameTime * 0.005 * error
     }
 }

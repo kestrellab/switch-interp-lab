@@ -106,6 +106,8 @@ struct GamePreferences: Codable, Equatable {
     var keepsScreenEffectWhenSlow: Bool?
     /// Frames the game runs ahead out of sight to answer buttons sooner (`RunAhead`). Nil follows Settings' default.
     var runAhead: RunAhead?
+    /// How much sound is queued ahead of the speaker (`SoundLatency`). Nil follows Settings' default.
+    var soundLatency: SoundLatency?
 
     // Home computers.
     /// Commodore 64: the controller is the joystick in port 1 instead of port 2. Most games read port 2, some port 1.
@@ -246,7 +248,7 @@ enum TouchPicture: String, Codable, CaseIterable, Identifiable {
 struct GamePreferencesView: View {
     private enum Row: String, Identifiable {
         case performanceProfile, aspect, smooth, resolution, wiiuScreens, dualLayout, dsSwap, dsBook, ps2EEFloat, ps2GSQueue, ps2Speedups, tv, dsTopScreenOnTV, touchPlayerOne, wiiController, switchController, profile, controls
-        case gameLanguage, screenEffect, runAhead
+        case gameLanguage, screenEffect, runAhead, soundLatency
         case widescreen, noInterlacing, hdTextures, texturePack, metalFX
         // Home computers.
         case c64JoystickPort, computerModel, computerJoystick
@@ -283,6 +285,7 @@ struct GamePreferencesView: View {
             case .gameLanguage: "Game language"
             case .screenEffect: "Screen effect"
             case .runAhead: "Run-ahead"
+            case .soundLatency: "Sound latency"
             case .c64JoystickPort: "Joystick in port 1"
             case .computerModel: "Model"
             case .computerJoystick: "Joystick"
@@ -422,6 +425,11 @@ struct GamePreferencesView: View {
         game.system.supportsRunAhead ? [.runAhead] : []
     }
 
+    /// Sound latency, on the games the libretro player runs (`SoundLatency`).
+    private var soundRows: [Row] {
+        SoundLatency.supports(game) ? [.soundLatency] : []
+    }
+
     /// Online play, on the consoles whose cores have it (`OnlinePlay`).
     private var onlineRows: [Row] {
         OnlinePlay.Console(game.system) != nil && !game.usesWebPS2Core ? [.online] : []
@@ -432,7 +440,7 @@ struct GamePreferencesView: View {
         game.system == .nintendoSwitch ? [.switchResolution, .switchAnisotropy, .switchDocked] : []
     }
 
-    private var allRows: [Row] { displayRows + responseRows + languageRows + enhancementRows + onlineRows + switchRows + ps2Rows + controllerRows }
+    private var allRows: [Row] { displayRows + responseRows + soundRows + languageRows + enhancementRows + onlineRows + switchRows + ps2Rows + controllerRows }
 
     var body: some View {
         NavigationStack {
@@ -456,6 +464,13 @@ struct GamePreferencesView: View {
                             ForEach(responseRows) { row($0) }
                         } footer: {
                             Text("Runs the game a frame or two ahead out of sight so buttons answer sooner. It takes more power; if the game slows down, run-ahead steps back on its own. Changes when you go back to the game.")
+                        }
+                    }
+                    if !soundRows.isEmpty {
+                        Section {
+                            ForEach(soundRows) { row($0) }
+                        } footer: {
+                            Text("How much sound is kept ready ahead of the speaker. Lower answers sooner; higher rides out slow moments without crackling. Automatic plays the sound as the game sends it, as before. Changes when you go back to the game.")
                         }
                     }
                     if !languageRows.isEmpty {
@@ -597,7 +612,7 @@ struct GamePreferencesView: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel(item.title.localized)
                 .accessibilityValue(holdSummary)
-            case .aspect, .touchPicture, .resolution, .wiiuScreens, .dualLayout, .dsBook, .wiiController, .switchController, .ps2EEFloat, .ps2GSQueue, .ps2Speedups, .profile, .gameLanguage, .screenEffect, .runAhead, .computerModel, .computerJoystick, .switchResolution, .switchAnisotropy, .switchDocked, .core:
+            case .aspect, .touchPicture, .resolution, .wiiuScreens, .dualLayout, .dsBook, .wiiController, .switchController, .ps2EEFloat, .ps2GSQueue, .ps2Speedups, .profile, .gameLanguage, .screenEffect, .runAhead, .soundLatency, .computerModel, .computerJoystick, .switchResolution, .switchAnisotropy, .switchDocked, .core:
                 let current = (choices(item).first { $0.id == selected(item) }?.title ?? "").localized
                 Button {
                     open(item)
@@ -827,6 +842,10 @@ struct GamePreferencesView: View {
             let first = Choice(id: "", title: String(format: "Use default (%@)".localized, CoreChoice.defaultTitle(for: game.system)),
                                detail: automatic)
             return [first] + CoreChoice.options(for: game.system).map { Choice(id: $0.id, title: $0.name, detail: $0.summary) }
+        case .soundLatency:
+            let global = SoundLatency.global()
+            return [Choice(id: "", title: String(format: "Use default (%@)".localized, global.title.localized))]
+                + SoundLatency.allCases.map { Choice(id: String($0.rawValue), title: $0.title, detail: $0.summary) }
         case .runAhead:
             let global = RunAhead.global()
             return [Choice(id: "", title: String(format: "Use default (%@)".localized, global.title.localized))]
@@ -868,6 +887,7 @@ struct GamePreferencesView: View {
         case .gameLanguage: preferences.gameLanguage?.rawValue ?? ""
         case .screenEffect: preferences.screenEffect?.rawValue ?? ""
         case .runAhead: preferences.runAhead.map { String($0.rawValue) } ?? ""
+        case .soundLatency: preferences.soundLatency.map { String($0.rawValue) } ?? ""
         case .core: preferences.core ?? (preferences.gameBoySameBoy == true ? LibretroCore.Kind.sameboy.rawValue : "")
         case .computerModel: preferences.computerModel ?? ""
         case .computerJoystick: preferences.computerJoystick ?? ""
@@ -932,6 +952,8 @@ struct GamePreferencesView: View {
             preferences.keepsScreenEffectWhenSlow = nil
         case .runAhead:
             preferences.runAhead = Int(id).flatMap(RunAhead.init(rawValue:))
+        case .soundLatency:
+            preferences.soundLatency = Int(id).flatMap(SoundLatency.init(rawValue:))
         case .core:
             preferences.core = id.isEmpty ? nil : id
             // The older Game Boy switch gives way to the list.
@@ -1048,7 +1070,7 @@ struct GamePreferencesView: View {
         case .back: dismiss()
         case .confirm:
             switch focus {
-            case .performanceProfile, .aspect, .touchPicture, .holdButtons, .resolution, .wiiuScreens, .dualLayout, .dsBook, .wiiController, .switchController, .ps2EEFloat, .ps2GSQueue, .ps2Speedups, .profile, .gameLanguage, .screenEffect, .runAhead, .computerModel, .computerJoystick, .switchResolution, .switchAnisotropy, .switchDocked, .core: open(focus)
+            case .performanceProfile, .aspect, .touchPicture, .holdButtons, .resolution, .wiiuScreens, .dualLayout, .dsBook, .wiiController, .switchController, .ps2EEFloat, .ps2GSQueue, .ps2Speedups, .profile, .gameLanguage, .screenEffect, .runAhead, .soundLatency, .computerModel, .computerJoystick, .switchResolution, .switchAnisotropy, .switchDocked, .core: open(focus)
             case .smooth: preferences.smoothPixels.toggle()
             case .dsSwap: preferences.dsSwapScreens = preferences.dsSwapScreens != true
             case .tv: tvExpanded.toggle()
@@ -1067,7 +1089,7 @@ struct GamePreferencesView: View {
         case .left, .right:
             let forward = command == .right
             switch focus {
-            case .performanceProfile, .aspect, .touchPicture, .resolution, .wiiuScreens, .dualLayout, .dsBook, .wiiController, .switchController, .ps2EEFloat, .ps2GSQueue, .ps2Speedups, .profile, .gameLanguage, .screenEffect, .runAhead, .computerModel, .computerJoystick, .switchResolution, .switchAnisotropy, .switchDocked, .core:
+            case .performanceProfile, .aspect, .touchPicture, .resolution, .wiiuScreens, .dualLayout, .dsBook, .wiiController, .switchController, .ps2EEFloat, .ps2GSQueue, .ps2Speedups, .profile, .gameLanguage, .screenEffect, .runAhead, .soundLatency, .computerModel, .computerJoystick, .switchResolution, .switchAnisotropy, .switchDocked, .core:
                 let ids = choices(focus).map(\.id)
                 if let index = ids.firstIndex(of: selected(focus)) {
                     choose(ids[min(max(index + (forward ? 1 : -1), 0), ids.count - 1)], for: focus)

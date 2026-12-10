@@ -1358,6 +1358,8 @@ struct PlayerView: View {
         session.input.holdButtons = preferences.holdButtons ?? 0
         // Game settings can change run-ahead while the game runs.
         session.setRunAhead(preferences.runAhead(for: game.system))
+        // And the sound latency.
+        session.setSoundLatency(preferences.soundLatency())
         // Game settings can change the Wii controller while the game runs.
         if game.system == .wii { wiiPreferences = preferences }
         updateControllerSeats()

@@ -104,6 +104,7 @@ struct SettingsView: View {
     @AppStorage(ScreenEffect.handheldPreferenceKey) private var handheldEffect = ScreenEffect.none
     @AppStorage(ScreenEffect.tvPreferenceKey) private var tvEffect = ScreenEffect.none
     @AppStorage(RunAhead.preferenceKey) private var runAhead = RunAhead.off
+    @AppStorage(SoundLatency.preferenceKey) private var soundLatency = SoundLatency.automatic
     @AppStorage(GameAudioSession.silentModeKey) private var soundInSilentMode = false
     @AppStorage(TouchPicture.preferenceKey) private var touchPicture = TouchPicture.fit
     @AppStorage(LibraryDisplay.hideNamesKey) private var hideGameNames = false
@@ -317,6 +318,16 @@ struct SettingsView: View {
                     .accessibilityIdentifier("settings.runAhead")
                 } footer: {
                     Text("Makes buttons answer sooner by running the game a frame or two ahead out of sight. It takes more power; if a game slows down, run-ahead steps back on its own. For NES, Super NES, Genesis, Game Boy, PlayStation, DS and the other lighter consoles. Each game can choose its own in its settings.")
+                }
+                Section {
+                    Picker("Sound latency", selection: $soundLatency) {
+                        ForEach(SoundLatency.allCases) { level in
+                            Text(level.title.localized).tag(level)
+                        }
+                    }
+                    .accessibilityIdentifier("settings.soundLatency")
+                } footer: {
+                    Text("How much sound is kept ready ahead of the speaker: Low is about 40 ms, Medium 60, High 90, Very high 130. Lower answers sooner; higher rides out slow moments without crackling. Automatic plays the sound as the game sends it, as before. Each game can choose its own in its settings. Not for Nintendo Switch, Wii U or the web PlayStation 2 player, which keep their own sound timing.")
                 }
                 Section {
                     DualScreenPicker(system: .nds)
