@@ -1,0 +1,886 @@
+Kestrel: graphics bisection letters and virtual texture page table candidates (test 9), so one build can find the
+pass that makes Hogwarts Legacy's black blocks.
+
+None of 0051's letters A-G removed the black, stair-stepped 16-32 px blocks over distant cave walls and rocks. Test
+8's log shows R16Uint render targets with full mip chains (1024x1024 with 11 levels down to 64x64 with 7): UE4's
+virtual texture page tables. Blocks of that size on distant surfaces fit page table lookups that read wrong or 0.
+New letters for KESTREL_SWITCH_GFX_TEST (A-G unchanged; unset or empty is exactly the behaviour before):
+  H  integer-format textures (R16Uint, R32Uint, ...) are sampled through a copy of their sampler with nearest
+     filtering everywhere and anisotropy off. Filtering an integer texture is undefined in Vulkan; NVIDIA's drivers
+     tolerate it, Apple's GPU may return 0. A fix candidate (Sampler.GetHostSampler).
+  I  draws into an integer-format colour target are skipped (page table and ID buffer updates)
+  J  draws and dispatches whose shaders do image or texel-buffer atomics are skipped (feedback, tile light lists)
+  K  integer-format textures are never resolution-scaled, they stay at 1x with the targets bound with them. A fix
+     candidate below or above 1x (a page table texture scaled along with the render targets next to it)
+  L  draws and dispatches whose shaders store to a 3D image are skipped (froxel volumes)
+  M  draws and dispatches whose shaders contain SAM or RAM are skipped. Upstream Ryujinx leaves both out too (active
+     mask instructions for divergent control flow; the structured code made here has no use for them)
+  N  draws and dispatches whose shaders had a bindless sampled read with no handle source (it reads 0) are skipped
+  O  every 3D texture sample returns (0, 0, 0, 1): no fog in-scatter, full transmittance
+  P  every 3D texture sample returns (1, 1, 1, 1)
+J, L, M and N are decided when a program is made (CachedShaderProgram.KestrelSkip, from flags the translator puts
+in ShaderProgramInfo.KestrelFlags), so a draw or dispatch costs one bool check; I is decided when the render targets
+are set. Skipped draws and dispatches are not sent to the GPU at all. The flags are kept in the disk shader cache only
+while a test is on (a longer DataShaderInfo, which the cache may read either way); test shader caches have folders of
+their own (0051), so normal play writes the cache exactly as before.
+Log: "Kestrel bisect (0053): <kind> program skipped by <letters>" once, its count in the engine log is the number of
+programs skipped; the first 30 are also listed with a hash of their guest code, their stages and flags. Always, the
+first 40 integer render targets and the first 40 mipmapped integer textures sampled are logged once each (format,
+size, levels, view level, scale, topology; the sampler's filters and LOD range), to prove or disprove H.
+Core label "hogwarts-sky test 9". CodeGenVersion unchanged (with no letter on, shaders are unchanged).
+
+diff --git a/src/Ryujinx.Common/KestrelGfxTest.cs b/src/Ryujinx.Common/KestrelGfxTest.cs
+index 83337d9..f629fb0 100644
+--- a/src/Ryujinx.Common/KestrelGfxTest.cs
++++ b/src/Ryujinx.Common/KestrelGfxTest.cs
+@@ -15,12 +15,23 @@ namespace Ryujinx.Common
+     ///   E  a full GPU memory barrier before and after every compute dispatch
+     ///   F  MoltenVK fast math off
+     ///   G  unresolved bindless sampled reads (2D, 3D, cube) read the whole texture pool (slow)
++    /// Kestrel Lab (0053), test 9: virtual texture page table candidates and a bisection kit.
++    ///   H  integer-format textures (R16Uint, R32Uint, ...) are sampled through a nearest-filter copy of their sampler
++    ///   I  draws into an integer-format colour target are skipped
++    ///   J  draws and dispatches whose shaders do image or texel-buffer atomics are skipped
++    ///   K  integer-format textures are never resolution-scaled (they stay at 1x)
++    ///   L  draws and dispatches whose shaders store to a 3D image are skipped
++    ///   M  draws and dispatches whose shaders contain SAM or RAM are skipped
++    ///   N  draws and dispatches whose shaders had a bindless sampled read with no handle source are skipped
++    ///   O  every 3D texture sample returns (0, 0, 0, 1)
++    ///   P  every 3D texture sample returns (1, 1, 1, 1)
++    /// Skips are decided when a program is made (a flag on it), so a draw or dispatch costs one bool check.
+     /// Shaders built with any letter on go to their own disk shader cache and pipeline cache folders
+     /// (<see cref="CacheSuffix"/>), so variants never mix with each other or with normal play.
+     /// </summary>
+     public static class KestrelGfxTest
+     {
+-        public const string Letters = "ABCDEFG";
++        public const string Letters = "ABCDEFGHIJKLMNOP";
+ 
+         private static volatile int _mask;
+ 
+@@ -32,6 +43,57 @@ namespace Ryujinx.Common
+         public static bool F => Has('F');
+         public static bool G => Has('G');
+ 
++        // Kestrel Lab (0053): plain values, set once by Load, for the checks made per binding, draw or dispatch.
++        public static bool H { get; private set; }
++        public static bool I { get; private set; }
++        public static bool J { get; private set; }
++        public static bool K { get; private set; }
++        public static bool L { get; private set; }
++        public static bool M { get; private set; }
++        public static bool N { get; private set; }
++        public static bool O { get; private set; }
++        public static bool P { get; private set; }
++
++        /// <summary>Kestrel Lab (0053): a letter that skips programs by their flags (J, L, M, N) is on.</summary>
++        public static bool SkipPrograms { get; private set; }
++
++        /// <summary>Kestrel Lab (0053): a letter that needs the shader classification pass (J, L, O, P) is on.</summary>
++        public static bool ShaderScan { get; private set; }
++
++        // Kestrel Lab (0053): program flags, found when a shader is translated (ShaderProgramInfo.KestrelFlags).
++        public const int FlagImageAtomic = 1 << 0;
++        public const int FlagImageStore3D = 1 << 1;
++        public const int FlagSamRam = 1 << 2;
++        public const int FlagUnresolvedSample = 1 << 3;
++
++        /// <summary>Kestrel Lab (0053): the letters on (among J, L, M, N) that skip a program with these flags.</summary>
++        public static string SkipLetters(int flags)
++        {
++            string letters = string.Empty;
++
++            if (J && (flags & FlagImageAtomic) != 0)
++            {
++                letters += "J";
++            }
++
++            if (L && (flags & FlagImageStore3D) != 0)
++            {
++                letters += "L";
++            }
++
++            if (M && (flags & FlagSamRam) != 0)
++            {
++                letters += "M";
++            }
++
++            if (N && (flags & FlagUnresolvedSample) != 0)
++            {
++                letters += "N";
++            }
++
++            return letters;
++        }
++
+         public static bool Any => _mask != 0;
+ 
+         public static bool Has(char letter)
+@@ -89,6 +151,18 @@ namespace Ryujinx.Common
+ 
+             _mask = mask;
+ 
++            H = Has('H');
++            I = Has('I');
++            J = Has('J');
++            K = Has('K');
++            L = Has('L');
++            M = Has('M');
++            N = Has('N');
++            O = Has('O');
++            P = Has('P');
++            SkipPrograms = J || L || M || N;
++            ShaderScan = J || L || O || P;
++
+             Logger.Notice.Print(LogClass.Gpu, mask == 0
+                 ? "Kestrel graphics test (0051): none"
+                 : $"Kestrel graphics test (0051): {Active} on" + (ignored.Length > 0 ? $" (ignored: {ignored})" : string.Empty) +
+diff --git a/src/Ryujinx.Graphics.Gpu/Engine/Compute/ComputeClass.cs b/src/Ryujinx.Graphics.Gpu/Engine/Compute/ComputeClass.cs
+index fa08274..4f6fed2 100644
+--- a/src/Ryujinx.Graphics.Gpu/Engine/Compute/ComputeClass.cs
++++ b/src/Ryujinx.Graphics.Gpu/Engine/Compute/ComputeClass.cs
+@@ -223,7 +223,11 @@ namespace Ryujinx.Graphics.Gpu.Engine.Compute
+ 
+             _channel.BufferManager.CommitComputeBindings();
+ 
+-            _context.Renderer.Pipeline.DispatchCompute(qmd.CtaRasterWidth, qmd.CtaRasterHeight, qmd.CtaRasterDepth);
++            // Kestrel Lab (0053): a graphics bisection letter can skip this program (decided when it was made).
++            if (!cs.KestrelSkip)
++            {
++                _context.Renderer.Pipeline.DispatchCompute(qmd.CtaRasterWidth, qmd.CtaRasterHeight, qmd.CtaRasterDepth);
++            }
+ 
+             _3dEngine.ForceShaderUpdate();
+         }
+diff --git a/src/Ryujinx.Graphics.Gpu/Engine/Threed/DrawManager.cs b/src/Ryujinx.Graphics.Gpu/Engine/Threed/DrawManager.cs
+index d9218e5..88c15f4 100644
+--- a/src/Ryujinx.Graphics.Gpu/Engine/Threed/DrawManager.cs
++++ b/src/Ryujinx.Graphics.Gpu/Engine/Threed/DrawManager.cs
+@@ -585,6 +585,13 @@ namespace Ryujinx.Graphics.Gpu.Engine.Threed
+             int firstInstance,
+             bool indexed)
+         {
++            // Kestrel Lab (0053): a graphics bisection letter skips this draw (decided when the program or the
++            // render targets were set).
++            if (_drawState.KestrelSkip)
++            {
++                return;
++            }
++
+             if (instanceCount > 1)
+             {
+                 _channel.BufferManager.SetInstancedDrawVertexCount(count);
+@@ -682,7 +689,15 @@ namespace Ryujinx.Graphics.Gpu.Engine.Threed
+ 
+             engine.UpdateState();
+ 
+-            if (hasCount)
++            // Kestrel Lab (0053): a graphics bisection letter skips this draw (see DrawImpl).
++            bool kestrelSkip = _drawState.KestrelSkip;
++
++            if (kestrelSkip)
++            {
++                // Nothing is drawn; the state below is reset as after a draw.
++                _drawState.DrawIndexed = false;
++            }
++            else if (hasCount)
+             {
+                 BufferRange indirectBuffer = memory.BufferCache.GetBufferRange(indirectBufferRange, BufferStage.Indirect);
+                 BufferRange parameterBuffer = memory.BufferCache.GetBufferRange(parameterBufferRange, BufferStage.Indirect);
+diff --git a/src/Ryujinx.Graphics.Gpu/Engine/Threed/DrawState.cs b/src/Ryujinx.Graphics.Gpu/Engine/Threed/DrawState.cs
+index 03b5e3f..5e9c10a 100644
+--- a/src/Ryujinx.Graphics.Gpu/Engine/Threed/DrawState.cs
++++ b/src/Ryujinx.Graphics.Gpu/Engine/Threed/DrawState.cs
+@@ -43,6 +43,12 @@ namespace Ryujinx.Graphics.Gpu.Engine.Threed
+         /// </summary>
+         public bool DrawUsesEngineState;
+ 
++        /// <summary>
++        /// Kestrel Lab (0053): a graphics bisection letter skips the draws of the current program (J, L, M, N) or
++        /// into the current render targets (I). Set by the state updater; always false with no letter on.
++        /// </summary>
++        public bool KestrelSkip;
++
+         /// <summary>
+         /// Indicates if any of the currently used vertex shaders reads the instance ID.
+         /// </summary>
+diff --git a/src/Ryujinx.Graphics.Gpu/Engine/Threed/StateUpdater.cs b/src/Ryujinx.Graphics.Gpu/Engine/Threed/StateUpdater.cs
+index 4f2f016..912b36e 100644
+--- a/src/Ryujinx.Graphics.Gpu/Engine/Threed/StateUpdater.cs
++++ b/src/Ryujinx.Graphics.Gpu/Engine/Threed/StateUpdater.cs
+@@ -47,6 +47,12 @@ namespace Ryujinx.Graphics.Gpu.Engine.Threed
+         private bool _fsReadsFragCoord;
+         private bool _vsUsesDrawParameters;
+         private bool _vtgWritesRtLayer;
++
++        // Kestrel Lab (0053): graphics bisection. The current program is skipped (J, L, M, N), the current colour
++        // targets include an integer format (I); either sets DrawState.KestrelSkip.
++        private bool _kestrelSkipProgram;
++        private bool _kestrelSkipRt;
++        private static int _kestrelIntRtReports;
+         private byte _vsClipDistancesWritten;
+         private uint _vbEnableMask;
+ 
+@@ -486,6 +492,8 @@ namespace Ryujinx.Graphics.Gpu.Engine.Threed
+             int clipRegionWidth = int.MaxValue;
+             int clipRegionHeight = int.MaxValue;
+ 
++            bool kestrelIntRt = false;
++
+             bool changedScale = false;
+             uint rtNoAlphaMask = 0;
+ 
+@@ -536,9 +544,23 @@ namespace Ryujinx.Graphics.Gpu.Engine.Threed
+                     {
+                         _context.SupportBufferUpdater.SetRenderTargetIsBgra(index, color.Format.IsBgr);
+                     }
++
++                    // Kestrel Lab (0053): integer colour targets (virtual texture page tables are R16Uint with full
++                    // mip chains) are noted for graphics test I, and the first 40 are logged once each.
++                    if ((Ryujinx.Common.KestrelGfxTest.I || _kestrelIntRtReports < 40) && color.Format.IsInt)
++                    {
++                        kestrelIntRt = true;
++                        KestrelReportIntRenderTarget(color);
++                    }
+                 }
+             }
+ 
++            if (Ryujinx.Common.KestrelGfxTest.I && kestrelIntRt != _kestrelSkipRt)
++            {
++                _kestrelSkipRt = kestrelIntRt;
++                _drawState.KestrelSkip = _kestrelSkipProgram || _kestrelSkipRt;
++            }
++
+             bool dsEnable = _state.State.RtDepthStencilEnable;
+ 
+             Image.Texture depthStencil = null;
+@@ -598,6 +620,25 @@ namespace Ryujinx.Graphics.Gpu.Engine.Threed
+             }
+         }
+ 
++        /// <summary>
++        /// Kestrel Lab (0053): logs an integer-format colour target once (the first 40): its format, size, levels,
++        /// the level drawn into, the texture it is a view of, its scale, and the topology of the draw.
++        /// </summary>
++        private void KestrelReportIntRenderTarget(Image.Texture color)
++        {
++            if (color.KestrelReported || _kestrelIntRtReports >= 40)
++            {
++                return;
++            }
++
++            color.KestrelReported = true;
++            _kestrelIntRtReports++;
++
++            Logger.Warning?.Print(LogClass.Gpu, $"Kestrel (0053): integer render target {color.Info.Target} {color.Format} " +
++                $"{color.Info.Width}x{color.Info.Height}x{color.Info.DepthOrLayers}, {color.Info.Levels} levels, {color.KestrelViewDescription}, " +
++                $"scale {color.ScaleFactor} ({color.ScaleMode}), topology {_drawState.Topology}");
++        }
++
+         /// <summary>
+         /// Updates specialization state based on render target state.
+         /// </summary>
+@@ -1476,6 +1517,10 @@ namespace Ryujinx.Graphics.Gpu.Engine.Threed
+ 
+             _shaderSpecState = gs.SpecializationState;
+ 
++            // Kestrel Lab (0053): a bisection letter may skip this program's draws (decided when it was made).
++            _kestrelSkipProgram = gs.KestrelSkip;
++            _drawState.KestrelSkip = _kestrelSkipProgram || _kestrelSkipRt;
++
+             byte oldVsClipDistancesWritten = _vsClipDistancesWritten;
+ 
+             _drawState.VsUsesInstanceId = gs.Shaders[1]?.Info.UsesInstanceId ?? false;
+diff --git a/src/Ryujinx.Graphics.Gpu/Image/Sampler.cs b/src/Ryujinx.Graphics.Gpu/Image/Sampler.cs
+index b007c15..66dffc0 100644
+--- a/src/Ryujinx.Graphics.Gpu/Image/Sampler.cs
++++ b/src/Ryujinx.Graphics.Gpu/Image/Sampler.cs
+@@ -1,3 +1,4 @@
++using Ryujinx.Common.Logging;
+ using Ryujinx.Graphics.GAL;
+ using System;
+ 
+@@ -28,6 +29,13 @@ namespace Ryujinx.Graphics.Gpu.Image
+         /// </summary>
+         private readonly ISampler _anisoSampler;
+ 
++        // Kestrel Lab (0053): what an integer-format texture needs (graphics test H and its log).
++        private readonly GpuContext _context;
++        private readonly SamplerCreateInfo _info;
++        private readonly bool _kestrelFilters;
++        private ISampler _kestrelNearestSampler;
++        private static int _kestrelSampledReports;
++
+         /// <summary>
+         /// Creates a new instance of the cached sampler.
+         /// </summary>
+@@ -62,7 +70,8 @@ namespace Ryujinx.Graphics.Gpu.Image
+             float maxRequestedAnisotropy = descriptor.UnpackMaxAnisotropy();
+             float maxSupportedAnisotropy = context.Capabilities.MaximumSupportedAnisotropy;
+ 
+-            _hostSampler = context.Renderer.CreateSampler(new SamplerCreateInfo(
++            _context = context;
++            _info = new SamplerCreateInfo(
+                 minFilter,
+                 magFilter,
+                 seamlessCubemap,
+@@ -75,7 +84,10 @@ namespace Ryujinx.Graphics.Gpu.Image
+                 minLod,
+                 maxLod,
+                 mipLodBias,
+-                Math.Min(maxRequestedAnisotropy, maxSupportedAnisotropy)));
++                Math.Min(maxRequestedAnisotropy, maxSupportedAnisotropy));
++            _kestrelFilters = (minFilter != MinFilter.Nearest && minFilter != MinFilter.NearestMipmapNearest) || magFilter != MagFilter.Nearest || _info.MaxAnisotropy > 1f;
++
++            _hostSampler = context.Renderer.CreateSampler(_info);
+ 
+             if (GraphicsConfig.MaxAnisotropy >= 0 && GraphicsConfig.MaxAnisotropy <= 16 && (minFilter == MinFilter.LinearMipmapNearest || minFilter == MinFilter.LinearMipmapLinear))
+             {
+@@ -105,9 +117,71 @@ namespace Ryujinx.Graphics.Gpu.Image
+         /// <returns>A host sampler</returns>
+         public ISampler GetHostSampler(Texture texture)
+         {
++            // Kestrel Lab (0053): integer-format textures, for graphics test H and the log (the first 40 checks only
++            // while H is off).
++            if (texture != null && (Ryujinx.Common.KestrelGfxTest.H || _kestrelSampledReports < 40) && texture.Format.IsInt)
++            {
++                return KestrelIntegerSampler(texture);
++            }
++
+             return _anisoSampler != null && texture?.CanForceAnisotropy == true ? _anisoSampler : _hostSampler;
+         }
+ 
++        /// <summary>
++        /// Kestrel Lab (0053): the sampler for an integer-format texture. Filtering an integer texture (linear,
++        /// mip-linear, anisotropic) is undefined in Vulkan; NVIDIA's drivers tolerate it, Apple's GPU may return 0.
++        /// With graphics test H such a texture gets a copy of this sampler with nearest filtering everywhere
++        /// (anisotropy off). The first 40 mipmapped integer textures sampled are logged once each, with this
++        /// sampler's filters, to show whether that happens (UE4's virtual texture page tables are R16Uint, mipmapped).
++        /// </summary>
++        private ISampler KestrelIntegerSampler(Texture texture)
++        {
++            bool nearest = Ryujinx.Common.KestrelGfxTest.H && _kestrelFilters;
++
++            if (texture.Info.Levels > 1 && !texture.KestrelSampledReported && _kestrelSampledReports < 40)
++            {
++                texture.KestrelSampledReported = true;
++                _kestrelSampledReports++;
++
++                Logger.Warning?.Print(LogClass.Gpu, $"Kestrel (0053): integer texture sampled: {texture.Info.Target} {texture.Format} " +
++                    $"{texture.Info.Width}x{texture.Info.Height}x{texture.Info.DepthOrLayers}, {texture.Info.Levels} levels, scale {texture.ScaleFactor}; " +
++                    $"sampler min {_info.MinFilter} mag {_info.MagFilter} aniso {_info.MaxAnisotropy} lod {_info.MinLod}-{_info.MaxLod} bias {_info.MipLodBias}" +
++                    (nearest ? " (test H: nearest)" : string.Empty));
++            }
++
++            if (!nearest)
++            {
++                return _anisoSampler != null && texture.CanForceAnisotropy ? _anisoSampler : _hostSampler;
++            }
++
++            if (_kestrelNearestSampler == null)
++            {
++                MinFilter minFilter = _info.MinFilter switch
++                {
++                    MinFilter.Linear => MinFilter.Nearest,
++                    MinFilter.LinearMipmapNearest or MinFilter.NearestMipmapLinear or MinFilter.LinearMipmapLinear => MinFilter.NearestMipmapNearest,
++                    _ => _info.MinFilter,
++                };
++
++                _kestrelNearestSampler = _context.Renderer.CreateSampler(new SamplerCreateInfo(
++                    minFilter,
++                    MagFilter.Nearest,
++                    _info.SeamlessCubemap,
++                    _info.AddressU,
++                    _info.AddressV,
++                    _info.AddressP,
++                    _info.CompareMode,
++                    _info.CompareOp,
++                    _info.BorderColor,
++                    _info.MinLod,
++                    _info.MaxLod,
++                    _info.MipLodBias,
++                    1f));
++            }
++
++            return _kestrelNearestSampler;
++        }
++
+         /// <summary>
+         /// Disposes the host sampler object.
+         /// </summary>
+@@ -117,6 +191,7 @@ namespace Ryujinx.Graphics.Gpu.Image
+ 
+             _hostSampler.Dispose();
+             _anisoSampler?.Dispose();
++            _kestrelNearestSampler?.Dispose();
+         }
+     }
+ }
+diff --git a/src/Ryujinx.Graphics.Gpu/Image/Texture.cs b/src/Ryujinx.Graphics.Gpu/Image/Texture.cs
+index ae6ad4e..09ef576 100644
+--- a/src/Ryujinx.Graphics.Gpu/Image/Texture.cs
++++ b/src/Ryujinx.Graphics.Gpu/Image/Texture.cs
+@@ -74,6 +74,23 @@ namespace Ryujinx.Graphics.Gpu.Image
+         /// </summary>
+         public bool CanForceAnisotropy { get; private set; }
+ 
++        /// <summary>
++        /// Kestrel Lab (0053): this texture was logged as an integer render target (once per texture).
++        /// </summary>
++        public bool KestrelReported;
++
++        /// <summary>
++        /// Kestrel Lab (0053): this texture was logged as a sampled mipmapped integer texture (once per texture).
++        /// </summary>
++        public bool KestrelSampledReported;
++
++        /// <summary>
++        /// Kestrel Lab (0053): for the log, which level and layer of which texture this is.
++        /// </summary>
++        public string KestrelViewDescription => _viewStorage == this || _viewStorage == null
++            ? "not a view"
++            : $"view of level {FirstLevel} layer {FirstLayer} in {_viewStorage.Info.Width}x{_viewStorage.Info.Height} {_viewStorage.Format} with {_viewStorage.Info.Levels} levels";
++
+         /// <summary>
+         /// Host scale factor.
+         /// </summary>
+@@ -549,6 +566,20 @@ namespace Ryujinx.Graphics.Gpu.Image
+                 return;
+             }
+ 
++            // Kestrel Lab (0053): graphics test K keeps integer-format textures (page tables, ID buffers) at 1x, the way
++            // Ryujinx keeps textures it can't scale; the render targets bound with one follow it.
++            if (Ryujinx.Common.KestrelGfxTest.K && scale != 1f && ScaleMode != TextureScaleMode.Blacklisted && Format.IsInt)
++            {
++                if (_kestrelIntScaleReports < 16)
++                {
++                    _kestrelIntScaleReports++;
++                    Logger.Warning?.Print(LogClass.Gpu, $"Kestrel test K: {Info.Width}x{Info.Height} {Format} with {Info.Levels} levels kept at 1x (not {scale}x)");
++                }
++
++                BlacklistScale();
++                return;
++            }
++
+             if (ScaleFactor != scale && scale < 1f && ScaleMode != TextureScaleMode.Blacklisted && !KestrelLevelsFitScale(scale))
+             {
+                 // Kestrel Lab (0052): see KestrelLevelsFitScale. Kept at 1x the way Ryujinx keeps textures it can't
+@@ -596,6 +627,7 @@ namespace Ryujinx.Graphics.Gpu.Image
+         }
+ 
+         private static int _kestrelLevelReports;
++        private static int _kestrelIntScaleReports;
+ 
+         /// <summary>
+         /// Kestrel Lab (0052): whether this texture's mip levels still fit at a scale below 1. A texture that can't be
+diff --git a/src/Ryujinx.Graphics.Gpu/Image/TextureCache.cs b/src/Ryujinx.Graphics.Gpu/Image/TextureCache.cs
+index 99af07b..577f64c 100644
+--- a/src/Ryujinx.Graphics.Gpu/Image/TextureCache.cs
++++ b/src/Ryujinx.Graphics.Gpu/Image/TextureCache.cs
+@@ -147,6 +147,12 @@ namespace Ryujinx.Graphics.Gpu.Image
+         /// <returns>True if eligible</returns>
+         private static TextureScaleMode IsUpscaleCompatible(TextureInfo info, bool withUpscale)
+         {
++            // Kestrel Lab (0053): graphics test K, integer-format textures are never scaled (see Texture.SetScale).
++            if (Ryujinx.Common.KestrelGfxTest.K && info.FormatInfo.Format.IsInt)
++            {
++                return TextureScaleMode.Blacklisted;
++            }
++
+             if ((info.Target == Target.Texture2D || info.Target == Target.Texture2DArray || info.Target == Target.Texture2DMultisample) && !info.FormatInfo.IsCompressed)
+             {
+                 return UpscaleSafeMode(info) ? (withUpscale ? TextureScaleMode.Scaled : TextureScaleMode.Eligible) : TextureScaleMode.Undesired;
+diff --git a/src/Ryujinx.Graphics.Gpu/Shader/CachedShaderProgram.cs b/src/Ryujinx.Graphics.Gpu/Shader/CachedShaderProgram.cs
+index 4f56dca..5d8f289 100644
+--- a/src/Ryujinx.Graphics.Gpu/Shader/CachedShaderProgram.cs
++++ b/src/Ryujinx.Graphics.Gpu/Shader/CachedShaderProgram.cs
+@@ -1,3 +1,4 @@
++using Ryujinx.Common.Logging;
+ using Ryujinx.Graphics.GAL;
+ using System;
+ 
+@@ -39,6 +40,14 @@ namespace Ryujinx.Graphics.Gpu.Shader
+         /// </summary>
+         public CachedShaderBindings Bindings { get; }
+ 
++        /// <summary>
++        /// Kestrel Lab (0053): a graphics bisection letter (J, L, M or N) skips this program's draws or dispatches.
++        /// Decided once, here; always false with no letter on.
++        /// </summary>
++        public bool KestrelSkip { get; }
++
++        private static int _kestrelSkipReports;
++
+         /// <summary>
+         /// Creates a new instance of the shader bundle.
+         /// </summary>
+@@ -53,6 +62,70 @@ namespace Ryujinx.Graphics.Gpu.Shader
+ 
+             SpecializationState.Prepare(shaders);
+             Bindings = new CachedShaderBindings(shaders.Length == 1, shaders);
++
++            if (Ryujinx.Common.KestrelGfxTest.SkipPrograms)
++            {
++                KestrelSkip = KestrelDecideSkip(shaders);
++            }
++        }
++
++        /// <summary>
++        /// Kestrel Lab (0053): whether a bisection letter skips this program. Each skipped program is counted in the
++        /// engine log (one line per letter set, its count is the number of programs), and the first 30 are listed
++        /// with a short hash of their guest code and their stages, to narrow it down further.
++        /// </summary>
++        private static bool KestrelDecideSkip(CachedShaderStage[] shaders)
++        {
++            int flags = 0;
++            string stages = string.Empty;
++
++            foreach (CachedShaderStage shader in shaders)
++            {
++                if (shader?.Info == null)
++                {
++                    continue;
++                }
++
++                flags |= shader.Info.KestrelFlags;
++
++                if (shader.Info.KestrelFlags != 0)
++                {
++                    stages += (stages.Length > 0 ? "+" : string.Empty) + shader.Info.Stage;
++                }
++            }
++
++            string letters = Ryujinx.Common.KestrelGfxTest.SkipLetters(flags);
++
++            if (letters.Length == 0)
++            {
++                return false;
++            }
++
++            string kind = shaders.Length == 1 ? "compute" : "graphics";
++
++            Logger.Warning?.Print(LogClass.Gpu, $"Kestrel bisect (0053): {kind} program skipped by {letters}");
++
++            if (System.Threading.Interlocked.Increment(ref _kestrelSkipReports) <= 30)
++            {
++                uint hash = 2166136261;
++
++                foreach (CachedShaderStage shader in shaders)
++                {
++                    if (shader?.Code == null)
++                    {
++                        continue;
++                    }
++
++                    foreach (byte b in shader.Code)
++                    {
++                        hash = unchecked((hash ^ b) * 16777619);
++                    }
++                }
++
++                Logger.Warning?.Print(LogClass.Gpu, $"Kestrel bisect (0053): skipped {kind} program {hash:x8} ({stages}; flags {flags:x}; {letters})");
++            }
++
++            return true;
+         }
+ 
+         public CachedShaderProgram(
+diff --git a/src/Ryujinx.Graphics.Gpu/Shader/DiskCache/DiskCacheHostStorage.cs b/src/Ryujinx.Graphics.Gpu/Shader/DiskCache/DiskCacheHostStorage.cs
+index dfb8042..58ebd41 100644
+--- a/src/Ryujinx.Graphics.Gpu/Shader/DiskCache/DiskCacheHostStorage.cs
++++ b/src/Ryujinx.Graphics.Gpu/Shader/DiskCache/DiskCacheHostStorage.cs
+@@ -186,6 +186,17 @@ namespace Ryujinx.Graphics.Gpu.Shader.DiskCache
+             public bool UsesDrawParameters;
+         }
+ 
++        /// <summary>
++        /// Kestrel Lab (0053): <see cref="DataShaderInfo"/> followed by the graphics bisection flags of the stage
++        /// (ShaderProgramInfo.KestrelFlags). Written only while a graphics test is on (its cache has a folder of its
++        /// own); normal play writes <see cref="DataShaderInfo"/> as before. Either is read back (structs may grow).
++        /// </summary>
++        private struct DataShaderInfoKestrel
++        {
++            public DataShaderInfo Info;
++            public int KestrelFlags;
++        }
++
+         private readonly DiskCacheGuestStorage _guestStorage;
+ 
+         /// <summary>
+@@ -764,9 +775,11 @@ namespace Ryujinx.Graphics.Gpu.Shader.DiskCache
+         /// <returns>Shader program info</returns>
+         private static ShaderProgramInfo ReadShaderProgramInfo(ref BinarySerializer dataReader)
+         {
+-            DataShaderInfo dataInfo = new();
++            DataShaderInfoKestrel dataInfoKestrel = new();
++
++            dataReader.ReadWithMagicAndSize(ref dataInfoKestrel, ShdiMagic);
+ 
+-            dataReader.ReadWithMagicAndSize(ref dataInfo, ShdiMagic);
++            DataShaderInfo dataInfo = dataInfoKestrel.Info;
+ 
+             BufferDescriptor[] cBuffers = new BufferDescriptor[dataInfo.CBuffersCount];
+             BufferDescriptor[] sBuffers = new BufferDescriptor[dataInfo.SBuffersCount];
+@@ -807,7 +820,8 @@ namespace Ryujinx.Graphics.Gpu.Shader.DiskCache
+                 dataInfo.UsesDrawParameters,
+                 dataInfo.UsesRtLayer,
+                 dataInfo.ClipDistancesWritten,
+-                dataInfo.FragmentOutputMap);
++                dataInfo.FragmentOutputMap,
++                dataInfoKestrel.KestrelFlags);
+         }
+ 
+         /// <summary>
+@@ -840,7 +854,16 @@ namespace Ryujinx.Graphics.Gpu.Shader.DiskCache
+                 FragmentOutputMap = info.FragmentOutputMap,
+             };
+ 
+-            dataWriter.WriteWithMagicAndSize(ref dataInfo, ShdiMagic);
++            if (Ryujinx.Common.KestrelGfxTest.Any)
++            {
++                DataShaderInfoKestrel dataInfoKestrel = new() { Info = dataInfo, KestrelFlags = info.KestrelFlags };
++
++                dataWriter.WriteWithMagicAndSize(ref dataInfoKestrel, ShdiMagic);
++            }
++            else
++            {
++                dataWriter.WriteWithMagicAndSize(ref dataInfo, ShdiMagic);
++            }
+ 
+             for (int index = 0; index < info.CBuffers.Count; index++)
+             {
+diff --git a/src/Ryujinx.Graphics.Shader/Instructions/InstEmit.cs b/src/Ryujinx.Graphics.Shader/Instructions/InstEmit.cs
+index d77621d..e2bf40f 100644
+--- a/src/Ryujinx.Graphics.Shader/Instructions/InstEmit.cs
++++ b/src/Ryujinx.Graphics.Shader/Instructions/InstEmit.cs
+@@ -254,6 +254,10 @@ namespace Ryujinx.Graphics.Shader.Instructions
+         {
+             context.GetOp<InstRam>();
+ 
++            // Kestrel Lab (0053): noted for graphics test M. Upstream Ryujinx leaves RAM out as well (an active mask
++            // instruction for divergent control flow; the structured code made here has no use for it).
++            context.ResourceManager.KestrelFlags |= Ryujinx.Common.KestrelGfxTest.FlagSamRam;
++
+             context.TranslatorContext.GpuAccessor.Log("Shader instruction Ram is not implemented.");
+         }
+ 
+@@ -268,6 +272,10 @@ namespace Ryujinx.Graphics.Shader.Instructions
+         {
+             context.GetOp<InstSam>();
+ 
++            // Kestrel Lab (0053): noted for graphics test M. Upstream Ryujinx leaves SAM out as well (an active mask
++            // instruction for divergent control flow; the structured code made here has no use for it).
++            context.ResourceManager.KestrelFlags |= Ryujinx.Common.KestrelGfxTest.FlagSamRam;
++
+             context.TranslatorContext.GpuAccessor.Log("Shader instruction Sam is not implemented.");
+         }
+ 
+diff --git a/src/Ryujinx.Graphics.Shader/ShaderProgramInfo.cs b/src/Ryujinx.Graphics.Shader/ShaderProgramInfo.cs
+index 22823ac..8c66c60 100644
+--- a/src/Ryujinx.Graphics.Shader/ShaderProgramInfo.cs
++++ b/src/Ryujinx.Graphics.Shader/ShaderProgramInfo.cs
+@@ -21,6 +21,12 @@ namespace Ryujinx.Graphics.Shader
+         public byte ClipDistancesWritten { get; }
+         public int FragmentOutputMap { get; }
+ 
++        /// <summary>
++        /// Kestrel Lab (0053): what the graphics bisection letters look for in this shader
++        /// (Ryujinx.Common.KestrelGfxTest.Flag*). Only kept in the disk cache when a graphics test is on.
++        /// </summary>
++        public int KestrelFlags { get; }
++
+         public ShaderProgramInfo(
+             BufferDescriptor[] cBuffers,
+             BufferDescriptor[] sBuffers,
+@@ -35,7 +41,8 @@ namespace Ryujinx.Graphics.Shader
+             bool usesDrawParameters,
+             bool usesRtLayer,
+             byte clipDistancesWritten,
+-            int fragmentOutputMap)
++            int fragmentOutputMap,
++            int kestrelFlags = 0)
+         {
+             CBuffers = Array.AsReadOnly(cBuffers);
+             SBuffers = Array.AsReadOnly(sBuffers);
+@@ -52,6 +59,7 @@ namespace Ryujinx.Graphics.Shader
+             UsesRtLayer = usesRtLayer;
+             ClipDistancesWritten = clipDistancesWritten;
+             FragmentOutputMap = fragmentOutputMap;
++            KestrelFlags = kestrelFlags;
+         }
+     }
+ }
+diff --git a/src/Ryujinx.Graphics.Shader/Translation/Optimizations/BindlessElimination.cs b/src/Ryujinx.Graphics.Shader/Translation/Optimizations/BindlessElimination.cs
+index 1fab954..8eaeac1 100644
+--- a/src/Ryujinx.Graphics.Shader/Translation/Optimizations/BindlessElimination.cs
++++ b/src/Ryujinx.Graphics.Shader/Translation/Optimizations/BindlessElimination.cs
+@@ -44,6 +44,12 @@ namespace Ryujinx.Graphics.Shader.Translation.Optimizations
+ 
+                     gpuAccessor.Log($"Failed to find handle source for bindless access of type \"{typeName}\".");
+ 
++                    // Kestrel Lab (0053): a sampled read that now reads 0, noted for graphics test N.
++                    if (!texOp.Inst.IsImage())
++                    {
++                        resourceManager.KestrelFlags |= Ryujinx.Common.KestrelGfxTest.FlagUnresolvedSample;
++                    }
++
+                     for (int destIndex = 0; destIndex < texOp.DestsCount; destIndex++)
+                     {
+                         block.Operations.AddBefore(node, new Operation(Instruction.Copy, texOp.GetDest(destIndex), OperandHelper.Const(0)));
+diff --git a/src/Ryujinx.Graphics.Shader/Translation/Optimizations/KestrelBisect.cs b/src/Ryujinx.Graphics.Shader/Translation/Optimizations/KestrelBisect.cs
+new file mode 100644
+index 0000000..6442f15
+--- /dev/null
++++ b/src/Ryujinx.Graphics.Shader/Translation/Optimizations/KestrelBisect.cs
+@@ -0,0 +1,77 @@
++using Ryujinx.Common;
++using Ryujinx.Graphics.Shader.IntermediateRepresentation;
++using System.Collections.Generic;
++
++namespace Ryujinx.Graphics.Shader.Translation.Optimizations
++{
++    /// <summary>
++    /// Kestrel Lab (0053): graphics bisection (test 9). Notes what the skip letters look for (image and texel-buffer
++    /// atomics for J, stores to 3D images for L) on the program, and for O and P replaces every 3D texture sample
++    /// with a constant. Runs after bindless elimination, so bindless accesses have their final type; only runs when
++    /// one of those letters is on (KestrelGfxTest.ShaderScan), so normal play translates exactly as before.
++    /// </summary>
++    static class KestrelBisect
++    {
++        public static void RunPass(BasicBlock block, ResourceManager resourceManager)
++        {
++            LinkedListNode<INode> nextNode;
++
++            for (LinkedListNode<INode> node = block.Operations.First; node != null; node = nextNode)
++            {
++                nextNode = node.Next;
++
++                if (node.Value is not TextureOperation texOp)
++                {
++                    continue;
++                }
++
++                bool is3D = (texOp.Type & SamplerType.Mask) == SamplerType.Texture3D;
++
++                switch (texOp.Inst)
++                {
++                    case Instruction.ImageAtomic:
++                        resourceManager.KestrelFlags |= KestrelGfxTest.FlagImageAtomic;
++                        break;
++                    case Instruction.ImageStore:
++                        if (is3D)
++                        {
++                            resourceManager.KestrelFlags |= KestrelGfxTest.FlagImageStore3D;
++                        }
++                        break;
++                    case Instruction.TextureSample:
++                        if (is3D && (KestrelGfxTest.O || KestrelGfxTest.P))
++                        {
++                            ReplaceWithConstant(block, node, texOp, KestrelGfxTest.P);
++                        }
++                        break;
++                }
++            }
++        }
++
++        // The dests of a sample are the components in its mask (Index), in order: each gets 0 (alpha 1), or 1 with white.
++        private static void ReplaceWithConstant(BasicBlock block, LinkedListNode<INode> node, TextureOperation texOp, bool white)
++        {
++            int destIndex = 0;
++
++            for (int component = 0; component < 4 && destIndex < texOp.DestsCount; component++)
++            {
++                if ((texOp.Index & (1 << component)) == 0)
++                {
++                    continue;
++                }
++
++                float value = white || component == 3 ? 1f : 0f;
++
++                block.Operations.AddBefore(node, new Operation(Instruction.Copy, texOp.GetDest(destIndex++), OperandHelper.ConstF(value)));
++            }
++
++            // Not expected (a sample's mask covers its dests), but no dest is left without a value.
++            for (; destIndex < texOp.DestsCount; destIndex++)
++            {
++                block.Operations.AddBefore(node, new Operation(Instruction.Copy, texOp.GetDest(destIndex), OperandHelper.ConstF(white ? 1f : 0f)));
++            }
++
++            Utils.DeleteNode(node, texOp);
++        }
++    }
++}
+diff --git a/src/Ryujinx.Graphics.Shader/Translation/Optimizations/Optimizer.cs b/src/Ryujinx.Graphics.Shader/Translation/Optimizations/Optimizer.cs
+index 022532a..436db62 100644
+--- a/src/Ryujinx.Graphics.Shader/Translation/Optimizations/Optimizer.cs
++++ b/src/Ryujinx.Graphics.Shader/Translation/Optimizations/Optimizer.cs
+@@ -36,6 +36,12 @@ namespace Ryujinx.Graphics.Shader.Translation.Optimizations
+ 
+                 BindlessElimination.RunPass(context.Blocks[blkIndex], context.ResourceManager, context.GpuAccessor);
+ 
++                // Kestrel Lab (0053): graphics bisection letters J, L, O and P (off: nothing runs).
++                if (Ryujinx.Common.KestrelGfxTest.ShaderScan)
++                {
++                    KestrelBisect.RunPass(context.Blocks[blkIndex], context.ResourceManager);
++                }
++
+                 // FragmentCoord only exists on fragment shaders, so we don't need to check other stages.
+                 if (context.Stage == ShaderStage.Fragment)
+                 {
+diff --git a/src/Ryujinx.Graphics.Shader/Translation/ResourceManager.cs b/src/Ryujinx.Graphics.Shader/Translation/ResourceManager.cs
+index 2fc1534..9f133d0 100644
+--- a/src/Ryujinx.Graphics.Shader/Translation/ResourceManager.cs
++++ b/src/Ryujinx.Graphics.Shader/Translation/ResourceManager.cs
+@@ -16,6 +16,12 @@ namespace Ryujinx.Graphics.Shader.Translation
+ 
+         private static readonly string[] _stagePrefixes = new string[] { "cp", "vp", "tcp", "tep", "gp", "fp" };
+ 
++        /// <summary>
++        /// Kestrel Lab (0053): what the graphics bisection letters look for, found while this shader is translated
++        /// (Ryujinx.Common.KestrelGfxTest.Flag*); goes into ShaderProgramInfo.KestrelFlags.
++        /// </summary>
++        public int KestrelFlags;
++
+         private readonly IGpuAccessor _gpuAccessor;
+         private readonly ShaderStage _stage;
+         private readonly string _stagePrefix;
+diff --git a/src/Ryujinx.Graphics.Shader/Translation/TranslatorContext.cs b/src/Ryujinx.Graphics.Shader/Translation/TranslatorContext.cs
+index e1ca226..63b14f9 100644
+--- a/src/Ryujinx.Graphics.Shader/Translation/TranslatorContext.cs
++++ b/src/Ryujinx.Graphics.Shader/Translation/TranslatorContext.cs
+@@ -354,7 +354,8 @@ namespace Ryujinx.Graphics.Shader.Translation
+                 usedFeatures.HasFlag(FeatureFlags.DrawParameters),
+                 usedFeatures.HasFlag(FeatureFlags.RtLayer),
+                 clipDistancesWritten,
+-                originalDefinitions.OmapTargets);
++                originalDefinitions.OmapTargets,
++                resourceManager.KestrelFlags);
+ 
+             HostCapabilities hostCapabilities = new HostCapabilities(
+                 GpuAccessor.QueryHostReducedPrecision(),
+diff --git a/src/Ryujinx.Graphics.Vulkan/VulkanRenderer.cs b/src/Ryujinx.Graphics.Vulkan/VulkanRenderer.cs
+index aa825cd..5bdd61e 100644
+--- a/src/Ryujinx.Graphics.Vulkan/VulkanRenderer.cs
++++ b/src/Ryujinx.Graphics.Vulkan/VulkanRenderer.cs
+@@ -1032,7 +1032,7 @@ namespace Ryujinx.Graphics.Vulkan
+ 
+         private unsafe void PrintStorageFormatSupport()
+         {
+-            Logger.Notice.Print(LogClass.Gpu, $"Kestrel core: hogwarts-sky test 8 (patches 0033-0038, 0049 texel buffer align, 0050 small blits below 1x, 0051 graphics tests, 0052 below-1x array fix; tests: {(Ryujinx.Common.KestrelGfxTest.Any ? Ryujinx.Common.KestrelGfxTest.Active : "none")})");
++            Logger.Notice.Print(LogClass.Gpu, $"Kestrel core: hogwarts-sky test 9 (patches 0033-0038, 0049 texel buffer align, 0050 small blits below 1x, 0051 graphics tests, 0052 below-1x array fix, 0053 bisect; tests: {(Ryujinx.Common.KestrelGfxTest.Any ? Ryujinx.Common.KestrelGfxTest.Active : "none")})");
+ 
+             try
+             {
+diff --git a/src/Texel.Switch/KestrelLogFile.cs b/src/Texel.Switch/KestrelLogFile.cs
+index 0ac8b9a..3366010 100644
+--- a/src/Texel.Switch/KestrelLogFile.cs
++++ b/src/Texel.Switch/KestrelLogFile.cs
+@@ -83,7 +83,7 @@ namespace Texel.SwitchCore
+             _dirty = false;
+ 
+             var sb = new StringBuilder();
+-            sb.Append("# Kestrel Lab engine log (core: hogwarts-sky test 8, 0049-0051, 0052 below-1x array fix): each message once, first time since start, times seen\n");
++            sb.Append("# Kestrel Lab engine log (core: hogwarts-sky test 9, 0049-0051, 0052 below-1x array fix, 0053 bisect): each message once, first time since start, times seen\n");
+             foreach (var (text, first, count) in _messages)
+             {
+                 sb.Append($"{first:hh\\:mm\\:ss} x{count} {text}\n");

@@ -44,8 +44,10 @@ enum SwitchGraphics {
         }
     }
 
-    /// Kestrel Lab test switches for Hogwarts Legacy's black blocks (MeloNX patch 0051, KESTREL_SWITCH_GFX_TEST): each
-    /// letter turns on one candidate fix. Per game only, no Settings default. Empty is none, today's behaviour.
+    /// Kestrel Lab test switches for Hogwarts Legacy's black blocks (MeloNX patches 0051 and 0053,
+    /// KESTREL_SWITCH_GFX_TEST): A-H and K are candidate fixes; I, J, L-P switch one kind of GPU work off (or fake its
+    /// result) so the owner can see which one makes the blocks. Per game only, no Settings default. Empty is none,
+    /// today's behaviour.
     static let gfxTests: [(id: String, title: String, detail: String)] = [
         ("A", "A: 3D fog clamp", "Stores into 16-bit 3D images: infinity becomes the largest value."),
         ("B", "B: 3D fog NaN to 0", "Stores into 16-bit 3D images: NaN becomes 0."),
@@ -54,6 +56,16 @@ enum SwitchGraphics {
         ("E", "E: compute barriers", "Waits for all GPU work around each compute pass. Slower."),
         ("F", "F: exact math", "Metal fast math off. May be a little slower."),
         ("G", "G: missing textures", "Textures the engine can't find are read from the whole pool. Much slower."),
+        ("H", "H: integer textures unfiltered", "Fix to try first. Integer textures (the streaming page tables) are read without blending. Look for: blocks gone."),
+        ("K", "K: integer textures at 1x", "Fix to try. Integer textures are never resized with the resolution scale. Only matters away from 1x. Look for: blocks gone."),
+        ("H,K", "H+K", "Both page table fixes."),
+        ("I", "I: skip integer drawing", "Skips drawing into integer images (page table updates). Look for: blocks change or spread; other surfaces may go blurry."),
+        ("J", "J: skip GPU counters", "Skips work that uses GPU atomic counters (texture requests, light lists). Look for: blocks gone or changed; lights may break."),
+        ("L", "L: skip 3D image writes", "Skips work that writes 3D images (fog volumes). Look for: blocks gone or changed; fog may freeze or vanish."),
+        ("M", "M: skip SAM/RAM shaders", "Skips work whose shaders use two instructions the engine ignores. Look for: blocks gone or changed; parts of the scene may vanish."),
+        ("N", "N: skip missing-texture shaders", "Skips work whose shaders read a texture the engine can't find. Look for: blocks gone or changed; parts of the scene may vanish."),
+        ("O", "O: no 3D fog", "Every 3D texture reads as empty (no fog). Look for: blocks gone. Colours may go wrong or black."),
+        ("P", "P: white 3D textures", "Every 3D texture reads as white. Look for: blocks turn white or vanish. The picture may wash out."),
         ("A,B", "A+B", "Both 3D fog fixes."),
         ("A,B,D,E,F", "A+B+D+E+F", "Every test except C and G."),
     ]
