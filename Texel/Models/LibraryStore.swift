@@ -79,7 +79,7 @@ final class LibraryStore {
             }
             if left.lastPlayedAt == nil, left.isFavorite != right.isFavorite { return left.isFavorite }
             if left.addedAt != right.addedAt { return left.addedAt > right.addedAt }
-            return left.title.localizedStandardCompare(right.title) == .orderedAscending
+            return left.displayTitle.localizedStandardCompare(right.displayTitle) == .orderedAscending
         }
         return Array(ranked.prefix(6))
     }
@@ -89,7 +89,8 @@ final class LibraryStore {
         let members = filter.collection.flatMap { id in collections.first { $0.id == id } }.map { Set($0.gameIDs) }
         return games
             .filter { system == nil || $0.system == system }
-            .filter { query.isEmpty || $0.title.localizedCaseInsensitiveContains(query) }
+            // The player's own name and the game's name both find it.
+            .filter { query.isEmpty || $0.displayTitle.localizedCaseInsensitiveContains(query) || $0.title.localizedCaseInsensitiveContains(query) }
             .filter { members?.contains($0.id) ?? true }
             .filter { filter.matches($0) }
             .sorted { sort.orders($0, before: $1) }
@@ -188,6 +189,12 @@ final class LibraryStore {
 
     func toggleFavorite(_ game: Game) {
         update(game) { $0.isFavorite.toggle() }
+    }
+
+    /// Gives a game the player's own name; an empty name (or the game's own) goes back to the name from the file.
+    func rename(_ game: Game, to name: String) {
+        let trimmed = String(name.trimmingCharacters(in: .whitespacesAndNewlines).prefix(120))
+        update(game) { $0.customTitle = trimmed.isEmpty || trimmed == $0.title ? nil : trimmed }
     }
 
     /// Points a game at another file in its folder, e.g. the decrypted .cxi a .cia became (`N3DSDecryption`).

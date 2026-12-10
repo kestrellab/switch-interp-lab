@@ -111,6 +111,13 @@ private let environmentCallback: RetroEnvironment = { command, data in
         data?.storeBytes(of: changed, as: Bool.self)
         return true
     case RetroEnv.setGeometry, RetroEnv.setSystemAVInfo:
+        // Flycast changes its frame rate while a game runs (a PAL game switching to 60 Hz, the Dreamcast's own video
+        // timing): the loop follows it when it has no sound to pace by, instead of keeping the rate from the start.
+        // retro_system_av_info: the 20-byte geometry, then the timing (fps, a double) at offset 24. Emulation thread.
+        if command == RetroEnv.setSystemAVInfo, let data, let session = activeSession, session.followsCoreTiming {
+            let rate = data.load(fromByteOffset: 24, as: Double.self)
+            if rate >= 10 && rate <= 240 { session.fps = rate }
+        }
         // Both structures start with the geometry. Only cores shown at their reported aspect use it.
         guard let data, let session = activeSession, session.usesReportedAspect else {
             return LibretroHost.environment(command, data) ?? false
@@ -452,7 +459,12 @@ final class EmulatorSession {
     @ObservationIgnored private var pauseFlag = false
     @ObservationIgnored private var speedFlag = 1
     @ObservationIgnored fileprivate var presentFrame = true
-    @ObservationIgnored private var fps = 60.0
+    @ObservationIgnored fileprivate var fps = 60.0
+    /// The core can change its frame rate during play (SET_SYSTEM_AV_INFO) and the loop follows it. Flycast only, so the
+    /// other cores' pacing stays exactly as it was.
+    @ObservationIgnored fileprivate var followsCoreTiming = false
+    /// The core's audio sample rate, for pacing by sound (`followsCoreTiming`).
+    @ObservationIgnored private var audioRate = 0.0
     @ObservationIgnored private var pixels = [UInt32]()
     @ObservationIgnored private var lastImage: CGImage?
     @ObservationIgnored private var snapshotSerial: UInt64 = 0
@@ -774,6 +786,7 @@ final class EmulatorSession {
             threadExited = false
             input.system = game.system
             usesReportedAspect = kind.usesReportedAspect || stillPicture
+            followsCoreTiming = kind == .flycast
             usesPointer = kind.usesPointer
             usesLightgun = (kind == .mame && ArcadeSets.set(for: fileURL)?.usesLightgun == true)
                 || (kind == .flycast && NaomiSets.usesLightgun(fileURL))
@@ -924,6 +937,7 @@ final class EmulatorSession {
                 NetplayLobby.shared.attach(engine)
             }
             audio.start(sampleRate: av.sampleRate)
+            audioRate = av.sampleRate
 
             stopFlag = false
             pauseFlag = false
@@ -1120,6 +1134,7 @@ final class EmulatorSession {
                 continue
             }
             let steps = speedFlag
+            let audioBefore = audio.totalFrames
             coreLock.lock()
             if !stopFlag, let core {
                 if let engine = netplay {
@@ -1182,7 +1197,15 @@ final class EmulatorSession {
                 if frameCount % 600 < steps * 60 { persistBatterySaveIfChanged() }
             }
 
-            next += 1 / fps
+            // Flycast runs the Dreamcast on its own thread and a run returns with the next picture the game drew: in a
+            // game drawn at 30 frames a second (Crazy Taxi) one run is two of the console's frames, so pacing by runs
+            // played it at double speed. Its sound says how much console time passed, as RetroArch's audio sync uses it.
+            let produced = followsCoreTiming && steps == 1 && netplay == nil ? audio.totalFrames - audioBefore : 0
+            if produced > 0, audioRate > 0 {
+                next += min(Double(produced) / audioRate, 0.2)
+            } else {
+                next += 1 / fps
+            }
             let wait = next - CACurrentMediaTime()
             if wait > 0 {
                 Thread.sleep(forTimeInterval: wait)

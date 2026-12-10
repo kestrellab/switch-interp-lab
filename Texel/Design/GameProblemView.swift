@@ -68,7 +68,7 @@ struct GameProblemView: View {
                         .font(.custom("Oxanium-Bold", size: 12, relativeTo: .caption))
                         .tracking(1.6)
                         .foregroundStyle(Theme.v)
-                    Text(game?.title ?? "Kestrel Lab")
+                    Text(game?.displayTitle ?? "Kestrel Lab")
                         .font(Theme.display(22))
                         .lineLimit(2)
                         .fixedSize(horizontal: false, vertical: true)

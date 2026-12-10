@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import GameController
 
 /// The view the Wii U core draws into. The core renders with Metal straight into this view's layer,
 /// so the layer has to be a `CAMetalLayer`.
@@ -303,7 +304,7 @@ struct WiiUPlayerView: View {
             }
 
             if showMenu { menu }
-            ExitConfirmationCard(confirmation: exitConfirmation, gameTitle: game.title, exit: exit)
+            ExitConfirmationCard(confirmation: exitConfirmation, gameTitle: game.displayTitle, exit: exit)
         }
         .modifier(InGameControls(game: game, presented: $showControlSettings, supportsImports: false))
         .onChange(of: showMenu) { if !showMenu { exitConfirmation.dismiss() } }
@@ -328,6 +329,10 @@ struct WiiUPlayerView: View {
         .onKeyPress(phases: [.down, .up]) { press in
             // Simulator convenience, as in PlayerView: arrows, Z = B, X = A, A/S = L/R, Return = +, Tab = −, Escape = menu.
             guard !showManual else { return .ignored }
+            // On an iPad, iPadOS also hands a game controller's buttons to the focused view as key presses (B arrives as
+            // Escape), which opened the game menu in the middle of play. Without a hardware keyboard every key press here
+            // came from a controller, which the game already reads directly: swallow it.
+            if GCKeyboard.coalesced == nil { return .handled }
             let button: RetroPad? = switch press.key {
             case .upArrow: .up
             case .downArrow: .down
@@ -383,7 +388,7 @@ struct WiiUPlayerView: View {
             GeometryReader { geometry in
                 let size = CGSize(width: max(1, geometry.size.width - 24), height: max(1, geometry.size.height - 20))
                 let selected = focusedMenuItem
-                GamePauseCard(title: game.title, game: game, availableSize: size,
+                GamePauseCard(title: game.displayTitle, game: game, availableSize: size,
                               musicFocus: selected == .musicSource ? .source : selected == .track ? .track : selected == .playback ? .playback : nil,
                               musicProviders: $showMusicProviders, soundPresented: $showPauseSound,
                               brightnessFocused: selected == .brightness, shoulderBrightness: true, soundFocused: selected == .sound,
@@ -467,12 +472,15 @@ struct WiiUPlayerView: View {
 
     private func applyControllerPreference() {
         touchPlayerOne = GamePreferences.read(game.id).touchPlayerOne == true
+        session.input.holdButtons = GamePreferences.read(game.id).holdButtons ?? 0
         session.updatePlayers(pad.playerControllers, touchPlayerOne: touchPlayerOne)
         // Game settings can change which screens show while the game runs.
         syncOutputs()
     }
 
     private func begin() {
+        // Before the core starts its audio: Game sound in Silent Mode.
+        GameAudioSession.setGameRunning(true)
         manualURL = game.isDemo ? nil : ManualLibrary.shared.url(for: library.games.first { $0.id == game.id } ?? game)
         ExternalGameDisplay.shared.wiiU = session
         keyboardFocus = true
@@ -577,6 +585,8 @@ struct WiiUPlayerView: View {
         menuHold = nil
         if ExternalGameDisplay.shared.wiiU === session { ExternalGameDisplay.shared.wiiU = nil }
         session.stop()
+        // The core's audio thread winds down after stop(): the category goes back once it has surely stopped.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { GameAudioSession.setGameRunning(false) }
         pad.pop("player")
         pad.onRawMenu = nil
         pad.suppressNavigation = false

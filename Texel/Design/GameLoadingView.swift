@@ -26,7 +26,7 @@ struct GameLoadingView: View {
                             .font(.custom("Oxanium-Bold", size: compact ? 10 : 12, relativeTo: .caption2))
                             .tracking(1.6)
                             .foregroundStyle(Theme.v)
-                        Text(game.title)
+                        Text(game.displayTitle)
                             .font(Theme.display(compact ? 17 : 24))
                             .foregroundStyle(.white)
                             .lineLimit(1)
@@ -46,7 +46,7 @@ struct GameLoadingView: View {
         .onAppear { withAnimation(.easeOut(duration: 0.35).delay(0.3)) { shown = true } }
         .allowsHitTesting(false)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(String(format: "Starting %@".localized, game.title))
+        .accessibilityLabel(String(format: "Starting %@".localized, game.displayTitle))
     }
 
     private var backdrop: some View {

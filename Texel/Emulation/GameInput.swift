@@ -227,6 +227,13 @@ final class GameInput {
         }
     }
 
+    /// Hold buttons (Game settings › Controller › Hold buttons): a tap on one of these on-screen buttons keeps it
+    /// pressed until the next tap. A mask of `RetroPad` bits, set when the game starts. Read on the main thread only, by
+    /// the on-screen buttons; the core still reads `touchBits`, so nothing changes on the emulation side.
+    var holdButtons: UInt32 = 0
+
+    func holds(_ button: RetroPad) -> Bool { holdButtons & button.bit != 0 }
+
     func setTouch(_ button: RetroPad, pressed: Bool) {
         if pressed { touchBits |= button.bit } else { touchBits &= ~button.bit }
     }

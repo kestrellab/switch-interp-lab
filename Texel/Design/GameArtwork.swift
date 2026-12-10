@@ -35,7 +35,7 @@ struct GameArtwork: View {
             }
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(game.title), \(game.system.name)")
+        .accessibilityLabel("\(game.displayTitle), \(game.system.name)")
     }
 
     private func boxArt(_ cover: UIImage) -> some View {
@@ -95,7 +95,7 @@ struct GameArtwork: View {
             if showsTitle {
                 VStack(alignment: .leading, spacing: 6) {
                     systemTag
-                    Text(game.title)
+                    Text(game.displayTitle)
                         .font(Theme.display(16))
                         .lineLimit(2)
                         .minimumScaleFactor(0.8)

@@ -233,7 +233,7 @@ struct PS2WebPlayerView: View {
             }
 
             if showMenu { menu }
-            ExitConfirmationCard(confirmation: exitConfirmation, gameTitle: game.title, exit: exit)
+            ExitConfirmationCard(confirmation: exitConfirmation, gameTitle: game.displayTitle, exit: exit)
         }
         .modifier(InGameControls(game: game, presented: $showControlSettings, supportsImports: false))
         .onChange(of: showMenu) { if !showMenu { exitConfirmation.dismiss() } }
@@ -264,7 +264,7 @@ struct PS2WebPlayerView: View {
             GeometryReader { geometry in
                 let size = CGSize(width: max(1, geometry.size.width - 24), height: max(1, geometry.size.height - 20))
                 let selected = focusedMenuItem
-                GamePauseCard(title: game.title, game: game, availableSize: size, mixesGameAudio: false,
+                GamePauseCard(title: game.displayTitle, game: game, availableSize: size, mixesGameAudio: false,
                               musicFocus: selected == .musicSource ? .source : selected == .track ? .track : selected == .playback ? .playback : nil,
                               musicProviders: $showMusicProviders, soundPresented: $showPauseSound,
                               brightnessFocused: selected == .brightness, shoulderBrightness: true, soundFocused: selected == .sound,

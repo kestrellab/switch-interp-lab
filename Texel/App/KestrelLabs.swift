@@ -18,6 +18,12 @@ enum KestrelLabs {
     static var statusBarWhilePlaying: Bool { UserDefaults.standard.bool(forKey: statusBarKey) }
     static let heavyRewindKey = "labs.heavyRewind"
     static var heavyRewind: Bool { UserDefaults.standard.bool(forKey: heavyRewindKey) }
+    static let slideBetweenButtonsKey = "labs.slideBetweenButtons"
+    /// Read on every finger move over an on-screen button, so it is a plain stored value kept in step with the switch,
+    /// not a UserDefaults lookup.
+    static var slideBetweenButtons = UserDefaults.standard.bool(forKey: slideBetweenButtonsKey)
+    static let saveTransferKey = "labs.saveTransfer"
+    static var saveTransfer: Bool { UserDefaults.standard.bool(forKey: saveTransferKey) }
 }
 
 extension GameSystem {
@@ -53,6 +59,8 @@ struct KestrelLabsView: View {
     @AppStorage(KestrelLabs.statusBarKey) private var statusBar = false
     @AppStorage(KestrelLabs.heavyRewindKey) private var heavyRewind = false
     @AppStorage(GamePictureInPicture.gpuGamesKey) private var pipGPUGames = false
+    @AppStorage(KestrelLabs.slideBetweenButtonsKey) private var slideBetweenButtons = false
+    @AppStorage(KestrelLabs.saveTransferKey) private var saveTransfer = false
 
     var body: some View {
         Form {
@@ -79,6 +87,13 @@ struct KestrelLabsView: View {
                 row("Picture in Picture for GPU games", symbol: "pip",
                     detail: "Lets games drawn by the GPU (PSP, 3DS, GameCube, Wii, N64, PS2 and others) keep playing in Picture in Picture too. iOS may refuse GPU work from an app in the background, so the game may freeze, stop or close. A test, to see which consoles manage.",
                     isOn: $pipGPUGames)
+                row("Sliding between buttons", symbol: "hand.draw",
+                    detail: "Slide a finger from one on-screen button to the next and the new one is pressed, as on a real pad: A to B without lifting your thumb.",
+                    isOn: $slideBetweenButtons)
+                    .onChange(of: slideBetweenButtons) { _, on in KestrelLabs.slideBetweenButtons = on }
+                row("Save export and import for Switch, Wii, Wii U, PSP and Vita", symbol: "externaldrive.badge.plus",
+                    detail: "Adds this game's own save folders to its Save files page: export them as a .zip to Files, or bring a .zip back in. Kestrel Lab checks the save is this game's and keeps a copy of the old one in Files › Kestrel Lab › Save Backups before replacing it.",
+                    isOn: $saveTransfer)
             } header: {
                 Text("Features")
             } footer: {
@@ -86,6 +101,7 @@ struct KestrelLabsView: View {
             }
         }
         .navigationTitle("Kestrel Labs")
+        .tint(Theme.v)
     }
 
     private func row(_ title: String, symbol: String, detail: String, note: String? = nil, isOn: Binding<Bool>) -> some View {

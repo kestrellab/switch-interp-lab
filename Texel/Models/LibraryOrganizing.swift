@@ -37,7 +37,7 @@ enum LibrarySort: String, CaseIterable, Identifiable {
 
     /// Games without the value (never played, no year) go last; ties fall back to the title.
     func orders(_ left: Game, before right: Game) -> Bool {
-        func byTitle() -> Bool { left.title.localizedCaseInsensitiveCompare(right.title) == .orderedAscending }
+        func byTitle() -> Bool { left.displayTitle.localizedCaseInsensitiveCompare(right.displayTitle) == .orderedAscending }
         switch self {
         case .title:
             return byTitle()

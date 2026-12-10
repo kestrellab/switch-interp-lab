@@ -12,40 +12,81 @@ extension EnvironmentValues {
 }
 
 /// A touch surface for one pad control. Renders nothing when the pad is drawn as a still image.
+/// `slides`: a button that a finger can slide onto from another button and off to the next one (Kestrel Labs ›
+/// Sliding between buttons). Sticks and the d-pad keep their finger.
 struct PadContact: View {
     @Environment(\.padSnapshot) private var snapshot
+    var slides = false
     let move: (CGPoint, CGSize) -> Void
     let finish: (_ cancelled: Bool) -> Void
 
-    init(move: @escaping (CGPoint, CGSize) -> Void, finish: @escaping (_ cancelled: Bool) -> Void) {
+    init(slides: Bool = false, move: @escaping (CGPoint, CGSize) -> Void, finish: @escaping (_ cancelled: Bool) -> Void) {
+        self.slides = slides
         self.move = move
         self.finish = finish
     }
 
     var body: some View {
-        if snapshot { Color.clear } else { PadContactSurface(move: move, finish: finish) }
+        if snapshot { Color.clear } else { PadContactSurface(slides: slides, move: move, finish: finish) }
     }
 }
 
 struct PadContactSurface: UIViewRepresentable {
     @Environment(\.isEnabled) private var isEnabled
+    var slides = false
     let move: (CGPoint, CGSize) -> Void
     let finish: (_ cancelled: Bool) -> Void
 
     final class Surface: UIView {
         var move: ((CGPoint, CGSize) -> Void)?
         var finish: ((Bool) -> Void)?
+        var slides = false {
+            didSet {
+                guard slides != oldValue else { return }
+                if slides { Self.sliding.add(self) } else { Self.sliding.remove(self) }
+            }
+        }
         private var finger: UITouch?
+        /// The button the finger is on now, when it slid off this one (where it first touched) onto another. UIKit keeps
+        /// sending the finger's moves here, so this surface passes them on.
+        private weak var handedTo: Surface?
+        /// A finger that slid here from another button: this surface is pressed without owning the touch.
+        private var borrowed = false
+
+        /// Every live button surface a finger can slide onto.
+        private static let sliding = NSHashTable<Surface>.weakObjects()
 
         override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
-            guard finger == nil, let touch = touches.first else { return }
+            guard finger == nil, !borrowed, let touch = touches.first else { return }
             finger = touch
             move?(touch.location(in: self), bounds.size)
         }
 
         override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
             guard let finger, touches.contains(finger) else { return }
-            move?(finger.location(in: self), bounds.size)
+            // The usual path is unchanged: one call, as before. Only a button with sliding on looks further.
+            guard slides, KestrelLabs.slideBetweenButtons else {
+                move?(finger.location(in: self), bounds.size)
+                return
+            }
+            let current = handedTo ?? self
+            let here = finger.location(in: current)
+            if current.bounds.contains(here) {
+                current.move?(here, current.bounds.size)
+                return
+            }
+            // Off the button it was on: onto another button, if there is one under the finger.
+            let window = finger.location(in: nil)
+            guard let next = Self.button(at: window, in: self.window, excluding: current, owner: self) else { return }
+            if current === self { finish?(false) } else { current.releaseBorrowed() }
+            if next === self {
+                handedTo = nil
+                move?(finger.location(in: self), bounds.size)
+            } else {
+                handedTo = next
+                next.borrowed = true
+                next.move?(finger.location(in: next), next.bounds.size)
+            }
         }
 
         override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
@@ -57,7 +98,30 @@ struct PadContactSurface: UIViewRepresentable {
         func end(cancelled: Bool) {
             guard finger != nil else { return }
             finger = nil
+            if let next = handedTo {
+                handedTo = nil
+                next.releaseBorrowed(cancelled: cancelled)
+            } else {
+                finish?(cancelled)
+            }
+        }
+
+        func releaseBorrowed(cancelled: Bool = false) {
+            guard borrowed else { return }
+            borrowed = false
             finish?(cancelled)
+        }
+
+        /// The topmost-registered free button under a point in window coordinates.
+        /// `owner` is the button the finger first touched, which it may slide back onto.
+        private static func button(at point: CGPoint, in window: UIWindow?, excluding: Surface, owner: Surface) -> Surface? {
+            guard let window else { return nil }
+            for surface in sliding.allObjects where surface !== excluding && surface.window === window
+                && !surface.isHidden && surface.isUserInteractionEnabled && surface.alpha > 0.01
+                && (surface === owner || (surface.finger == nil && !surface.borrowed)) {
+                if surface.bounds.contains(surface.convert(point, from: nil)) { return surface }
+            }
+            return nil
         }
     }
 
@@ -71,12 +135,15 @@ struct PadContactSurface: UIViewRepresentable {
     func updateUIView(_ view: Surface, context: Context) {
         view.move = move
         view.finish = finish
+        view.slides = slides
         if !isEnabled { view.end(cancelled: true) }
         view.isUserInteractionEnabled = isEnabled
     }
 
     static func dismantleUIView(_ view: Surface, coordinator: ()) {
         view.end(cancelled: true)
+        view.releaseBorrowed(cancelled: true)
+        view.slides = false
     }
 }
 

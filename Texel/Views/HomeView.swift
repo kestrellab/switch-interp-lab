@@ -19,6 +19,9 @@ struct HomeView: View {
     @AppStorage("library.sort") private var sortRaw = LibrarySort.title.rawValue
     @State private var filter = LibraryFilter()
     @State private var naming: CollectionNameRequest?
+    @State private var renaming: Game?
+    /// Settings › Hide game names in the grid: covers only.
+    @AppStorage(LibraryDisplay.hideNamesKey) private var hideNames = false
 
     private var sort: LibrarySort { LibrarySort(rawValue: sortRaw) ?? .title }
     private var games: [Game] { library.games(in: system, matching: query, sort: sort, filter: filter) }
@@ -87,6 +90,7 @@ struct HomeView: View {
             // White reads on every part of the gradient; the mint accent does not.
             .tint(.white)
             .collectionNamePrompt($naming) { id in if case .create(adding: nil) = naming { filter.collection = id } }
+            .gameRenamePrompt($renaming)
             // Year, genre and players for games added since the last look (one game at a time, in the background).
             .task(id: library.games.count) { library.fillMissingFacts() }
             .onChange(of: library.collections) {
@@ -271,7 +275,7 @@ struct HomeView: View {
                         .font(.caption2.weight(.bold))
                         .foregroundStyle(Theme.brand)
                         .opacity(current ? 1 : 0)
-                    Text(game.title)
+                    Text(game.displayTitle)
                         .font(.system(.caption, design: .rounded, weight: .bold))
                         .lineLimit(1)
                     Text(game.system.tag)
@@ -284,7 +288,7 @@ struct HomeView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("\(game.title), \(game.system.name)")
+        .accessibilityLabel("\(game.displayTitle), \(game.system.name)")
         .accessibilityHint(current ? "Opens the game" : "Brings the game to the front")
         .accessibilityIdentifier("quickPlay.\(game.id.uuidString)")
         .contextMenu { ChangeArtworkButton(game: game, slot: .wide) }
@@ -350,13 +354,13 @@ struct HomeView: View {
             ForEach(games) { game in
                 Button { app.selectedGame = game } label: {
                     VStack(alignment: .leading, spacing: 6) {
-                        GameArtwork(game: game, showsTitle: !mixed, art: art.kind, isMixedGrid: mixed)
+                        GameArtwork(game: game, showsTitle: !mixed && !hideNames, art: art.kind, isMixedGrid: mixed)
                             .aspectRatio(art.aspect, contentMode: .fit)
                             .clipShape(shape)
                             .overlay { if mixed { shape.strokeBorder(.white.opacity(0.12), lineWidth: 0.5) } }
-                        if mixed {
+                        if mixed && !hideNames {
                             HStack(alignment: .firstTextBaseline, spacing: 6) {
-                                Text(game.title)
+                                Text(game.displayTitle)
                                     .font(.system(.caption, design: .rounded, weight: .semibold))
                                     .lineLimit(2, reservesSpace: true)
                                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -372,7 +376,7 @@ struct HomeView: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("\(game.title), \(game.system.name)")
+                .accessibilityLabel("\(game.displayTitle), \(game.system.name)")
                 .task(id: art.kind) { if mixed { library.prepareGridArt(for: game, preferring: art.kind) } }
                 .contextMenu {
                     ChangeArtworkButton(game: game, slot: art.kind)
@@ -380,6 +384,7 @@ struct HomeView: View {
                         Label(game.isFavorite ? "Remove favorite" : "Favorite", systemImage: "star")
                     }
                     CollectionMenu(game: game) { naming = .create(adding: game.id) }
+                    Button { renaming = game } label: { Label("Rename", systemImage: "pencil") }
                     Menu("Change system") {
                         ForEach(GameSystem.tabOrder) { item in
                             Button(item.name) { library.setSystem(item, for: game) }
