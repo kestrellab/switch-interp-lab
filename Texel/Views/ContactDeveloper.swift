@@ -7,7 +7,7 @@ import UIKit
 /// Nothing leaves the phone until the player sends the email themselves.
 enum DeveloperContact {
     /// The one address the app writes to. The App Store support page lists the same one.
-    static let email = "hello@intrapixel.com"
+    static let email = "breaklinedev@gmail.com"
 
     enum Kind {
         case feedback, problem
