@@ -9,6 +9,8 @@ final class RewindHistory {
         let image: CGImage?
         fileprivate let bytes: Data
         fileprivate let compressed: Bool
+        /// False when `image` is the previous capture's picture, shared (long rewind keeps one picture a second).
+        fileprivate let ownsImage: Bool
 
         func restoreData() -> Data? {
             guard compressed else { return bytes }
@@ -16,7 +18,7 @@ final class RewindHistory {
             return decoded as Data
         }
 
-        fileprivate var cost: Int { bytes.count + (image.map { $0.bytesPerRow * $0.height } ?? 0) }
+        fileprivate var cost: Int { bytes.count + (ownsImage ? image.map { $0.bytesPerRow * $0.height } ?? 0 : 0) }
     }
 
     static let interval = 15
@@ -30,6 +32,18 @@ final class RewindHistory {
     struct Heavy {
         static let largestState = 96 << 20
     }
+    /// Consoles with small states (`GameSystem.longQuickRewind`): up to 3 minutes back (720 captures of 15 frames),
+    /// so a player can go back past a spot where the game hung, within the same memory budget. A new picture is kept
+    /// every fourth capture (once a second); the captures between show the last one.
+    struct Long {
+        static let maximumEntries = 720
+        static let pictureEvery = 4
+    }
+    private var maximumEntries = RewindHistory.maximumEntries
+    private var pictureEvery = 1
+    /// Captures since the last kept picture, and that picture. Touched only by `store` and with no capture running.
+    private var sincePicture = 0
+    private var lastPicture: CGImage?
     var largestState = RewindHistory.largestState
     var compressesInBackground = false
     private let compressQueue = DispatchQueue(label: "kestrel.rewind.compress", qos: .utility)
@@ -81,13 +95,26 @@ final class RewindHistory {
         if state.count >= 65536, let packed = try? (state as NSData).compressed(using: .lz4), packed.length < state.count {
             bytes = packed as Data
         }
-        let entry = Entry(frame: frame, time: Double(frame) / fps, image: image.flatMap(Self.preview),
-                          bytes: bytes, compressed: bytes.count < state.count)
+        var picture: CGImage?
+        var ownsPicture = true
+        if pictureEvery <= 1 {
+            picture = image.flatMap(Self.preview)
+        } else if sincePicture + 1 < pictureEvery, let lastPicture {
+            sincePicture += 1
+            picture = lastPicture
+            ownsPicture = false
+        } else {
+            sincePicture = 0
+            picture = image.flatMap(Self.preview)
+            lastPicture = picture
+        }
+        let entry = Entry(frame: frame, time: Double(frame) / fps, image: picture,
+                          bytes: bytes, compressed: bytes.count < state.count, ownsImage: ownsPicture)
         let full = lock.withLock { () -> (count: Int, seconds: Double, bytes: Int)? in
             entries.append(entry)
             bytesUsed += entry.cost
             var dropped = false
-            while bytesUsed > Self.budget || entries.count > Self.maximumEntries {
+            while bytesUsed > Self.budget || entries.count > maximumEntries {
                 bytesUsed -= entries.removeFirst().cost
                 dropped = true
             }
@@ -126,13 +153,30 @@ final class RewindHistory {
         if compressesInBackground { compressQueue.sync {} }
         // A game found too slow for rewind stays that way until the session is set up again.
         lock.withLock { entries.removeAll(); bytesUsed = 0; unavailable = tooSlow }
+        sincePicture = 0
+        lastPicture = nil
     }
 
-    /// Sets up for a game: large-state consoles get the Kestrel Labs limits. Call with no capture running.
-    func configure(heavy: Bool) {
+    /// Sets up for a game: large-state consoles get the Kestrel Labs limits, small-state ones the long window.
+    /// Call with no capture running.
+    func configure(heavy: Bool, long: Bool = false) {
         clear()
         largestState = heavy ? Heavy.largestState : Self.largestState
         compressesInBackground = heavy
+        let long = long && !heavy
+        maximumEntries = long ? Long.maximumEntries : Self.maximumEntries
+        pictureEvery = long ? Long.pictureEvery : 1
         lock.withLock { tooSlow = false; unavailable = false }
+    }
+}
+
+extension GameSystem {
+    /// Quick rewind reaches about 3 minutes back (`RewindHistory.Long`) on these consoles, whose states are small and
+    /// quick to save. Every other console keeps 30 seconds.
+    var longQuickRewind: Bool {
+        switch self {
+        case .nes, .snes, .gb, .gbc, .gba, .genesis: true
+        default: false
+        }
     }
 }

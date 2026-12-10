@@ -671,7 +671,7 @@ final class EmulatorSession {
             romData = kind.needsFullPath ? Data() : try Data(contentsOf: fileURL, options: .mappedIfSafe)
             gameID = game.id
             heavyRewind = game.system.adaptiveRewind
-            history.configure(heavy: heavyRewind)
+            history.configure(heavy: heavyRewind, long: game.system.longQuickRewind)
             rewindPlan = game.system.rewindPlan
             historyInterval = heavyRewind ? rewindPlan.start : RewindHistory.interval
             slowCaptures = 0
