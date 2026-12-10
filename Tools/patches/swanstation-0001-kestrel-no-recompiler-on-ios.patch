@@ -1,0 +1,64 @@
+diff --git a/src/core/CMakeLists.txt b/src/core/CMakeLists.txt
+index 460ea0f..1024cf9 100644
+--- a/src/core/CMakeLists.txt
++++ b/src/core/CMakeLists.txt
+@@ -145,7 +145,8 @@ elseif(${CPU_ARCH} STREQUAL "aarch32")
+   )
+   target_link_libraries(core PUBLIC vixl)
+   message("Building AArch32 recompiler")
+-elseif(${CPU_ARCH} STREQUAL "aarch64")
++# iOS apps may not write executable memory: the cached interpreter only.
++elseif(${CPU_ARCH} STREQUAL "aarch64" AND NOT IOS)
+   target_compile_definitions(core PUBLIC "WITH_RECOMPILER=1" "WITH_MMAP_FASTMEM=1")
+   target_sources(core PRIVATE ${RECOMPILER_SRCS}
+     cpu_recompiler_code_generator_aarch64.cpp
+diff --git a/src/core/bus.cpp b/src/core/bus.cpp
+index 9240377..ad3e2d9 100644
+--- a/src/core/bus.cpp
++++ b/src/core/bus.cpp
+@@ -16,6 +16,7 @@
+ #include "spu.h"
+ #include "timers.h"
+ #include <cstdio>
++#include <cstdlib>
+ #include <cstring>
+ #include <tuple>
+ #include <utility>
+@@ -260,6 +261,20 @@ void RecalculateMemoryTimings()
+ 
+ bool AllocateMemory(bool enable_8mb_ram)
+ {
++#if defined(__APPLE__) && !defined(WITH_MMAP_FASTMEM)
++  // iOS apps may not shm_open, and without fastmem nothing maps RAM twice: plain memory is enough.
++  {
++    void* ram = nullptr;
++    if (posix_memalign(&ram, 4096, RAM_8MB_SIZE) != 0 || !ram)
++      return false;
++    memset(ram, 0, RAM_8MB_SIZE);
++    g_ram = static_cast<uint8_t*>(ram);
++    g_ram_mask = enable_8mb_ram ? RAM_8MB_MASK : RAM_2MB_MASK;
++    g_ram_size = enable_8mb_ram ? RAM_8MB_SIZE : RAM_2MB_SIZE;
++    m_ram_code_page_count = enable_8mb_ram ? RAM_8MB_CODE_PAGE_COUNT : RAM_2MB_CODE_PAGE_COUNT;
++    return true;
++  }
++#endif
+   if (!m_memory_arena.Create(MEMORY_ARENA_SIZE, true, false))
+     return false;
+ 
+@@ -278,6 +293,16 @@ bool AllocateMemory(bool enable_8mb_ram)
+ 
+ void ReleaseMemory()
+ {
++#if defined(__APPLE__) && !defined(WITH_MMAP_FASTMEM)
++  if (g_ram)
++  {
++    free(g_ram);
++    g_ram = nullptr;
++    g_ram_mask = 0;
++    g_ram_size = 0;
++  }
++  return;
++#endif
+   if (g_ram)
+   {
+     m_memory_arena.ReleaseViewPtr(g_ram, g_ram_size);

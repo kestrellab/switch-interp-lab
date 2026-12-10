@@ -5,7 +5,8 @@ import Foundation
 /// its own follows the console's default, so a game added later starts on that default too.
 ///
 /// A choice a game file can't run on falls back to the console's automatic pick (`LibretroCore.Kind.forSystem`):
-/// Beetle Saturn without the player's Saturn BIOS or for an .iso image, ARMSX2 without a PS2 BIOS or for a .cue or .isz.
+/// Beetle Saturn without the player's Saturn BIOS or for an .iso image, ARMSX2 without a PS2 BIOS or for a .cue or .isz,
+/// and the alternative cores (AlternateCores.swift) for a file type they don't open or without a BIOS they need.
 enum CoreChoice {
     struct Option: Identifiable, Equatable {
         let kind: LibretroCore.Kind
@@ -16,7 +17,7 @@ enum CoreChoice {
     }
 
     /// The consoles with a choice, in the order Settings lists them.
-    static let consoles: [GameSystem] = [.gb, .gbc, .pcEngine, .saturn, .ps2]
+    static let consoles: [GameSystem] = [.nes, .snes, .gb, .gbc, .gba, .nds, .ps1, .pcEngine, .lynx, .colecoVision, .saturn, .ps2]
 
     /// Consoles with more than one core in this build.
     static var systems: [GameSystem] { consoles.filter { supports($0) } }
@@ -30,16 +31,59 @@ enum CoreChoice {
 
     private static func allOptions(for system: GameSystem) -> [Option] {
         switch system {
+        case .nes:
+            return [Option(kind: .mesen, name: "Mesen",
+                           summary: "The most accurate. Run-ahead, cheats and online play."),
+                    Option(kind: .fceumm, name: "FCEUmm",
+                           summary: "Light and fast, with the most unusual and unlicensed cartridge boards. No run-ahead or online play."),
+                    Option(kind: .nestopia, name: "Nestopia UE",
+                           summary: "Accurate and light. No run-ahead or online play.")]
+        case .snes:
+            return [Option(kind: .mesens, name: "Mesen-S",
+                           summary: "Accurate, with every add-on chip. Run-ahead, cheats and online play."),
+                    Option(kind: .bsnes, name: "bsnes",
+                           summary: "Near's accurate engine, with HD Mode 7 for sharper 3D-style maps. Heavier. No run-ahead or online play.")]
         case .gb, .gbc:
             return [Option(kind: .mgba, name: "mGBA",
                            summary: "Fast and accurate. Run-ahead and cheats."),
                     Option(kind: .sameboy, name: "SameBoy",
-                           summary: "The most accurate Game Boy engine, with Super Game Boy borders and colours. A little heavier.")]
+                           summary: "The most accurate Game Boy engine, with Super Game Boy borders and colours. A little heavier."),
+                    Option(kind: .gambatte, name: "Gambatte",
+                           summary: "Accurate and very light. No run-ahead.")]
+        case .gba:
+            return [Option(kind: .mgba, name: "mGBA",
+                           summary: "Accurate. Run-ahead and cheats."),
+                    Option(kind: .gpsp, name: "gpSP",
+                           summary: "Lighter, for long play on battery; less accurate. Uses its own BIOS unless yours is in System files. No run-ahead.")]
+        case .nds:
+            return [Option(kind: .melonds, name: "melonDS",
+                           summary: "Accurate and the faster of the two. Run-ahead and cheats."),
+                    Option(kind: .desmume, name: "DeSmuME",
+                           summary: "The other DS engine, for games melonDS gets wrong. Much slower without a JIT: 2D games are fine, 3D games may slow down.")]
+        case .ps1:
+            return [Option(kind: .pcsx, name: "PCSX ReARMed",
+                           summary: "Fast. Run-ahead, cheats and online play."),
+                    Option(kind: .swanstation, name: "SwanStation",
+                           summary: "Accurate; runs without a BIOS (built-in OpenBIOS) if yours isn't in System files. Heavier. No run-ahead or online play."),
+                    Option(kind: .beetlePSX, name: "Beetle PSX HW",
+                           summary: "Mednafen's accurate engine, drawn with the GPU. Needs scph5500/5501/5502.bin in System files. The heaviest.")]
         case .pcEngine:
             return [Option(kind: .pceFast, name: "Beetle PCE Fast",
                            summary: "Mednafen tuned for speed; HuCards and CDs. Run-ahead and online play."),
                     Option(kind: .supergrafx, name: "Beetle SuperGrafx",
-                           summary: "Mednafen with the SuperGrafx chips as well; HuCards and CDs. No run-ahead or online play.")]
+                           summary: "Mednafen with the SuperGrafx chips as well; HuCards and CDs. No run-ahead or online play."),
+                    Option(kind: .geargrafx, name: "Geargrafx",
+                           summary: "Accurate, for HuCards and CDs (.cue and .chd). CDs need syscard1–3.pce. No run-ahead or online play.")]
+        case .lynx:
+            return [Option(kind: .handy, name: "Handy",
+                           summary: "Runs without a boot ROM. Run-ahead."),
+                    Option(kind: .beetleLynx, name: "Beetle Lynx",
+                           summary: "Mednafen's version of Handy. Needs your lynxboot.img in System files. No run-ahead.")]
+        case .colecoVision:
+            return [Option(kind: .gearcoleco, name: "Gearcoleco",
+                           summary: "Accurate, with the Super Game Module. Online play."),
+                    Option(kind: .jollycv, name: "JollyCV",
+                           summary: "Accurate and light, with the Super Game Module. No online play.")]
         case .saturn:
             return [Option(kind: .beetleSaturn, name: "Beetle Saturn",
                            summary: "The most accurate. Needs your Saturn BIOS in System files and a recent iPhone; doesn't open .iso images."),
@@ -67,6 +111,8 @@ enum CoreChoice {
     /// What switching cores does to a game's saves.
     static func switchNote(for system: GameSystem) -> String {
         switch system {
+        case .nds:
+            "Save states from the other core won't load. DeSmuME keeps a game's saves in a file of its own, so in-game saves made on one core don't show on the other; switching back finds them again."
         case .saturn:
             "Save states from the other core won't load. Each core keeps the Saturn's save memory in its own file, so in-game saves made on one core don't show on the other; switching back finds them again."
         case .ps2:
@@ -122,7 +168,7 @@ enum CoreChoice {
         switch kind {
         case .beetleSaturn: LibretroCore.Kind.saturn(for: file) == .beetleSaturn
         case .armsx2: LibretroCore.Kind.ps2Engine(for: file) == .armsx2
-        default: true
+        default: LibretroCore.Kind.alternateCanRun(kind, file: file)
         }
     }
 

@@ -280,6 +280,27 @@ final class LibretroCore {
         /// RPG Maker 2000 and 2003 games: EasyRPG Player.
         case easyrpg = "easyrpg_libretro"
 
+        // MARK: Alternative cores (Tools/build_core_alternates.sh), chosen in Settings › Emulator cores (CoreChoice)
+        /// NES and Famicom Disk System: FCEUmm and Nestopia UE (Mesen is the automatic pick).
+        case fceumm = "fceumm_libretro"
+        case nestopia = "nestopia_libretro"
+        /// Super NES: bsnes (Mesen-S is the automatic pick).
+        case bsnes = "bsnes_libretro"
+        /// Game Boy Advance: gpSP, built without its recompiler (mGBA is the automatic pick).
+        case gpsp = "gpsp_libretro"
+        /// Game Boy and Game Boy Color: Gambatte (mGBA is the automatic pick, SameBoy the other choice).
+        case gambatte = "gambatte_libretro"
+        /// PlayStation: SwanStation (cached interpreter, software renderer) and Beetle PSX HW (interpreter, OpenGL ES
+        /// renderer, needs the player's BIOS). PCSX ReARMed is the automatic pick.
+        case swanstation = "swanstation_libretro"
+        case beetlePSX = "mednafen_psx_hw_libretro"
+        /// Nintendo DS: DeSmuME, interpreter only (melonDS is the automatic pick).
+        case desmume = "desmume_libretro"
+        /// PC Engine and its CD-ROM²: Geargrafx (Beetle PCE Fast is the automatic pick).
+        case geargrafx = "geargrafx_libretro"
+        /// Atari Lynx: Beetle Lynx, with the player's own lynxboot.img (Handy is the automatic pick).
+        case beetleLynx = "mednafen_lynx_libretro"
+
         /// The game-engine cores: each opens its game's own data files from the game's folder.
         var isEngine: Bool { [.scummvm, .prboom, .tyrquake, .ecwolf, .nxengine, .easyrpg].contains(self) || Self.extrasEngines.contains(self) }
 

@@ -17,6 +17,9 @@ case "$core" in
     # The game-engine cores (Tools/build_core_engines.sh on cores/engines): they read and write game and save files.
     scummvm_libretro|prboom_libretro|tyrquake_libretro|ecwolf_libretro|nxengine_libretro|easyrpg_libretro)
         manifest=ContainerFiles ;;
+    # The alternative cores (Tools/build_core_alternates.sh) and JollyCV: they read game, BIOS and save files.
+    fceumm_libretro|nestopia_libretro|bsnes_libretro|gpsp_libretro|gambatte_libretro|swanstation_libretro|mednafen_psx_hw_libretro|desmume_libretro|geargrafx_libretro|mednafen_lynx_libretro|jollycv_libretro)
+        manifest=ContainerFiles ;;
     *)
         echo "Review privacy API usage for $core before packaging it." >&2
         exit 1 ;;

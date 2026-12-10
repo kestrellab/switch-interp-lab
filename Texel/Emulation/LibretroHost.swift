@@ -49,13 +49,13 @@ extension LibretroCore.Kind {
 
     private var opensGameFile: Bool { self == .flycast || self == .vita || self == .mesen || self == .clownmdemu || self == .pceFast || self == .ngp || self == .pcsx || self == .armsx2 || self == .ppsspp || self == .play || self == .dolphin || self == .azahar
         || self == .beetleSaturn || self == .yabause || self == .mame || self == .geolith || self == .freeintv || self == .pcfx || isComputer
-        || Self.thirdBatchFullPath.contains(self) || isEngine }
+        || Self.thirdBatchFullPath.contains(self) || isEngine || Self.alternatesFullPath.contains(self) }
 
     /// Cores whose console has a touch screen inside the game picture: touches on the picture reach the
     /// core as the libretro pointer device.
     /// ScummVM's mouse is the finger too: a tap on the picture clicks there (Engines.optionDefaults).
     /// Numero's calculator keys are on its picture: a tap presses the key under the finger.
-    var usesPointer: Bool { self == .melonds || self == .azahar || self == .dolphin || self == .vita || self == .scummvm || self == .numero }
+    var usesPointer: Bool { self == .melonds || self == .desmume || self == .azahar || self == .dolphin || self == .vita || self == .scummvm || self == .numero }
 
     /// Where the core centres its pointer on the picture and how far half its range reaches. Measured for
     /// Dolphin on Super Mario Galaxy's file select: with the sensor bar "below the TV" the centre sits low
@@ -69,7 +69,7 @@ extension LibretroCore.Kind {
     /// reports (4:3 or 16:9 for a 640 x 528 Wii frame) instead of at its pixel size.
     var usesReportedAspect: Bool { [.flycast, .dolphin, .mesen, .mesens, .pcsx, .clownmdemu, .mupen, .beetleSaturn, .yabause, .gearsystem, .pceFast, .ngp, .wswan, .handy, .stella, .vb, .mame, .geolith, .virtualJaguar,
                                                 .prosystem, .a5200, .gearcoleco, .pcfx].contains(self) || isComputer
-        || Self.thirdBatchReportedAspect.contains(self) || isEngine }
+        || Self.thirdBatchReportedAspect.contains(self) || isEngine || Self.alternatesReportedAspect.contains(self) }
 
     /// The device to plug into port 1 with `retro_set_controller_port_device`, for cores that start with
     /// nothing connected. Nil leaves the core's own default.
@@ -80,6 +80,9 @@ extension LibretroCore.Kind {
         // zcdi: the d-pad moves the CD-i's pointer and B and A are its two buttons.
         if self == .zcdi { return RetroDevice.joypad }
         if self == .pcsx { return (2 << 8) | RetroDevice.analog } // PCSX DualShock
+        // The DualShock on the other PlayStation cores: Beetle PSX numbers it as PCSX does, SwanStation one lower.
+        if self == .beetlePSX { return (2 << 8) | RetroDevice.analog }
+        if self == .swanstation { return (1 << 8) | RetroDevice.analog }
         // PrBoom's and TyrQuake's "modern" pad (an analog subclass): the left stick moves, the right stick turns and
         // looks. TyrQuake reads no pad at all until one is plugged in.
         if self == .prboom || self == .tyrquake { return (3 << 8) | RetroDevice.analog }
@@ -211,6 +214,8 @@ extension LibretroCore.Kind {
                 // (R3 taps), which a phone doesn't need: fingers touch the bottom screen directly.
                 "citra_analog_function": "c_stick",
             ]
+        case .swanstation, .beetlePSX, .desmume, .geargrafx, .gpsp:
+            return Self.alternateOptionDefaults(for: self)
         case _ where isComputer:
             return Computers.optionDefaults(for: self)
         case .scummvm, .prboom, .tyrquake, .ecwolf, .nxengine, .easyrpg:
@@ -265,6 +270,13 @@ extension LibretroCore.Kind {
             else { return [:] }
             let key = self == .supergrafx ? "sgx_cdbios" : "pce_fast_cdbios"
             return [key: card.option]
+        case .geargrafx:
+            // Geargrafx (a PC Engine game can choose it in Settings › Emulator cores) opens syscard1-3.pce only, the
+            // later cards first.
+            let folder = URL.applicationSupportDirectory.appending(path: "System", directoryHint: .isDirectory)
+            let cards = [("syscard3.pce", "System Card 3"), ("syscard2.pce", "System Card 2"), ("syscard1.pce", "System Card 1")]
+            guard let card = cards.first(where: { FileManager.default.fileExists(atPath: folder.appending(path: $0.0).path) }) else { return [:] }
+            return ["geargrafx_cdrom_bios": card.1]
         case .geolith:
             // AES when the player added aes.zip, otherwise the arcade MVS; the Neo Geo CDZ for discs (NeoGeo).
             return NeoGeo.coreOptions(for: file)
@@ -529,8 +541,9 @@ enum LibretroHost {
     /// Returns nil for commands nothing here answers.
     static func environment(_ command: UInt32, _ data: UnsafeMutableRawPointer?) -> Bool? {
         switch command {
-        case UInt32(RETRO_ENVIRONMENT_GET_PREFERRED_HW_RENDER) where kind == .flycast:
-            // Flycast's iOS build supports GLES only, even if an earlier game loaded MoltenVK.
+        case UInt32(RETRO_ENVIRONMENT_GET_PREFERRED_HW_RENDER) where kind == .flycast || kind == .beetlePSX:
+            // Flycast's iOS build supports GLES only, even if an earlier game loaded MoltenVK. Beetle PSX HW is built
+            // with only its OpenGL ES 3 renderer.
             guard let data else { return false }
             data.storeBytes(of: UInt32(RETRO_HW_CONTEXT_OPENGLES3.rawValue), as: UInt32.self)
             return true
@@ -546,7 +559,7 @@ enum LibretroHost {
             return data != nil
         // The extended interface starts with the basic one's fields, which are all this reads. The computers' disks
         // (a .m3u of floppies) change through it too.
-        case 58 where kind == .dolphin || kind?.isComputer == true, 13 where kind == .pcsx || kind?.isComputer == true: // RETRO_ENVIRONMENT_SET_DISK_CONTROL_INTERFACE
+        case 58 where kind == .dolphin || kind?.isComputer == true, 13 where kind == .pcsx || kind == .swanstation || kind == .beetlePSX || kind?.isComputer == true: // RETRO_ENVIRONMENT_SET_DISK_CONTROL_INTERFACE
             guard let data else { return false }
             discs = data.load(as: retro_disk_control_callback.self)
             return true
