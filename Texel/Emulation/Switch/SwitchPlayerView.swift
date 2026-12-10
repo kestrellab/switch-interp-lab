@@ -266,8 +266,15 @@ struct SwitchPlayerView: View {
                                 }.padding(8)
                             }
                         }
+                        // Without the on-screen controls the play area hands the picture over unframed, and a
+                        // GeometryReader puts it at its top-left corner: centre it in the whole space.
+                        .frame(maxWidth: showsTouchPad ? nil : .infinity, maxHeight: showsTouchPad ? nil : .infinity)
                     }
                 }
+                // With a controller (or in touch screen mode) the picture fits the whole screen, as on the other
+                // consoles; held within the safe area it lost the edges, and the pause button floats over it.
+                // The on-screen controls keep their own layout within the safe area.
+                .ignoresSafeArea(edges: showsTouchPad ? [] : .all)
                 // The on-screen controls have their own menu button, so this one is only for play with a controller,
                 // when they're hidden; on top of the touch skin it covered ZR.
                 if !showsTouchPad {
