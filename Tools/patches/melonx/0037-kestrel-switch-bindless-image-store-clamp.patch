@@ -1,0 +1,225 @@
+Kestrel: clamp bindless formatted image stores into 16-bit and 11/10-bit float images too.
+
+Hogwarts Legacy test 5. Test 4's log (build 244) has no "Kestrel: image store to ... clamped" line at all, although
+38 compute shaders store to 3D images and 18 to 2D images. 0036 only clamps stores that are bound when the
+instruction is decoded (SUST.P). NVN shaders use the bindless form (SUST.P.B) with the handle read from the
+constant buffer, and those stores only become bound later, in BindlessElimination, where nothing clamped them. So
+the froxel and lighting volumes written by compute still got Metal's infinity on overflow, which later passes turn
+into NaN and black blocks.
+
+BindlessElimination now gives a formatted store whose handle comes from the constant buffer the same clamp as 0036,
+from the bound image's format, on hosts that need it (MoltenVK). Overflow and infinity become the largest finite
+value; negatives become 0 for R11G11B10F; NaN is kept; integer compares only. The format query is recorded in the
+specialization state, so a different bound format rebuilds the shader (0036's MatchesTexture check). Stores whose
+handle is not a constant buffer value (whole-pool access) are unchanged.
+
+Diagnostics, once per distinct line in kestrel-log.txt:
+- "Kestrel: bindless image store to <format> <dim> clamped" / "... not clamped" (bindless stores, any format)
+- "Kestrel: image store to <format> not clamped in <stage>" (direct stores whose format needs no clamp)
+Core label "hogwarts-sky test 5 (patches 0033-0037)". CodeGenVersion 7358.
+
+diff --git a/src/Ryujinx.Graphics.Gpu/Shader/DiskCache/DiskCacheHostStorage.cs b/src/Ryujinx.Graphics.Gpu/Shader/DiskCache/DiskCacheHostStorage.cs
+index c52c721..63b7786 100644
+--- a/src/Ryujinx.Graphics.Gpu/Shader/DiskCache/DiskCacheHostStorage.cs
++++ b/src/Ryujinx.Graphics.Gpu/Shader/DiskCache/DiskCacheHostStorage.cs
+@@ -22,7 +22,7 @@ namespace Ryujinx.Graphics.Gpu.Shader.DiskCache
+         private const ushort FileFormatVersionMajor = 1;
+         private const ushort FileFormatVersionMinor = 2;
+         private const uint FileFormatVersionPacked = ((uint)FileFormatVersionMajor << 16) | FileFormatVersionMinor;
+-        private const uint CodeGenVersion = 7357; // Kestrel Lab: FMZ multiplies, narrow float target clamp v2, formatted image store clamp (old cached shaders lack them)
++        private const uint CodeGenVersion = 7358; // Kestrel Lab: FMZ multiplies, narrow float target clamp v2, formatted image store clamp incl. bindless (old cached shaders lack them)
+ 
+         private const string SharedTocFileName = "shared.toc";
+         private const string SharedDataFileName = "shared.data";
+diff --git a/src/Ryujinx.Graphics.Shader/Instructions/InstEmitSurface.cs b/src/Ryujinx.Graphics.Shader/Instructions/InstEmitSurface.cs
+index 714ebfc..56e390a 100644
+--- a/src/Ryujinx.Graphics.Shader/Instructions/InstEmitSurface.cs
++++ b/src/Ryujinx.Graphics.Shader/Instructions/InstEmitSurface.cs
+@@ -720,6 +720,11 @@ namespace Ryujinx.Graphics.Shader.Instructions
+             {
+                 gpuAccessor.Log($"Kestrel: image store to {bound} clamped in {context.TranslatorContext.Definitions.Stage}");
+             }
++            else
++            {
++                // Kestrel Lab (0037): which formats direct stores write, so the next log shows what the clamp skipped.
++                gpuAccessor.Log($"Kestrel: image store to {bound} not clamped in {context.TranslatorContext.Definitions.Stage}");
++            }
+ 
+             return clamp;
+         }
+diff --git a/src/Ryujinx.Graphics.Shader/Translation/Optimizations/BindlessElimination.cs b/src/Ryujinx.Graphics.Shader/Translation/Optimizations/BindlessElimination.cs
+index c40568a..1e5769c 100644
+--- a/src/Ryujinx.Graphics.Shader/Translation/Optimizations/BindlessElimination.cs
++++ b/src/Ryujinx.Graphics.Shader/Translation/Optimizations/BindlessElimination.cs
+@@ -32,7 +32,7 @@ namespace Ryujinx.Graphics.Shader.Translation.Optimizations
+                     continue;
+                 }
+ 
+-                if (!TryConvertBindless(block, resourceManager, gpuAccessor, texOp) &&
++                if (!TryConvertBindless(block, resourceManager, gpuAccessor, texOp, node) &&
+                     !GenerateBindlessAccess(block, resourceManager, gpuAccessor, texOp, node))
+                 {
+                     // If we can't do bindless elimination, remove the texture operation.
+@@ -165,7 +165,12 @@ namespace Ryujinx.Graphics.Shader.Translation.Optimizations
+             return true;
+         }
+ 
+-        private static bool TryConvertBindless(BasicBlock block, ResourceManager resourceManager, IGpuAccessor gpuAccessor, TextureOperation texOp)
++        private static bool TryConvertBindless(
++            BasicBlock block,
++            ResourceManager resourceManager,
++            IGpuAccessor gpuAccessor,
++            TextureOperation texOp,
++            LinkedListNode<INode> node)
+         {
+             if (texOp.Inst == Instruction.TextureSample || texOp.Inst.IsTextureQuery())
+             {
+@@ -330,6 +335,9 @@ namespace Ryujinx.Graphics.Shader.Translation.Optimizations
+                     int cbufOffset = src0.GetCbufOffset();
+                     int cbufSlot = src0.GetCbufSlot();
+ 
++                    // Kestrel Lab: a formatted (SUST.P) store, before the format below may be filled in.
++                    bool formattedStore = texOp.Inst == Instruction.ImageStore && texOp.Format == TextureFormat.Unknown;
++
+                     if (texOp.Format == TextureFormat.Unknown)
+                     {
+                         if (texOp.Inst == Instruction.ImageAtomic)
+@@ -346,6 +354,11 @@ namespace Ryujinx.Graphics.Shader.Translation.Optimizations
+ 
+                     SetHandle(resourceManager, gpuAccessor, texOp, cbufOffset, cbufSlot, rewriteSamplerType, isImage: true);
+ 
++                    if (formattedStore && texOp.Format == TextureFormat.Unknown)
++                    {
++                        ClampBindlessImageStore(block, gpuAccessor, texOp, node, cbufOffset, cbufSlot);
++                    }
++
+                     return true;
+                 }
+             }
+@@ -353,6 +366,100 @@ namespace Ryujinx.Graphics.Shader.Translation.Optimizations
+             return false;
+         }
+ 
++        // Kestrel Lab: patch 0036 clamps formatted image stores into 16-bit and 11/10-bit float images, but only stores
++        // that are bound when decoded. NVN shaders store through bindless handles read from the constant buffer, which
++        // only become bound here, so the clamp never applied to them (test 4's log has no "image store to ... clamped"
++        // line while 38 compute shaders store to 3D images). The same clamp is added here, from the bound image's
++        // format: overflow and infinity become the largest finite value (Maxwell), and negatives become 0 for
++        // R11G11B10F. The format query is recorded in the specialization state, so a different format rebuilds the
++        // shader (0036). Values are packed in source order, as the SPIR-V store reads them.
++        private static void ClampBindlessImageStore(
++            BasicBlock block,
++            IGpuAccessor gpuAccessor,
++            TextureOperation texOp,
++            LinkedListNode<INode> node,
++            int cbufOffset,
++            int cbufSlot)
++        {
++            if (!gpuAccessor.QueryHostNeedsNarrowFloatStoreClamp() || !gpuAccessor.QueryHostSupportsImageLoadFormatted())
++            {
++                return;
++            }
++
++            TextureFormat bound = gpuAccessor.QueryTextureFormat(cbufOffset, cbufSlot);
++
++            bool unsignedFloat;
++
++            switch (bound)
++            {
++                case TextureFormat.R16Float:
++                case TextureFormat.R16G16Float:
++                case TextureFormat.R16G16B16A16Float:
++                    unsignedFloat = false;
++                    break;
++                case TextureFormat.R11G11B10Float:
++                    unsignedFloat = true;
++                    break;
++                default:
++                    gpuAccessor.Log($"Kestrel: bindless image store to {bound} {texOp.Type & SamplerType.Mask} not clamped");
++                    return;
++            }
++
++            int firstValue = texOp.Type.Dimensions + ((texOp.Type & SamplerType.Array) != 0 ? 1 : 0);
++
++            for (int srcIndex = firstValue; srcIndex < texOp.SourcesCount; srcIndex++)
++            {
++                int component = srcIndex - firstValue;
++                int maxBits;
++
++                if (unsignedFloat)
++                {
++                    if (component > 2)
++                    {
++                        break;
++                    }
++
++                    maxBits = component == 2 ? 0x477C0000 : 0x477E0000; // 64512 (10-bit) and 65024 (11-bit)
++                }
++                else
++                {
++                    maxBits = 0x477FE000; // 65504
++                }
++
++                texOp.SetSource(srcIndex, ClampToFiniteRange(block, node, texOp.GetSource(srcIndex), maxBits, unsignedFloat));
++            }
++
++            gpuAccessor.Log($"Kestrel: bindless image store to {bound} {texOp.Type & SamplerType.Mask} clamped");
++        }
++
++        // Kestrel Lab: the IR form of EmitterContext.ClampToTargetFiniteRange (integer compares only), inserted before node.
++        private static Operand ClampToFiniteRange(BasicBlock block, LinkedListNode<INode> node, Operand src, int maxBits, bool unsignedFloat)
++        {
++            Operand Emit(Instruction inst, params Operand[] sources)
++            {
++                Operand dest = OperandHelper.Local();
++
++                block.Operations.AddBefore(node, new Operation(inst, dest, sources));
++
++                return dest;
++            }
++
++            Operand magnitude = Emit(Instruction.BitwiseAnd, src, OperandHelper.Const(0x7FFFFFFF));
++            Operand notNan = Emit(Instruction.CompareLessOrEqualU32, magnitude, OperandHelper.Const(0x7F800000));
++            Operand tooLarge = Emit(Instruction.BitwiseAnd, Emit(Instruction.CompareGreaterU32, magnitude, OperandHelper.Const(maxBits)), notNan);
++            Operand sign = Emit(Instruction.BitwiseAnd, src, OperandHelper.Const(unchecked((int)0x80000000u)));
++            Operand largest = Emit(Instruction.BitwiseOr, sign, OperandHelper.Const(maxBits));
++            Operand result = Emit(Instruction.ConditionalSelect, tooLarge, largest, src);
++
++            if (unsignedFloat)
++            {
++                Operand negative = Emit(Instruction.BitwiseAnd, Emit(Instruction.CompareLess, src, OperandHelper.Const(0)), notNan);
++                result = Emit(Instruction.ConditionalSelect, negative, OperandHelper.Const(0), result);
++            }
++
++            return result;
++        }
++
+         private static bool TryGetOperation(INode asgOp, out Operation outOperation)
+         {
+             if (asgOp is PhiNode phi)
+diff --git a/src/Ryujinx.Graphics.Vulkan/VulkanRenderer.cs b/src/Ryujinx.Graphics.Vulkan/VulkanRenderer.cs
+index 19f0992..c81f69b 100644
+--- a/src/Ryujinx.Graphics.Vulkan/VulkanRenderer.cs
++++ b/src/Ryujinx.Graphics.Vulkan/VulkanRenderer.cs
+@@ -1022,7 +1022,7 @@ namespace Ryujinx.Graphics.Vulkan
+ 
+         private unsafe void PrintStorageFormatSupport()
+         {
+-            Logger.Notice.Print(LogClass.Gpu, "Kestrel core: hogwarts-sky test 4 (patches 0033-0036)");
++            Logger.Notice.Print(LogClass.Gpu, "Kestrel core: hogwarts-sky test 5 (patches 0033-0037)");
+ 
+             try
+             {
+diff --git a/src/Texel.Switch/KestrelLogFile.cs b/src/Texel.Switch/KestrelLogFile.cs
+index 5cf2710..b9a253b 100644
+--- a/src/Texel.Switch/KestrelLogFile.cs
++++ b/src/Texel.Switch/KestrelLogFile.cs
+@@ -83,7 +83,7 @@ namespace Texel.SwitchCore
+             _dirty = false;
+ 
+             var sb = new StringBuilder();
+-            sb.Append("# Kestrel Lab engine log (core: hogwarts-sky test 4): each message once, first time since start, times seen\n");
++            sb.Append("# Kestrel Lab engine log (core: hogwarts-sky test 5): each message once, first time since start, times seen\n");
+             foreach (var (text, first, count) in _messages)
+             {
+                 sb.Append($"{first:hh\\:mm\\:ss} x{count} {text}\n");
