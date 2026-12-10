@@ -305,6 +305,8 @@ struct GamePreferencesView: View {
     @State private var installedPacks: [String] = []
     /// Bumped when a controller presses confirm on the Online row (`OnlineGameRow` turns it on or off).
     @State private var onlineSignal = 0
+    /// A Switch game's title id, for its graphics cache (read from the file once, when Game settings opens).
+    @State private var switchTitleID: UInt64?
     /// Adds packs in the background; keeps going (and keeps its result) if Game settings closes.
     private var packs: TexturePackInstaller { TexturePackInstaller.shared }
 
@@ -449,6 +451,13 @@ struct GamePreferencesView: View {
                             Text("Servers, names and passphrases are in Settings › Online. While online, cheats, save-state loading, rewind and fast-forward are off.")
                         }
                     }
+                    if let titleID = switchTitleID {
+                        Section {
+                            SwitchGraphicsCacheButton(titleID: titleID)
+                        } header: {
+                            Text("Switch graphics")
+                        }
+                    }
                     if !ps2Rows.isEmpty {
                         Section {
                             ForEach(ps2Rows) { row($0) }
@@ -479,7 +488,10 @@ struct GamePreferencesView: View {
             pad.push("game-preferences", handle)
         }
         .onDisappear { pad.pop("game-preferences") }
-        .task { refreshPacks() }
+        .task {
+            refreshPacks()
+            if game.system == .nintendoSwitch { switchTitleID = SwitchPackage.titleID(of: library.fileURL(for: game)) }
+        }
         .fileImporter(isPresented: $importingPack, allowedContentTypes: [.folder, .zip, .data]) { result in
             guard let url = try? result.get() else { return }
             packs.start(url, game: game, file: library.fileURL(for: game))

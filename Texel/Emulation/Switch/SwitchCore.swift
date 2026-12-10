@@ -244,6 +244,9 @@ final class SwitchSession {
     @ObservationIgnored fileprivate var lastKeyboardAnswer: TimeInterval = 0
     /// The running session, for the engine's keyboard callback (a C function without context).
     nonisolated(unsafe) private static weak var current: SwitchSession?
+    /// From a game's start until its engine has returned. The engine writes the game's graphics cache as it closes,
+    /// so `SwitchGraphicsCache` is only cleared while this is false.
+    static private(set) var engineRunning = false
     private(set) var error: String?
     private(set) var rendering = false
     private(set) var finished = false
@@ -422,6 +425,7 @@ final class SwitchSession {
                 setenv("TEXEL_SAMPLE", docs.appendingPathComponent("kestrel-samples.txt").path, 1)
             }
             #endif
+            Self.engineRunning = true
             // Keep the view's layer alive until the renderer has released its swapchain.
             DispatchQueue.global(qos: .userInitiated).async { [self, layer, frameImages] in
                 #if targetEnvironment(simulator)
@@ -457,6 +461,7 @@ final class SwitchSession {
                 }
                 withExtendedLifetime((layer, frameImages)) {}
                 Task { @MainActor in
+                    SwitchSession.engineRunning = false
                     timer?.invalidate()
                     timer = nil
                     if result == 0 && !stopped { finished = true }
@@ -663,5 +668,37 @@ final class SwitchSession {
         keyboard = nil
         core?.stop()
         if Self.current === self { Self.current = nil }
+    }
+}
+
+/// Kestrel Lab: the Switch engine's Vulkan pipeline cache, one folder per game in cache/vulkan/<base title id>/ (MeloNX
+/// patch 0042). It only saves the GPU work of building the game's pipelines again; clearing it makes the game stutter
+/// once while it rebuilds them.
+enum SwitchGraphicsCache {
+    static var root: URL { SwitchCore.dataDirectory.appending(path: "cache/vulkan", directoryHint: .isDirectory) }
+
+    /// The folder of a game (any of its title ids: updates and add-ons share the base game's).
+    static func folder(titleID: UInt64) -> URL {
+        root.appending(path: String(format: "%016llx", titleID & ~0x1FFF), directoryHint: .isDirectory)
+    }
+
+    /// Bytes in a game's folder, or in every game's with nil.
+    static func size(titleID: UInt64?) -> Int64 {
+        let url = titleID.map(folder(titleID:)) ?? root
+        guard let files = FileManager.default.enumerator(at: url, includingPropertiesForKeys: [.fileSizeKey, .isRegularFileKey]) else { return 0 }
+        var total: Int64 = 0
+        for case let file as URL in files {
+            guard let values = try? file.resourceValues(forKeys: [.fileSizeKey, .isRegularFileKey]), values.isRegularFile == true else { continue }
+            total += Int64(values.fileSize ?? 0)
+        }
+        return total
+    }
+
+    /// Deletes a game's cache, or every game's with nil. Never while a Switch game runs: the engine has it open.
+    @MainActor static func clear(titleID: UInt64?) throws {
+        guard !SwitchSession.engineRunning else { return }
+        let url = titleID.map(folder(titleID:)) ?? root
+        guard FileManager.default.fileExists(atPath: url.path) else { return }
+        try FileManager.default.removeItem(at: url)
     }
 }

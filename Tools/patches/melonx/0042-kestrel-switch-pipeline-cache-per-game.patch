@@ -1,0 +1,281 @@
+diff --git a/src/Ryujinx.Graphics.Vulkan/PipelineCacheManager.cs b/src/Ryujinx.Graphics.Vulkan/PipelineCacheManager.cs
+index 9fd5aac..ef22002 100644
+--- a/src/Ryujinx.Graphics.Vulkan/PipelineCacheManager.cs
++++ b/src/Ryujinx.Graphics.Vulkan/PipelineCacheManager.cs
+@@ -153,7 +153,8 @@ namespace Ryujinx.Graphics.Vulkan
+             VulkanPhysicalDevice physicalDevice,
+             Device device,
+             int workerCount,
+-            Lock mainCacheLock)
++            Lock mainCacheLock,
++            string titleId = null)
+         {
+             _api = api;
+             _device = device;
+@@ -172,9 +173,24 @@ namespace Ryujinx.Graphics.Vulkan
+             string mainCachePath = null;
+             string[] workerCachePaths = new string[workerCount];
+ 
++            string scope = CacheScope(titleId);
++            long legacyBytes = 0;
++            long staleBytes = 0;
++
+             if (!string.IsNullOrEmpty(AppDataManager.BaseDirPath))
+             {
+-                _cacheDirectory = Path.Combine(AppDataManager.BaseDirPath, "cache", "vulkan");
++                // Kestrel Lab: one cache per game, in cache/vulkan/<title id>/. A single cache shared by every game
++                // filled up with one game's pipelines, and from then on no other game's new pipelines were kept.
++                string vulkanRoot = Path.Combine(AppDataManager.BaseDirPath, "cache", "vulkan");
++
++                _cacheDirectory = Path.Combine(vulkanRoot, scope);
++
++                // The shared snapshots from before are only a cache: they are deleted, and each game rebuilds its own.
++                legacyBytes = DeleteSnapshots(vulkanRoot, keep: null);
++
++                // Snapshots for another GPU driver can never be loaded again.
++                staleBytes = DeleteSnapshots(_cacheDirectory, keep: $"pipeline-{cacheKey}.");
++
+                 mainCachePath = Path.Combine(_cacheDirectory, $"pipeline-{cacheKey}.vkpc");
+ 
+                 for (int index = 0; index < workerCount; index++)
+@@ -220,9 +236,18 @@ namespace Ryujinx.Graphics.Vulkan
+                     workerSnapshot?.Length ?? 0);
+             }
+ 
++            if (legacyBytes > 0 || staleBytes > 0)
++            {
++                Logger.Notice.PrintMsg(
++                    LogClass.Gpu,
++                    $"Removed old Vulkan pipeline caches: {FormatSize(legacyBytes)} shared by all games, " +
++                    $"{FormatSize(staleBytes)} for another GPU driver.");
++            }
++
+             Logger.Notice.PrintMsg(
+                 LogClass.Gpu,
+-                $"Vulkan pipeline cache initialized: {FormatSize(mainSnapshotBytes)} main data, " +
++                $"Vulkan pipeline cache for {scope} initialized: {FormatSize(DirectorySize(_cacheDirectory))} on disk for this game, " +
++                $"{FormatSize(mainSnapshotBytes)} main data, " +
+                 $"{loadedWorkerCaches}/{workerCount} worker snapshots recovered. " +
+                 $"Budget {FormatSize(MainCacheBudget)} main, {FormatSize(workerBudget)} per worker.");
+         }
+@@ -268,7 +293,7 @@ namespace Ryujinx.Graphics.Vulkan
+                 Logger.Warning?.PrintMsg(
+                     LogClass.Gpu,
+                     $"The Vulkan main pipeline cache has passed its {FormatSize(_mainState.Budget)} budget " +
+-                    $"(estimated {FormatSize(_mainState.EstimatedBytes)}); it will not be persisted until it fits.");
++                    $"(estimated {FormatSize(_mainState.EstimatedBytes)}); it will be rebuilt when the game closes.");
+             }
+         }
+ 
+@@ -287,6 +312,13 @@ namespace Ryujinx.Graphics.Vulkan
+ 
+                 if (MergeInto(_mainState.Cache, workerCaches))
+                 {
++                    long size = GetCacheDataSize(_mainState);
++
++                    if (size > _mainState.Budget)
++                    {
++                        RebuildMainCache(workerCaches, size);
++                    }
++
+                     Maintain(_mainState, force: true, allowRecycle: false);
+                 }
+             }
+@@ -392,6 +424,156 @@ namespace Ryujinx.Graphics.Vulkan
+                 $"over its {FormatSize(state.Budget)} budget.");
+         }
+ 
++        /// <summary>
++        /// Kestrel Lab: replaces a main cache that has outgrown its budget, so the game's pipelines keep being saved.
++        /// The new cache holds the worker caches (each within its own budget, so mostly this game's recent pipelines);
++        /// if even that is over budget, it starts empty. Only called once the game has stopped creating pipelines.
++        /// </summary>
++        private unsafe void RebuildMainCache(ReadOnlySpan<PipelineCache> workerCaches, long size)
++        {
++            PipelineCache replacement;
++
++            try
++            {
++                replacement = CreateCache(null, _mainState.Description);
++            }
++            catch (VulkanException exception)
++            {
++                Logger.Warning?.PrintMsg(
++                    LogClass.Gpu,
++                    $"Could not rebuild the Vulkan main pipeline cache ({exception.Message}).");
++
++                return;
++            }
++
++            PipelineCache outgrown = _mainState.Cache;
++
++            _mainState.OnRecreated(replacement);
++            _api.DestroyPipelineCache(_device, outgrown, null);
++
++            bool merged = MergeInto(_mainState.Cache, workerCaches);
++            long rebuilt = merged ? GetCacheDataSize(_mainState) : -1;
++
++            if (rebuilt < 0 || rebuilt > _mainState.Budget)
++            {
++                try
++                {
++                    replacement = CreateCache(null, _mainState.Description);
++                }
++                catch (VulkanException exception)
++                {
++                    Logger.Warning?.PrintMsg(
++                        LogClass.Gpu,
++                        $"Could not reset the Vulkan main pipeline cache ({exception.Message}).");
++
++                    return;
++                }
++
++                outgrown = _mainState.Cache;
++                _mainState.OnRecreated(replacement);
++                _api.DestroyPipelineCache(_device, outgrown, null);
++
++                Logger.Notice.PrintMsg(
++                    LogClass.Gpu,
++                    $"The Vulkan main pipeline cache was at {FormatSize(size)}, over its {FormatSize(_mainState.Budget)} " +
++                    "budget; it starts again empty for this game.");
++
++                return;
++            }
++
++            Logger.Notice.PrintMsg(
++                LogClass.Gpu,
++                $"The Vulkan main pipeline cache was at {FormatSize(size)}, over its {FormatSize(_mainState.Budget)} " +
++                $"budget; rebuilt from the worker caches at {FormatSize(rebuilt)}.");
++        }
++
++        /// <summary>
++        /// The folder name of a game's cache: its title id in lowercase hex, or "shared" without one.
++        /// </summary>
++        private static string CacheScope(string titleId)
++        {
++            if (string.IsNullOrEmpty(titleId) || titleId.Length > 16)
++            {
++                return "shared";
++            }
++
++            foreach (char c in titleId)
++            {
++                if (!Uri.IsHexDigit(c))
++                {
++                    return "shared";
++                }
++            }
++
++            return titleId.ToLowerInvariant().PadLeft(16, '0');
++        }
++
++        /// <summary>
++        /// Deletes the pipeline snapshots directly in a folder, except those whose names start with
++        /// <paramref name="keep"/>. Returns how many bytes were deleted.
++        /// </summary>
++        private static long DeleteSnapshots(string directory, string keep)
++        {
++            long deleted = 0;
++
++            try
++            {
++                if (!Directory.Exists(directory))
++                {
++                    return 0;
++                }
++
++                foreach (string path in Directory.EnumerateFiles(directory, "pipeline-*", SearchOption.TopDirectoryOnly))
++                {
++                    string name = Path.GetFileName(path);
++
++                    if (!name.Contains(".vkpc", StringComparison.Ordinal) ||
++                        (keep != null && name.StartsWith(keep, StringComparison.Ordinal)))
++                    {
++                        continue;
++                    }
++
++                    long length = new FileInfo(path).Length;
++
++                    File.Delete(path);
++                    deleted += length;
++                }
++            }
++            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
++            {
++                Logger.Warning?.PrintMsg(LogClass.Gpu, $"Could not remove old Vulkan pipeline caches: {exception.Message}");
++            }
++
++            return deleted;
++        }
++
++        /// <summary>
++        /// Total size of the files directly in a folder (a game's cache folder), or 0 if there is none.
++        /// </summary>
++        private static long DirectorySize(string directory)
++        {
++            long total = 0;
++
++            try
++            {
++                if (string.IsNullOrEmpty(directory) || !Directory.Exists(directory))
++                {
++                    return 0;
++                }
++
++                foreach (string path in Directory.EnumerateFiles(directory, "*", SearchOption.TopDirectoryOnly))
++                {
++                    total += new FileInfo(path).Length;
++                }
++            }
++            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
++            {
++                // Only for the log line.
++            }
++
++            return total;
++        }
++
+         private unsafe bool MergeInto(PipelineCache destination, ReadOnlySpan<PipelineCache> sources)
+         {
+             if (sources.IsEmpty)
+diff --git a/src/Ryujinx.Graphics.Vulkan/VulkanRenderer.cs b/src/Ryujinx.Graphics.Vulkan/VulkanRenderer.cs
+index fa91bfc..7cff7ed 100644
+--- a/src/Ryujinx.Graphics.Vulkan/VulkanRenderer.cs
++++ b/src/Ryujinx.Graphics.Vulkan/VulkanRenderer.cs
+@@ -61,6 +61,12 @@ namespace Ryujinx.Graphics.Vulkan
+         internal CommandBufferPool CommandBufferPool { get; private set; }
+         internal PipelineLayoutCache PipelineLayoutCache { get; private set; }
+         internal PipelineCacheManager PipelineCacheManager { get; private set; }
++
++        /// <summary>
++        /// Kestrel Lab: the running game's title id (hex), set before <see cref="Initialize"/>. Its pipeline cache is
++        /// kept apart from other games'. Null uses a cache shared by everything started without one.
++        /// </summary>
++        public string PipelineCacheTitleId { get; set; }
+         internal BackgroundCompilationScheduler BackgroundCompilationScheduler { get; private set; }
+         internal BackgroundResources BackgroundResources { get; private set; }
+         internal Action<Action> InterruptAction { get; private set; }
+@@ -563,7 +569,8 @@ namespace Ryujinx.Graphics.Vulkan
+                 _physicalDevice,
+                 _device,
+                 BackgroundCompilationScheduler.PipelineCacheCount,
+-                PipelineCreationLock);
++                PipelineCreationLock,
++                PipelineCacheTitleId);
+             BackgroundCompilationScheduler = new(PipelineCacheManager);
+ 
+             LoadFeatures(maxQueueCount, queueFamilyIndex);
+diff --git a/src/Texel.Switch/Core.cs b/src/Texel.Switch/Core.cs
+index 2778269..f94285e 100644
+--- a/src/Texel.Switch/Core.cs
++++ b/src/Texel.Switch/Core.cs
+@@ -233,6 +233,9 @@ namespace Texel.SwitchCore
+                             if (notify != null) notify(data, width, height, flags);
+                         }
+                     };
++                    // Kestrel Lab: each game keeps its own Vulkan pipeline cache, under its base title id (the
++                    // app's "Clear Switch graphics cache" uses the same folder names).
++                    renderer.PipelineCacheTitleId = (device.Processes.ActiveApplication.ProgramId & ~0x1FFFUL).ToString("x16");
+                     renderer.Initialize(GraphicsDebugLevel.None);
+                     renderer.Window.SetSize(width, height);
+                     device.Gpu.SetGpuThread();
