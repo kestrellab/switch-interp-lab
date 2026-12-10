@@ -1,0 +1,57 @@
+From: Kestrel Lab
+Subject: [PATCH] Kestrel Switch: 2D engine blits keep at least one pixel below 1x resolution scale
+
+At a resolution scale below 1 the 2D engine's scaled regions round both ends up, so a small region can collapse
+to nothing (x 1..2 at 0.5x becomes 1..1). A zero-size blit is invalid in Vulkan and goes to MoltenVK/Metal as
+such. The region now keeps one host pixel, or the copy is skipped if it is still empty. At 1x and above both
+scales are >= 1 and the code is not reached. Found while looking at the Hogwarts Legacy crash at 0.5x; it may
+not be that crash's cause.
+---
+diff --git a/src/Ryujinx.Graphics.Gpu/Engine/Twod/TwodClass.cs b/src/Ryujinx.Graphics.Gpu/Engine/Twod/TwodClass.cs
+index 5deddba..d0d1150 100644
+--- a/src/Ryujinx.Graphics.Gpu/Engine/Twod/TwodClass.cs
++++ b/src/Ryujinx.Graphics.Gpu/Engine/Twod/TwodClass.cs
+@@ -377,11 +377,43 @@ namespace Ryujinx.Graphics.Gpu.Engine.Twod
+                 (int)Math.Ceiling(dstScale * (dstX2 / dstTexture.Info.SamplesInX)),
+                 (int)Math.Ceiling(dstScale * (dstY2 / dstTexture.Info.SamplesInY)));
+ 
++            // Kestrel Lab (0050): below 1x both ends of a small region can round up to the same pixel (1..2 at 0.5x is 1..1).
++            // A zero-size blit is invalid in Vulkan; keep at least one host pixel. Never true at 1x or above.
++            if (scale < 1f || dstScale < 1f)
++            {
++                srcRegion = KestrelKeepNonEmpty(srcRegion, srcX2 > srcX1, srcY2 > srcY1, srcTexture.HostTexture.Width, srcTexture.HostTexture.Height);
++                dstRegion = KestrelKeepNonEmpty(dstRegion, dstX2 > dstX1, dstY2 > dstY1, dstTexture.HostTexture.Width, dstTexture.HostTexture.Height);
++
++                if (srcRegion.X2 <= srcRegion.X1 || srcRegion.Y2 <= srcRegion.Y1 || dstRegion.X2 <= dstRegion.X1 || dstRegion.Y2 <= dstRegion.Y1)
++                {
++                    return;
++                }
++            }
++
+             bool linearFilter = _state.State.SetPixelsFromMemorySampleModeFilter == SetPixelsFromMemorySampleModeFilter.Bilinear;
+ 
+             srcTexture.HostTexture.CopyTo(dstTexture.HostTexture, srcRegion, dstRegion, linearFilter);
+ 
+             dstTexture.SignalModified();
+         }
++
++        private static Extents2D KestrelKeepNonEmpty(Extents2D region, bool wantX, bool wantY, int width, int height)
++        {
++            int x1 = region.X1, x2 = region.X2, y1 = region.Y1, y2 = region.Y2;
++
++            if (wantX && x2 <= x1)
++            {
++                x2 = Math.Min(x1 + 1, width);
++                x1 = Math.Max(0, x2 - 1);
++            }
++
++            if (wantY && y2 <= y1)
++            {
++                y2 = Math.Min(y1 + 1, height);
++                y1 = Math.Max(0, y2 - 1);
++            }
++
++            return new Extents2D(x1, y1, x2, y2);
++        }
+     }
+ }

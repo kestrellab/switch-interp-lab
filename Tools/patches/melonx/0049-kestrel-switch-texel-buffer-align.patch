@@ -1,0 +1,361 @@
+From: Kestrel Lab
+Subject: [PATCH] Kestrel Switch: sampled texel buffer views with an unaligned offset read from an aligned copy
+
+Hogwarts Legacy test 7. Test 6's log showed sampled R32Float texel buffer views (~1 MB) at offsets that are
+16/32-byte aligned but not multiples of the device's minTexelBufferOffsetAlignment (64). That is invalid Vulkan.
+MoltenVK 1.4.1 (MVKBufferView::getMTLTexture) passes the offset unchanged to Metal's
+newTextureWithDescriptor:offset:bytesPerRow:, which requires an aligned offset, so the shader read the wrong
+texels: the black staircase blocks behind characters in the opening cave. The offset is the guest's own address
+within the host buffer, so the GPU layer cannot avoid it, and upstream Ryujinx/Ryubing only aligns its own
+vertex-as-compute views (VtgAsComputeState "misalign").
+
+Fix (Vulkan backend only, no shader change): when a sampled view's offset is unaligned, TextureBuffer copies the
+view's bytes into its own device-local buffer at offset 0 and binds a view of that. The copy is redone only when
+the source may have changed:
+- a write to the source range (CPU upload, inline update, buffer copy, staging upload): the copy registers a key in
+  the source buffer's converted-buffer cache (as index/vertex conversions do), and SignalWrite drops it. Pending
+  (mirror) uploads, which did not signal, now do for buffers that have such a copy;
+- any draw or dispatch since the copy whose shaders write storage buffers or texel buffers (a global counter,
+  counted only once any copy exists).
+Storage (written) views with an unaligned offset are left as they are: a copy would need writing back after each
+draw, and atomics on it would not reach other views. Aligned views take exactly the old path; until an unaligned
+sampled view is seen, the only extra work is one bool test per view bind and one per draw.
+
+The log line "Kestrel texel buffer view #n ..." now ends "-> read from an aligned copy (0049)" (or "storage view
+left as is" / "not copied, left as is"). Core label "hogwarts-sky test 7 (patches 0033-0038, 0049 texel buffer
+align, 0050 small blits below 1x)".
+---
+diff --git a/src/Ryujinx.Graphics.Vulkan/BufferHolder.cs b/src/Ryujinx.Graphics.Vulkan/BufferHolder.cs
+index ca0e79b..8ed6e51 100644
+--- a/src/Ryujinx.Graphics.Vulkan/BufferHolder.cs
++++ b/src/Ryujinx.Graphics.Vulkan/BufferHolder.cs
+@@ -60,6 +60,10 @@ namespace Ryujinx.Graphics.Vulkan
+ 
+         private Action _decrementReferenceCount;
+ 
++        // Kestrel Lab (0049): set once an aligned texel buffer copy of a range of this buffer exists (TextureBuffer).
++        // Data parked as pending (mirror) data then also drops cached copies of the range it overlaps.
++        internal bool KestrelHasTexelCopies;
++
+         public BufferHolder(VulkanRenderer gd, Device device, VkBuffer buffer, MemoryAllocation allocation, int size, BufferAllocationType type, BufferAllocationType currentType)
+         {
+             _gd = gd;
+@@ -570,6 +574,11 @@ namespace Ryujinx.Graphics.Vulkan
+                 // Tell the graphics device to rebind any constant buffer that overlaps the newly modified range, as it should access a mirror.
+                 _gd.PipelineInternal.Rebind(_buffer, offset, dataSize);
+ 
++                if (KestrelHasTexelCopies)
++                {
++                    SignalWrite(offset, dataSize);
++                }
++
+                 return;
+             }
+ 
+diff --git a/src/Ryujinx.Graphics.Vulkan/BufferManager.cs b/src/Ryujinx.Graphics.Vulkan/BufferManager.cs
+index 6047dce..96b0cee 100644
+--- a/src/Ryujinx.Graphics.Vulkan/BufferManager.cs
++++ b/src/Ryujinx.Graphics.Vulkan/BufferManager.cs
+@@ -658,6 +658,12 @@ namespace Ryujinx.Graphics.Vulkan
+             }
+         }
+ 
++        // Kestrel Lab (0049): for the aligned texel buffer copies in TextureBuffer.
++        internal bool KestrelTryGetHolder(BufferHandle handle, out BufferHolder holder)
++        {
++            return TryGetBuffer(handle, out holder);
++        }
++
+         private bool TryGetBuffer(BufferHandle handle, out BufferHolder holder)
+         {
+             return _buffers.TryGetValue((int)Unsafe.As<BufferHandle, ulong>(ref handle), out holder);
+diff --git a/src/Ryujinx.Graphics.Vulkan/PipelineBase.cs b/src/Ryujinx.Graphics.Vulkan/PipelineBase.cs
+index 78622e4..8515cdb 100644
+--- a/src/Ryujinx.Graphics.Vulkan/PipelineBase.cs
++++ b/src/Ryujinx.Graphics.Vulkan/PipelineBase.cs
+@@ -1594,6 +1594,8 @@ namespace Ryujinx.Graphics.Vulkan
+ 
+             _descriptorSetUpdater.UpdateAndBindDescriptorSets(Cbs, PipelineBindPoint.Compute);
+ 
++            KestrelCountBufferWrites();
++
+             return true;
+         }
+ 
+@@ -1760,11 +1762,23 @@ namespace Ryujinx.Graphics.Vulkan
+ 
+             _descriptorSetUpdater.UpdateAndBindDescriptorSets(Cbs, PipelineBindPoint.Graphics);
+ 
++            KestrelCountBufferWrites();
++
+             _renderPassHadSuccessfulDraw = true;
+ 
+             return true;
+         }
+ 
++        // Kestrel Lab (0049): this draw or dispatch may write storage buffers or texel buffers, so aligned texel buffer
++        // copies made before it are stale for later draws. Counted only once such a copy exists.
++        private void KestrelCountBufferWrites()
++        {
++            if (TextureBuffer.KestrelAlignCopiesUsed && _program.IncoherentBufferWriteStages != PipelineStageFlags.None)
++            {
++                TextureBuffer.KestrelBufferWriteEpoch++;
++            }
++        }
++
+         private bool CreatePipeline(
+             PipelineBindPoint pbp,
+             bool allowAsyncSkip = false,
+diff --git a/src/Ryujinx.Graphics.Vulkan/TextureBuffer.cs b/src/Ryujinx.Graphics.Vulkan/TextureBuffer.cs
+index 6daa75c..1390c55 100644
+--- a/src/Ryujinx.Graphics.Vulkan/TextureBuffer.cs
++++ b/src/Ryujinx.Graphics.Vulkan/TextureBuffer.cs
+@@ -30,6 +30,27 @@ namespace Ryujinx.Graphics.Vulkan
+         private static int _kestrelViewReports;
+         private const int KestrelMaxViewReports = 24;
+ 
++        // Kestrel Lab (0049): a sampled texel buffer view whose offset is not a multiple of the host's
++        // minTexelBufferOffsetAlignment is read from an aligned copy instead. MoltenVK passes the offset straight to
++        // Metal's newTextureWithDescriptor:offset:bytesPerRow:, which needs an aligned offset, so the shader read the
++        // wrong texels (Hogwarts Legacy: black staircase blocks). Aligned views never take this path.
++        private const int KestrelMaxCopyBytes = 64 * 1024 * 1024;
++        internal static bool KestrelAlignCopiesUsed;
++        internal static long KestrelBufferWriteEpoch;
++        private readonly ulong _kestrelAlignment;
++        private bool _kestrelMisaligned;
++        private BufferHolder _kestrelCopy;
++        private int _kestrelCopyCapacity;
++        private Auto<DisposableBufferView> _kestrelCopyView;
++        private int _kestrelCopyViewSize;
++        private KestrelTexelCopyKey _kestrelCopyKey;
++        private BufferHolder _kestrelCopySource;
++        private int _kestrelCopyOffset;
++        private int _kestrelCopySize;
++        private long _kestrelCopyEpoch;
++        private bool _kestrelCopyValid;
++        private bool _kestrelCopyLogged;
++
+         public TextureBuffer(VulkanRenderer gd, TextureCreateInfo info)
+         {
+             _gd = gd;
+@@ -38,6 +59,7 @@ namespace Ryujinx.Graphics.Vulkan
+             VkFormat = FormatTable.GetFormat(info.Format);
+             _kestrelFormat = info.Format;
+             _kestrelBytesPerPixel = info.BytesPerPixel;
++            _kestrelAlignment = Math.Max(1UL, gd.KestrelLimits.MinTexelBufferOffsetAlignment);
+ 
+             gd.Textures.Add(this);
+         }
+@@ -82,6 +104,7 @@ namespace Ryujinx.Graphics.Vulkan
+             if (_gd.Textures.Remove(this))
+             {
+                 ReleaseImpl();
++                KestrelReleaseCopy();
+             }
+         }
+ 
+@@ -89,6 +112,7 @@ namespace Ryujinx.Graphics.Vulkan
+         {
+             _bufferView?.Dispose();
+             _bufferView = null;
++            _kestrelCopyValid = false;
+         }
+ 
+         /// <inheritdoc/>
+@@ -125,14 +149,26 @@ namespace Ryujinx.Graphics.Vulkan
+             _size = buffer.Size;
+             _bufferCount = _gd.BufferManager.BufferCount;
+ 
++            _kestrelMisaligned = (ulong)_offset % _kestrelAlignment != 0;
++
+             ReleaseImpl();
+         }
+ 
+         public BufferView GetBufferView(CommandBufferScoped cbs, bool write)
+         {
++            if (_kestrelMisaligned && !write && _size > 0 && _size <= KestrelMaxCopyBytes)
++            {
++                BufferView copyView = KestrelGetAlignedCopyView(cbs);
++
++                if (copyView.Handle != 0)
++                {
++                    return copyView;
++                }
++            }
++
+             if (_bufferView == null)
+             {
+-                KestrelCheckView(write);
++                KestrelCheckView(write, _kestrelMisaligned ? (write ? " -> storage view left as is (0049)" : " -> not copied, left as is (0049)") : "");
+             }
+ 
+             _bufferView ??= _gd.BufferManager.CreateView(_bufferHandle, VkFormat, _offset, _size, ReleaseImpl);
+@@ -140,10 +176,132 @@ namespace Ryujinx.Graphics.Vulkan
+             return _bufferView?.Get(cbs, _offset, _size, write).Value ?? default;
+         }
+ 
++        // Kestrel Lab (0049): the view of an aligned copy of this view's bytes. The copy is made again only when the source
++        // bytes may have changed: a write to the source range (CPU upload, copy, inline update; the buffer's converted-
++        // buffer cache drops the entry), or any draw/dispatch since the copy whose shaders write storage buffers or
++        // texel buffers (KestrelBufferWriteEpoch, counted only once a copy exists).
++        private BufferView KestrelGetAlignedCopyView(CommandBufferScoped cbs)
++        {
++            if (!_gd.BufferManager.KestrelTryGetHolder(_bufferHandle, out BufferHolder source) || _offset + _size > source.Size)
++            {
++                return default;
++            }
++
++            if (!_kestrelCopyValid || _kestrelCopySource != source || _kestrelCopyEpoch != KestrelBufferWriteEpoch)
++            {
++                if (_kestrelCopy == null || _kestrelCopyCapacity < _size)
++                {
++                    _kestrelCopyView?.Dispose();
++                    _kestrelCopyView = null;
++                    _kestrelCopy?.Dispose();
++                    _kestrelCopy = _gd.BufferManager.Create(_gd, _size, baseType: BufferAllocationType.DeviceLocal);
++                    _kestrelCopyCapacity = _kestrelCopy != null ? _size : 0;
++
++                    if (_kestrelCopy == null)
++                    {
++                        return default;
++                    }
++                }
++
++                if (_kestrelCopyView == null || _kestrelCopyViewSize != _size)
++                {
++                    _kestrelCopyView?.Dispose();
++                    _kestrelCopyView = _kestrelCopy.CreateView(VkFormat, 0, _size, null);
++                    _kestrelCopyViewSize = _size;
++                }
++
++                // The old entry, if any, is dropped first (its Dispose clears _kestrelCopyValid, set again below).
++                if (_kestrelCopyKey != null)
++                {
++                    _kestrelCopySource?.RemoveCachedConvertedBuffer(_kestrelCopyOffset, _kestrelCopySize, _kestrelCopyKey);
++                }
++
++                _gd.PipelineInternal.EndRenderPass();
++
++                // Shader writes to the source must be visible to the transfer (Copy only orders the destination).
++                Auto<DisposableBuffer> sourceBuffer = source.GetBuffer();
++                BufferHolder.InsertBufferBarrier(
++                    _gd,
++                    cbs.CommandBuffer,
++                    sourceBuffer.Get(cbs, _offset, _size).Value,
++                    BufferHolder.DefaultAccessFlags,
++                    AccessFlags.TransferReadBit,
++                    PipelineStageFlags.AllCommandsBit,
++                    PipelineStageFlags.TransferBit,
++                    _offset,
++                    _size);
++
++                BufferHolder.Copy(_gd, cbs, sourceBuffer, _kestrelCopy.GetBuffer(), _offset, 0, _size);
++
++                _kestrelCopyKey = new KestrelTexelCopyKey(this);
++                source.AddCachedConvertedBuffer(_offset, _size, _kestrelCopyKey, null);
++                source.KestrelHasTexelCopies = true;
++                KestrelAlignCopiesUsed = true;
++
++                _kestrelCopySource = source;
++                _kestrelCopyOffset = _offset;
++                _kestrelCopySize = _size;
++                _kestrelCopyEpoch = KestrelBufferWriteEpoch;
++                _kestrelCopyValid = true;
++
++                if (!_kestrelCopyLogged)
++                {
++                    _kestrelCopyLogged = true;
++                    KestrelCheckView(false, " -> read from an aligned copy (0049)");
++                }
++            }
++
++            return _kestrelCopyView.Get(cbs, 0, _size, false).Value;
++        }
++
++        private void KestrelReleaseCopy()
++        {
++            if (_kestrelCopyKey != null)
++            {
++                _kestrelCopySource?.RemoveCachedConvertedBuffer(_kestrelCopyOffset, _kestrelCopySize, _kestrelCopyKey);
++                _kestrelCopyKey = null;
++            }
++
++            _kestrelCopySource = null;
++            _kestrelCopyValid = false;
++            _kestrelCopyView?.Dispose();
++            _kestrelCopyView = null;
++            _kestrelCopy?.Dispose();
++            _kestrelCopy = null;
++            _kestrelCopyCapacity = 0;
++        }
++
++        // The source buffer's converted-buffer cache holds this key (with no buffer) for the copied range. A write to
++        // the range, or the source buffer going away, disposes it, which marks the copy stale.
++        private sealed class KestrelTexelCopyKey : ICacheKey
++        {
++            private readonly TextureBuffer _owner;
++
++            public KestrelTexelCopyKey(TextureBuffer owner)
++            {
++                _owner = owner;
++            }
++
++            public bool KeyEqual(ICacheKey other)
++            {
++                return ReferenceEquals(other, this);
++            }
++
++            public void Dispose()
++            {
++                if (_owner._kestrelCopyKey == this)
++                {
++                    _owner._kestrelCopyValid = false;
++                    _owner._kestrelCopyKey = null;
++                    _owner._kestrelCopySource = null;
++                }
++            }
++        }
++
+         // Kestrel Lab (0038): a texel buffer view whose offset breaks the host's alignment, or whose element count is
+         // over the host's limit, is invalid in Vulkan; on Metal it can read or write the wrong texels or be cut short.
+         // The first few are named in the engine log (Hogwarts Legacy: blocky black tiles in caves, a sky cut in two).
+-        private void KestrelCheckView(bool write)
++        private void KestrelCheckView(bool write, string note)
+         {
+             if (_kestrelViewReports >= KestrelMaxViewReports || Logger.Warning == null)
+             {
+@@ -162,7 +320,7 @@ namespace Ryujinx.Graphics.Vulkan
+                 Logger.Warning?.Print(LogClass.Gpu,
+                     $"Kestrel texel buffer view #{_kestrelViewReports}: {_kestrelFormat} {(write ? "storage" : "sampled")}, offset {_offset} " +
+                     $"(alignment {alignment}), {_size} bytes = {elements} texels (limit {limits.MaxTexelBufferElements})" +
+-                    $"{(misaligned ? " MISALIGNED" : "")}{(tooLong ? " TOO LONG" : "")}{(ragged ? " RAGGED" : "")}");
++                    $"{(misaligned ? " MISALIGNED" : "")}{(tooLong ? " TOO LONG" : "")}{(ragged ? " RAGGED" : "")}{note}");
+             }
+         }
+     }
+diff --git a/src/Ryujinx.Graphics.Vulkan/VulkanRenderer.cs b/src/Ryujinx.Graphics.Vulkan/VulkanRenderer.cs
+index beae5fc..522869a 100644
+--- a/src/Ryujinx.Graphics.Vulkan/VulkanRenderer.cs
++++ b/src/Ryujinx.Graphics.Vulkan/VulkanRenderer.cs
+@@ -1032,7 +1032,7 @@ namespace Ryujinx.Graphics.Vulkan
+ 
+         private unsafe void PrintStorageFormatSupport()
+         {
+-            Logger.Notice.Print(LogClass.Gpu, "Kestrel core: hogwarts-sky test 6 (patches 0033-0038)");
++            Logger.Notice.Print(LogClass.Gpu, "Kestrel core: hogwarts-sky test 7 (patches 0033-0038, 0049 texel buffer align, 0050 small blits below 1x)");
+ 
+             try
+             {
+diff --git a/src/Texel.Switch/KestrelLogFile.cs b/src/Texel.Switch/KestrelLogFile.cs
+index 6814438..26c8d3f 100644
+--- a/src/Texel.Switch/KestrelLogFile.cs
++++ b/src/Texel.Switch/KestrelLogFile.cs
+@@ -83,7 +83,7 @@ namespace Texel.SwitchCore
+             _dirty = false;
+ 
+             var sb = new StringBuilder();
+-            sb.Append("# Kestrel Lab engine log (core: hogwarts-sky test 6): each message once, first time since start, times seen\n");
++            sb.Append("# Kestrel Lab engine log (core: hogwarts-sky test 7, 0049-0050): each message once, first time since start, times seen\n");
+             foreach (var (text, first, count) in _messages)
+             {
+                 sb.Append($"{first:hh\\:mm\\:ss} x{count} {text}\n");
