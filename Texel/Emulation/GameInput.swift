@@ -134,7 +134,26 @@ final class GameInput {
             pulseFrames -= 1
         }
         if gunHeld || gunShotFrames > 0 || gunReloadFrames > 0 || gunTrigger || gunReload { pollGun() }
+        if system == .snes { bits = Self.withoutOpposingDirections(bits) }
         current = bits
+    }
+
+    /// A Super NES pad can't press Left with Right, or Up with Down: its rocker tilts one way. Phones can (two touch
+    /// controls, a controller and the screen, a stick and the d-pad), and some games crash on it; Mesen-S passes it
+    /// through. As snes9x and bsnes do by default, a pair pressed together counts as neither.
+    private static func withoutOpposingDirections(_ bits: UInt32) -> UInt32 {
+        var bits = bits
+        let horizontal = RetroPad.left.bit | RetroPad.right.bit
+        let vertical = RetroPad.up.bit | RetroPad.down.bit
+        if bits & horizontal == horizontal {
+            bits &= ~horizontal
+            KestrelLog.once("input.leftright", "Left and Right were pressed together; the game got neither")
+        }
+        if bits & vertical == vertical {
+            bits &= ~vertical
+            KestrelLog.once("input.updown", "Up and Down were pressed together; the game got neither")
+        }
+        return bits
     }
 
     /// One analog axis as the core asks for it: stick 0 is left, 1 is right; axis 0 is x, 1 is y.

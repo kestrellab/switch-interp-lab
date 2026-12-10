@@ -4,6 +4,7 @@ import Observation
 import QuartzCore
 import UIKit
 import ZIPFoundation
+import os
 import Metal
 import GameController
 
@@ -468,6 +469,12 @@ final class EmulatorSession {
     @ObservationIgnored private var pixels = [UInt32]()
     @ObservationIgnored private var lastImage: CGImage?
     @ObservationIgnored private var snapshotSerial: UInt64 = 0
+    /// Kestrel Lab diagnostics for a picture that stops while the game goes on (`checkPicture`). Emulation thread.
+    @ObservationIgnored private var pictureWatch = PictureWatch()
+    /// Software frames the main thread put on the display layers, counted against `pictureWatch.presented`.
+    @ObservationIgnored private let shownFrames = OSAllocatedUnfairLock(initialState: 0)
+    /// Cheat codes the core was given when the game started or the cheats last changed, for the diagnostics.
+    @ObservationIgnored private var cheatCodesOn = 0
     // jobLock protects the registered request. Only the emulation thread arms or consumes nextTextFrame.
     @ObservationIgnored private var registeredTextFrame: ThreeDSTextFrameRequest?
     @ObservationIgnored private var nextTextFrame: ThreeDSTextFrameRequest?
@@ -664,7 +671,7 @@ final class EmulatorSession {
             romData = kind.needsFullPath ? Data() : try Data(contentsOf: fileURL, options: .mappedIfSafe)
             gameID = game.id
             heavyRewind = game.system.adaptiveRewind
-            history.configure(heavy: heavyRewind)
+            history.configure(heavy: heavyRewind, long: game.system.longQuickRewind)
             rewindPlan = game.system.rewindPlan
             historyInterval = heavyRewind ? rewindPlan.start : RewindHistory.interval
             slowCaptures = 0
@@ -736,6 +743,9 @@ final class EmulatorSession {
                 PadSpec.arcadeNeoGeo = ArcadeSets.runsOnNeoGeo(name)
             }
             activeSession = self
+            pictureWatch = PictureWatch()
+            shownFrames.withLock { $0 = 0 }
+            KestrelLog.beginSession("\(game.system.name) on \(kind.rawValue): \(game.displayTitle)")
             gamePreferences = GamePreferences.read(game.id)
             effectSpeedWatch = ScreenEffectSpeedWatch()
             setScreenEffect(gamePreferences.screenEffect(for: game.system), for: game.system,
@@ -925,7 +935,8 @@ final class EmulatorSession {
             achievementsActive = match == nil && RetroAchievements.shared.gameLoaded(game, path: fileURL, core: core)
             discCount = Int(LibretroHost.discs?.get_num_images?() ?? 0)
             discNumber = numberOnDisc(at: LibretroHost.discs?.get_image_index?() ?? 0)
-            if game.system.cheatDirectory != nil, !onlineLocked { Self.installCheats(GameCheat.saved(for: game.id), system: game.system, core: core) }
+            cheatCodesOn = 0
+            if game.system.cheatDirectory != nil, !onlineLocked { cheatCodesOn = Self.installCheats(GameCheat.saved(for: game.id), system: game.system, core: core) }
             // The guest starts from the host's saves (in the host's first state, or sent with the start).
             if !netplayGuest { restoreBatterySave() }
             if let match {
@@ -1125,93 +1136,100 @@ final class EmulatorSession {
             }
         }
         while !stopFlag, bootFailure == nil {
-            runThreadJobs()
-            if pauseFlag {
-                Thread.sleep(forTimeInterval: 0.01)
-                next = CACurrentMediaTime()
-                // Keeps RetroAchievements' connection alive while the game is paused.
-                if achievementsActive, next - lastAchievementIdle >= 1 { lastAchievementIdle = next; kra_idle() }
-                continue
-            }
-            let steps = speedFlag
-            let audioBefore = audio.totalFrames
-            coreLock.lock()
-            if !stopFlag, let core {
-                if let engine = netplay {
-                    // A match: the engine decides what runs (nothing, one frame, or a rollback and one frame).
-                    pollPlayers()
-                    if case .ended = engine.step(localInput: NetInput(input)) { leaveNetplay(core) }
-                } else if runAheadFrames > 0 && steps == 1 {
-                    // Not while fast-forwarding; pausing and rewinding stop the loop before this.
-                    runAheadFrame(core)
-                } else {
-                    for step in 0..<steps {
-                        presentFrame = step == steps - 1
-                        core.run()
-                        if achievementsActive { kra_do_frame() }
+            // Objects the frameworks autorelease on this thread (frames, input, Metal) are let go every frame; the thread's
+            // own pool would otherwise keep them until the game closes.
+            let carryOn = autoreleasepool { () -> Bool in
+                runThreadJobs()
+                if pauseFlag {
+                    Thread.sleep(forTimeInterval: 0.01)
+                    next = CACurrentMediaTime()
+                    // Keeps RetroAchievements' connection alive while the game is paused.
+                    if achievementsActive, next - lastAchievementIdle >= 1 { lastAchievementIdle = next; kra_idle() }
+                    return true
+                }
+                let steps = speedFlag
+                let audioBefore = audio.totalFrames
+                coreLock.lock()
+                if !stopFlag, let core {
+                    if let engine = netplay {
+                        // A match: the engine decides what runs (nothing, one frame, or a rollback and one frame).
+                        pollPlayers()
+                        if case .ended = engine.step(localInput: NetInput(input)) { leaveNetplay(core) }
+                    } else if runAheadFrames > 0 && steps == 1 {
+                        // Not while fast-forwarding; pausing and rewinding stop the loop before this.
+                        runAheadFrame(core)
+                    } else {
+                        for step in 0..<steps {
+                            presentFrame = step == steps - 1
+                            core.run()
+                            if achievementsActive { kra_do_frame() }
+                        }
+                    }
+                    if let message = core.bootError?() {
+                        bootFailure = String(cString: message)
+                        NSLog("texel-emu boot failed: %@", bootFailure ?? "")
                     }
                 }
-                if let message = core.bootError?() {
-                    bootFailure = String(cString: message)
-                    NSLog("texel-emu boot failed: %@", bootFailure ?? "")
+                rewindFrame += steps
+                if !stopFlag, historyEnabled, !history.isUnavailable, rewindFrame - lastHistoryFrame >= historyInterval {
+                    lastHistoryFrame = rewindFrame
+                    recordHistory()
                 }
-            }
-            rewindFrame += steps
-            if !stopFlag, historyEnabled, !history.isUnavailable, rewindFrame - lastHistoryFrame >= historyInterval {
-                lastHistoryFrame = rewindFrame
-                recordHistory()
-            }
-            coreLock.unlock()
-            if bootFailure != nil { break }
-            frameCount += steps
-            windowFrames += steps
+                coreLock.unlock()
+                if bootFailure != nil { return false }
+                frameCount += steps
+                windowFrames += steps
 
-            let now = CACurrentMediaTime()
-            if now - windowStart >= 1 {
-                var measured = Double(windowFrames) / (now - windowStart)
-                if let vblanks = core?.vblankCount?() {
-                    // This core emulates on its own thread: its speed is the vertical blanks it got through.
-                    measured = Double(vblanks &- windowVblanks) / (now - windowStart)
+                let now = CACurrentMediaTime()
+                if now - windowStart >= 1 {
+                    var measured = Double(windowFrames) / (now - windowStart)
+                    if let vblanks = core?.vblankCount?() {
+                        // This core emulates on its own thread: its speed is the vertical blanks it got through.
+                        measured = Double(vblanks &- windowVblanks) / (now - windowStart)
+                        #if DEBUG
+                        NSLog("texel-ps2 emulatedFPS=%.1f speed=%.0f%% drawnFrames=%d", measured, measured / fps * 100, openGLFrames)
+                        #endif
+                        windowVblanks = vblanks
+                        openGLFrames = 0
+                    }
+                    windowStart = now
+                    windowFrames = 0
+                    if usesHardwareRender && !usesDirectPS2Metal && !capturesVulkanOnDemand { refreshHardwareSnapshot() }
                     #if DEBUG
-                    NSLog("texel-ps2 emulatedFPS=%.1f speed=%.0f%% drawnFrames=%d", measured, measured / fps * 100, openGLFrames)
+                    if ProcessInfo.processInfo.arguments.contains("-snapshot") {
+                        if capturesVulkanOnDemand { refreshHardwareSnapshot() }
+                        writeDebugSnapshot()
+                    }
                     #endif
-                    windowVblanks = vblanks
-                    openGLFrames = 0
+                    #if DEBUG
+                    NSLog("texel-emu frames=%d fps=%.1f audioFrames=%d speed=%d", frameCount, measured, audio.totalFrames, steps)
+                    #endif
+                    DispatchQueue.main.async { [weak self] in
+                        self?.measuredFPS = measured
+                        self?.watchEffectSpeed(measured)
+                    }
+                    if frameCount % 600 < steps * 60 { persistBatterySaveIfChanged() }
+                    checkPicture(audioFrames: audio.totalFrames)
                 }
-                windowStart = now
-                windowFrames = 0
-                if usesHardwareRender && !usesDirectPS2Metal && !capturesVulkanOnDemand { refreshHardwareSnapshot() }
-                #if DEBUG
-                if ProcessInfo.processInfo.arguments.contains("-snapshot") {
-                    if capturesVulkanOnDemand { refreshHardwareSnapshot() }
-                    writeDebugSnapshot()
-                }
-                #endif
-                #if DEBUG
-                NSLog("texel-emu frames=%d fps=%.1f audioFrames=%d speed=%d", frameCount, measured, audio.totalFrames, steps)
-                #endif
-                DispatchQueue.main.async { [weak self] in
-                    self?.measuredFPS = measured
-                    self?.watchEffectSpeed(measured)
-                }
-                if frameCount % 600 < steps * 60 { persistBatterySaveIfChanged() }
-            }
 
-            // Flycast runs the Dreamcast on its own thread and a run returns with the next picture the game drew: in a
-            // game drawn at 30 frames a second (Crazy Taxi) one run is two of the console's frames, so pacing by runs
-            // played it at double speed. Its sound says how much console time passed, as RetroArch's audio sync uses it.
-            let produced = followsCoreTiming && steps == 1 && netplay == nil ? audio.totalFrames - audioBefore : 0
-            if produced > 0, audioRate > 0 {
-                next += min(Double(produced) / audioRate, 0.2)
-            } else {
-                next += 1 / fps
+                // Flycast runs the Dreamcast on its own thread and a run returns with the next picture the game drew: in a
+                // game drawn at 30 frames a second (Crazy Taxi) one run is two of the console's frames, so pacing by runs
+                // played it at double speed. Its sound says how much console time passed, as RetroArch's audio sync uses it.
+                let produced = followsCoreTiming && steps == 1 && netplay == nil ? audio.totalFrames - audioBefore : 0
+                if produced > 0, audioRate > 0 {
+                    next += min(Double(produced) / audioRate, 0.2)
+                } else {
+                    next += 1 / fps
+                }
+                let wait = next - CACurrentMediaTime()
+                if wait > 0 {
+                    Thread.sleep(forTimeInterval: wait)
+                } else if wait < -0.25 {
+                    next = CACurrentMediaTime()
+                }
+                return true
             }
-            let wait = next - CACurrentMediaTime()
-            if wait > 0 {
-                Thread.sleep(forTimeInterval: wait)
-            } else if wait < -0.25 {
-                next = CACurrentMediaTime()
-            }
+            if !carryOn { break }
         }
     }
 
@@ -1291,6 +1309,7 @@ final class EmulatorSession {
 
     private func stopRunAhead(_ message: String) {
         NSLog("kestrel run-ahead: off for this game (%@)", message)
+        KestrelLog.once("runahead.off", "\(diagnosticTime): run-ahead turned off: \(message)")
         runAheadFrames = 0
         runAheadSlowFrames = 0
         runAheadFailures = 0
@@ -1529,12 +1548,17 @@ final class EmulatorSession {
                 space: CGColorSpace(name: CGColorSpace.sRGB)!,
                 bitmapInfo: CGBitmapInfo(rawValue: rgba ? CGImageAlphaInfo.noneSkipLast.rawValue : CGBitmapInfo.byteOrder32Little.rawValue | CGImageAlphaInfo.noneSkipFirst.rawValue),
                 provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent)
-        else { return }
+        else {
+            KestrelLog.once("present.image", "frame \(frameCount): couldn't make a picture from a \(width)x\(height) frame (\(bytes.count) bytes)")
+            return
+        }
         if let request = nextTextFrame {
             nextTextFrame = nil
             completeTextFrame(request, image: image)
         }
         lastImage = image
+        pictureWatch.presented += 1
+        pictureWatch.signature = Self.pictureSignature(bytes)
         let size = displaySize(width: width, height: height)
         if GamePictureInPicture.shared.wantsFrame() {
             GamePictureInPicture.shared.offer(bytes, width: width, height: height, rgba: rgba, displayWidth: size.width)
@@ -1554,6 +1578,8 @@ final class EmulatorSession {
                 GameSurfaceView.show(image, on: self.displayLayer)
                 GameSurfaceView.show(image, on: self.secondaryDisplayLayer)
                 GameSurfaceView.show(image, on: self.tvDisplayLayer)
+                // Diagnostics: counted only when the phone's own game view is in a window to be seen.
+                if (self.displayLayer?.delegate as? UIView)?.window != nil { self.shownFrames.withLock { $0 &+= 1 } }
             }
             CATransaction.commit()
             if self.frameSize != size { self.frameSize = size }
@@ -1635,6 +1661,86 @@ final class EmulatorSession {
         return result!
     }
 
+    // MARK: Kestrel Lab diagnostics
+
+    /// Once a second on the emulation thread, outside `coreLock`: notes in kestrel-log.txt (`KestrelLog`) when the game
+    /// runs on but its picture doesn't: the core sends no frames, its frames stop changing, or the frames it sends never
+    /// reach the screen. Also notes each GiB the app's memory grows past. Each note at most once per game session.
+    private func checkPicture(audioFrames: Int) {
+        var watch = pictureWatch
+        defer { pictureWatch = watch }
+        let ran = frameCount - watch.checkedFrames
+        let presented = watch.presented - watch.checkedPresented
+        let sound = audioFrames - watch.checkedAudio
+        let shown = shownFrames.withLock { $0 }
+        let reachedScreen = shown &- watch.checkedShown
+        watch.checkedFrames = frameCount
+        watch.checkedPresented = watch.presented
+        watch.checkedAudio = audioFrames
+        watch.checkedShown = shown
+
+        let footprint = MemoryInfo.footprint
+        if watch.startFootprint == 0 { watch.startFootprint = footprint }
+        let gib = Int(footprint >> 30)
+        if gib > watch.memoryStep {
+            watch.memoryStep = gib
+            KestrelLog.once("memory.\(gib)", "\(diagnosticTime): memory passed \(gib) GiB (\(footprint >> 20) MiB; \(watch.startFootprint >> 20) MiB when the game started)")
+        }
+
+        // Cores drawn by the GPU present on their own layer, not through `present`.
+        guard !usesHardwareRender, !usesDirectPS2Metal, ran > 0 else { return }
+        watch.silentSeconds = presented == 0 ? watch.silentSeconds + 1 : 0
+        if watch.silentSeconds == 5 {
+            KestrelLog.once("picture.none", "\(diagnosticTime): the core ran \(ran) frames in the last second but has sent no picture for 5 s (sound \(sound) frames/s, last frame shown \(presentFrame ? "yes" : "no"), pixels \(pixelFormat)) · \(diagnosticContext)")
+        }
+        guard presented > 0 else { return }
+        watch.unshownSeconds = reachedScreen == 0 ? watch.unshownSeconds + 1 : 0
+        if watch.unshownSeconds == 3 {
+            KestrelLog.once("picture.unshown", "\(diagnosticTime): \(presented) frames a second are made but none reached the screen for 3 s (app hidden for Picture in Picture \(GamePictureInPicture.appHidden ? "yes" : "no"), game view \(displayLayer == nil ? "gone" : "present")); expected while playing in Picture in Picture · \(diagnosticContext)")
+        }
+        if watch.signature == watch.lastSignature {
+            watch.sameSeconds += 1
+            if watch.sameSeconds == 20 {
+                KestrelLog.once("picture.same", "\(diagnosticTime): the game's picture hasn't changed for 20 s while the game runs (\(presented) frames/s sent, sound \(sound) frames/s); if the sound plays on, the game itself has stopped (a crash inside the console) · \(diagnosticContext)")
+            }
+        } else {
+            if watch.sameSeconds >= 20 {
+                KestrelLog.once("picture.moving", "\(diagnosticTime): the picture is changing again after \(watch.sameSeconds) s")
+            }
+            watch.sameSeconds = 0
+            watch.lastSignature = watch.signature
+        }
+    }
+
+    /// Minutes and seconds of play by the game's own clock, and the frame number.
+    private var diagnosticTime: String {
+        let seconds = Int(Double(frameCount) / max(fps, 1))
+        return String(format: "%ld:%02ld (frame %ld)", seconds / 60, seconds % 60, frameCount)
+    }
+
+    /// The settings that change what runs each frame.
+    private var diagnosticContext: String {
+        "run-ahead \(runAheadFrames) · speed \(speedFlag)x · rewind \(historyEnabled ? "on" : "off") · cheats \(cheatCodesOn)"
+            + " · achievements \(achievementsActive ? "on" : "off") · online \(netplay != nil ? "yes" : "no")"
+            + " · PiP auto \(GamePictureInPicture.automatic ? "on" : "off") · memory \(MemoryInfo.footprint >> 20) MiB"
+    }
+
+    /// A cheap fingerprint of a frame: up to about 4,000 of its pixels, spread over the whole picture.
+    private static func pictureSignature(_ bytes: Data) -> UInt64 {
+        bytes.withUnsafeBytes { raw -> UInt64 in
+            let count = raw.count / 4
+            guard count > 0 else { return 0 }
+            let step = max(1, count / 4096) | 1
+            var hash: UInt64 = 0xcbf2_9ce4_8422_2325
+            var index = 0
+            while index < count {
+                hash = (hash ^ UInt64(raw.loadUnaligned(fromByteOffset: index * 4, as: UInt32.self))) &* 0x100_0000_01b3
+                index += step
+            }
+            return hash
+        }
+    }
+
     // MARK: Save states
 
     /// Adds the current moment to the quick-rewind history. Emulation thread only, between frames.
@@ -1654,6 +1760,7 @@ final class EmulatorSession {
                 if historyInterval >= rewindPlan.most {
                     history.markTooSlow()
                     NSLog("kestrel rewind: turned off for this game, capture too slow")
+                    KestrelLog.once("rewind.slow", "\(diagnosticTime): rewind turned off for this game, capturing was too slow")
                 } else {
                     historyInterval *= 2
                 }
@@ -1718,23 +1825,26 @@ final class EmulatorSession {
 
     func applyCheats(_ cheats: [GameCheat]) {
         guard let core, !onlineLocked, input.system.cheatDirectory != nil else { return }
-        withCore { Self.installCheats(cheats, system: self.input.system, core: core) }
+        withCore { self.cheatCodesOn = Self.installCheats(cheats, system: self.input.system, core: core) }
     }
 
-    private static func installCheats(_ cheats: [GameCheat], system: GameSystem, core: LibretroCore) {
+    /// Returns how many of `cheats` are on.
+    @discardableResult
+    private static func installCheats(_ cheats: [GameCheat], system: GameSystem, core: LibretroCore) -> Int {
+        let enabled = cheats.filter(\.enabled).count
         if system.usesDolphinCheats {
             let words = cheats.filter(\.enabled).compactMap { DolphinCheats.words($0.code) }.flatMap { $0 }
             _ = words.withUnsafeBufferPointer { core.dolphinSetDirectCheats?($0.baseAddress, $0.count / 2) }
-            return
+            return enabled
         }
         if system == .psp {
             let words = cheats.filter(\.enabled).compactMap { PSPCheats.words($0.code) }.flatMap { $0 }
             _ = words.withUnsafeBufferPointer { core.pspSetDirectCheats?($0.baseAddress, $0.count / 2) }
-            return
+            return enabled
         }
         if system == .dreamcast {
             DreamcastMemoryCheat.install(cheats, in: core)
-            return
+            return enabled
         }
         core.cheatReset()
         var index: UInt32 = 0
@@ -1746,6 +1856,7 @@ final class EmulatorSession {
                 index += 1
             }
         }
+        return enabled
     }
 
     /// The most recent frame, for save thumbnails and the rewind timeline.
@@ -1964,4 +2075,22 @@ extension EmulatorSession: NetplayHost {
             unsetenv("KESTREL_NETPLAY_GCI_A")
         }
     }
+}
+
+/// What `EmulatorSession.checkPicture` compares from one second to the next. Emulation thread.
+private struct PictureWatch {
+    /// Software frames handed to the display, and a fingerprint of the newest.
+    var presented = 0
+    var signature: UInt64 = 0
+    var lastSignature: UInt64 = 0
+    var checkedFrames = 0
+    var checkedPresented = 0
+    var checkedAudio = 0
+    var checkedShown = 0
+    /// Seconds in a row with frames run but none sent, sent but none on screen, and with the same picture.
+    var silentSeconds = 0
+    var unshownSeconds = 0
+    var sameSeconds = 0
+    var startFootprint: UInt64 = 0
+    var memoryStep = 0
 }
