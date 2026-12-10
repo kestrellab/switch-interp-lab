@@ -164,6 +164,7 @@ struct SettingsView: View {
                 Section {
                     NavigationLink { CloudSyncView() } label: { Label("Cloud Sync", systemImage: "icloud") }
                     NavigationLink { SaveBackupView() } label: { Label("Backup", systemImage: "archivebox") }
+                    NavigationLink { SaveImportView() } label: { Label("Import saves", systemImage: "square.and.arrow.down.on.square") }
                     NavigationLink { RetroAchievementsView() } label: { Label("RetroAchievements", systemImage: "trophy") }
                     NavigationLink { OnlineSettingsView() } label: { Label("Online", systemImage: "globe") }
                         .accessibilityIdentifier("settings.online")
