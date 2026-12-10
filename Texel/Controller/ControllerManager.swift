@@ -62,6 +62,8 @@ final class ControllerManager {
     /// While a home computer game plays, a hardware keyboard's keys (pressed and released) go here first; returning true
     /// keeps the key from the app's own shortcuts. Nil everywhere else.
     @ObservationIgnored var onRawKey: ((GCKeyCode, Bool) -> Bool)?
+    /// While set (Adjust picture), the triggers also send L and R (previous and next tab), as the shoulders do.
+    @ObservationIgnored var triggersSendShoulders = false
     @ObservationIgnored var onRewindShortcut: (() -> Void)? {
         didSet { rewindHold?.cancel() }
     }
@@ -182,8 +184,9 @@ final class ControllerManager {
             guard let self, self.onRawMenu == nil, pressed else { return }
             self.send(.menu)
         }
-        let triggersChanged: GCControllerButtonValueChangedHandler = { [weak self, weak gamepad] _, _, _ in
+        let triggersChanged: GCControllerButtonValueChangedHandler = { [weak self, weak gamepad] button, _, pressed in
             guard let self, let gamepad, gamepad === self.boundGamepad else { return }
+            if self.triggersSendShoulders, pressed { self.send(button === gamepad.leftTrigger ? .previousTab : .nextTab) }
             self.rewindHold?.cancel()
             self.rewindHold = nil
             guard self.onRewindShortcut != nil, gamepad.leftTrigger.isPressed, gamepad.rightTrigger.isPressed else { return }

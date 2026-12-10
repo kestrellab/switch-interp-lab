@@ -198,6 +198,9 @@ struct PlayerView: View {
     /// The game's manual (ManualLibrary), looked up once when the game opens; nil hides the menu's Manual item.
     @State private var manualURL: URL?
     @State private var showManual = false
+    /// The picture moved and zoomed from the menu's Adjust picture, and whether this layout can move it.
+    @State private var picture = PictureAdjuster()
+    @State private var pictureAdjustable = false
 
     /// Keep touch available when the first player's controller is unplugged.
     private var showsTouchPad: Bool {
@@ -212,7 +215,7 @@ struct PlayerView: View {
         // game column.
         case resume, musicSource, track, playback, brightness, sound, preferences, restart, exit, quickRewind, save, load, rewind, disc, lynxRotation, tvSwap
         case translate, ambientGlow, fastForward, sourceLanguage, targetLanguage, rearTouch, wiiController, motionPlus, phoneMotion, stickSwing
-        case cheats, manual, controllerLook, skinChoice, touchControls, screenshot, pictureInPicture, netplay
+        case cheats, manual, controllerLook, skinChoice, touchControls, adjustPicture, resetPicture, screenshot, pictureInPicture, netplay
     }
 
     private var menuItems: [MenuItem] {
@@ -235,6 +238,7 @@ struct PlayerView: View {
             case .ambientGlow: game.system.supportsAmbientGlow
             case .pictureInPicture: GamePictureInPicture.deviceSupports
             case .netplay: supportsNetplay
+            case .adjustPicture, .resetPicture: canAdjustPicture
             default: true
             }
         }
@@ -244,6 +248,11 @@ struct PlayerView: View {
     private var supportsNetplay: Bool {
         !game.isDemo && Netplay.mode(for: game.system, kind: LibretroCore.Kind.forSystem(game.system)) != nil
     }
+
+    /// Adjust picture: in the layouts that draw the picture through `gamePicture`, and not while it is on a TV.
+    private var canAdjustPicture: Bool { pictureAdjustable && !pictureOnTV }
+
+    private var pictureOnTV: Bool { ExternalGameDisplay.shared.connected && ExternalGameDisplay.shared.session === session }
 
     /// TV mode with the DS or 3DS screens split between the TV and this device: the pause menu can swap them.
     private var splitsForTV: Bool {
@@ -305,6 +314,9 @@ struct PlayerView: View {
                 // one on each side of the fold; on any other iPhone they fill the screen.
                 let bookPages: [CGRect]? = book == nil ? nil
                     : (!duo.foldAcross ? duo.screen.flatMap { left in duo.controls.map { [left, $0] } } : nil) ?? DSBook.pages(in: geo.size)
+                // Adjust picture moves what `gamePicture` draws; the DS keyboard, the turned DS and imported skins place
+                // their screens themselves.
+                let adjustable = !dsKeyboard && book == nil && imported == nil
                 ZStack {
                     if dsKeyboard {
                         DSSingleScreen(session: session, panel: .top)
@@ -340,6 +352,8 @@ struct PlayerView: View {
                         DeltaSkinPlayArea(session: session, layout: imported, size: geo.size, onAction: skinAction)
                     } else if splitAtHinge, let picture = duo.screen, let controls = duo.controls {
                         gamePicture(in: picture.size, landscape: displayWide, arrangement: arrangement, fill: true)
+                            .pictureAdjustment(self.picture, space: picture.size, landscape: landscape, aspect: aspect,
+                                               enabled: !pictureOnTV)
                             .frame(width: picture.width, height: picture.height)
                             .position(x: picture.midX, y: picture.midY)
                         if showsTouchPad {
@@ -366,6 +380,7 @@ struct PlayerView: View {
                                         menu: toggleMenu) { size in
                             gamePicture(in: size, landscape: displayWide, arrangement: arrangement, fill: showsTouchPad && (overlay || style.usesButtonColors),
                                         open: openDS)
+                                .pictureAdjustment(picture, space: size, landscape: landscape, aspect: aspect, enabled: !pictureOnTV)
                         }
                     }
                     playerHUD(showMenuButton: !showsTouchPad || (!skinHasMenu && !overlay) || (book != nil && !bookSkin))
@@ -382,6 +397,7 @@ struct PlayerView: View {
                     if game.system == .n3ds { session.setThreeDSTVSplit(value[0], swapped: value[1]) }
                 }
                 .onChange(of: landscape && !(splitAtHinge && duo.controls != nil), initial: true) { _, wide in layoutIsLandscape = wide }
+                .onChange(of: adjustable, initial: true) { _, value in pictureAdjustable = value }
                 .background(SplitViewReader { inSplitView = $0 }.allowsHitTesting(false))
             }
 
@@ -393,6 +409,7 @@ struct PlayerView: View {
 
             if showMenu { menu }
             if layoutDraft != nil { layoutBar }
+            if picture.isEditing { PictureAdjustOverlay(adjuster: picture, onFinish: endPictureAdjust) }
 
             if showQuickRewind {
                 QuickRewindView(session: session, hingeClosed: hingeClosed, partiallyOpen: hingePartiallyOpen, startBack: quickRewindStartBack) { seconds in
@@ -514,7 +531,7 @@ struct PlayerView: View {
             if phase != .active, session.phase == .running, !showMenu, layoutDraft == nil,
                !GamePictureInPicture.shared.keepsPlaying(through: phase) { toggleMenu() }
         }
-        .gamePictureInPicture(running: session.phase == .running && !showMenu && layoutDraft == nil)
+        .gamePictureInPicture(running: session.phase == .running && !showMenu && layoutDraft == nil && !picture.isEditing)
         .recordsFrameRate(game: game.id, running: !showMenu && scenePhase == .active && session.speed <= 1) {
             session.measuredFPS
         }
@@ -881,6 +898,13 @@ struct PlayerView: View {
                 .buttonStyle(.plain)
                 .pauseTile()
             }
+            if canAdjustPicture {
+                HStack(spacing: 6) {
+                    menuRow(.adjustPicture, "Adjust picture", "arrow.up.and.down.and.arrow.left.and.right")
+                    menuRow(.resetPicture, "Reset picture", "arrow.uturn.backward")
+                }
+                .pauseTile(2)
+            }
             menuRow(.screenshot, "Save screenshot", "camera")
             if let screenshotStatus { Text(screenshotStatus.localized).font(.caption) }
             if GamePictureInPicture.deviceSupports { menuRow(.pictureInPicture, "Picture in Picture", "pip.enter") }
@@ -1088,7 +1112,29 @@ struct PlayerView: View {
             GamePictureInPicture.shared.start { message in show(message, seconds: 6) }
         case .netplay:
             if session.netplayMatch != nil { leaveMatch() } else { showNetplay = true }
+        case .adjustPicture: beginPictureAdjust()
+        case .resetPicture:
+            picture.resetAll()
+            show("Picture reset")
         }
+    }
+
+    // MARK: Adjust picture
+
+    /// Closes the menu and keeps the game paused while the picture is moved and zoomed.
+    private func beginPictureAdjust() {
+        picture.begin()
+        showMenu = false
+        // The controller drives Adjust picture (PictureAdjustOverlay), so navigation commands stay on.
+        pad.suppressNavigation = false
+        session.pause()
+    }
+
+    private func endPictureAdjust() {
+        // The game resumes, so the controller goes back to the game.
+        pad.suppressNavigation = true
+        session.resume()
+        if session.netplayMatch != nil { NetplayLobby.shared.setPaused(false) }
     }
 
     // MARK: Online play with a friend
@@ -1331,6 +1377,7 @@ struct PlayerView: View {
             wiiGameID = GameIdentifier.serial(primary: library.fileURL(for: game), extras: [], system: .wii)
         }
         translateGame = game.system.supportsTextTranslation && GamePreferences.read(game.id).translateText == true
+        picture.load(game.id)
         keyboardFocus = true
         latestSlot = SaveStateStore.slots(for: game.id).first
         NetplayLobby.shared.runningGame = game.id

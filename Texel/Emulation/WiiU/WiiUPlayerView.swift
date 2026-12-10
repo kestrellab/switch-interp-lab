@@ -154,6 +154,8 @@ struct WiiUPlayerView: View {
     @State private var manualURL: URL?
     @State private var showManual = false
     @State private var menuIndex = 0
+    /// The picture moved and zoomed from the menu's Adjust picture (both screens together).
+    @State private var picture = PictureAdjuster()
     @State private var showMusicProviders = false
     @State private var showPauseSound = false
     @State private var menuHold: DispatchWorkItem?
@@ -188,6 +190,7 @@ struct WiiUPlayerView: View {
 
     private enum MenuItem: Int, CaseIterable {
         case resume, musicSource, track, playback, brightness, sound, preferences, exit, gamePadScreen, manual, touchControls, screenshot
+        case adjustPicture, resetPicture
     }
 
     private var menuItems: [MenuItem] {
@@ -195,6 +198,7 @@ struct WiiUPlayerView: View {
             switch item {
             case .gamePadScreen: session.supportsGamePadScreen && !onTV
             case .manual: manualURL != nil
+            case .adjustPicture, .resetPicture: !onTV
             default: true
             }
         }
@@ -224,28 +228,33 @@ struct WiiUPlayerView: View {
                                 },
                                 onSwapScreens: { swapScreens.toggle() },
                                 hinge: hinge,
-                                menu: toggleMenu) { _ in
-                    if onTV {
-                        WiiUPadScreenView(session: session).aspectRatio(16/9, contentMode: .fit)
-                    } else if splitSkin {
-                        splitScreen(primary: true)
-                    } else if bothScreens {
-                        GeometryReader { area in
-                            let frames = WiiUScreens.screens(in: CGRect(origin: .zero, size: area.size))
-                            splitScreen(primary: true).frame(width: frames[0].width, height: frames[0].height)
-                                .position(x: frames[0].midX, y: frames[0].midY)
-                            splitScreen(primary: false)
-                                .frame(width: frames[1].width, height: frames[1].height)
-                                .position(x: frames[1].midX, y: frames[1].midY)
-                        }
-                        .aspectRatio(WiiUScreens.stackedAspect, contentMode: .fit)
-                    } else {
-                        screen.overlay {
-                            if gamePadOnly {
-                                WiiUPadScreenView(session: session).aspectRatio(16/9, contentMode: .fit)
+                                menu: toggleMenu) { space in
+                    Group {
+                        if onTV {
+                            WiiUPadScreenView(session: session).aspectRatio(16/9, contentMode: .fit)
+                        } else if splitSkin {
+                            splitScreen(primary: true)
+                        } else if bothScreens {
+                            GeometryReader { area in
+                                let frames = WiiUScreens.screens(in: CGRect(origin: .zero, size: area.size))
+                                splitScreen(primary: true).frame(width: frames[0].width, height: frames[0].height)
+                                    .position(x: frames[0].midX, y: frames[0].midY)
+                                splitScreen(primary: false)
+                                    .frame(width: frames[1].width, height: frames[1].height)
+                                    .position(x: frames[1].midX, y: frames[1].midY)
+                            }
+                            .aspectRatio(WiiUScreens.stackedAspect, contentMode: .fit)
+                        } else {
+                            screen.overlay {
+                                if gamePadOnly {
+                                    WiiUPadScreenView(session: session).aspectRatio(16/9, contentMode: .fit)
+                                }
                             }
                         }
                     }
+                    .pictureAdjustment(picture, space: space, landscape: geo.size.width > geo.size.height,
+                                       aspect: bothScreens ? WiiUScreens.stackedAspect : session.frameSize.width / session.frameSize.height,
+                                       enabled: !onTV)
                 }
                     .disabled(showMenu)
                     .accessibilityHidden(showMenu)
@@ -304,6 +313,12 @@ struct WiiUPlayerView: View {
             }
 
             if showMenu { menu }
+            if picture.isEditing {
+                PictureAdjustOverlay(adjuster: picture) {
+                    pad.suppressNavigation = true
+                    session.resume()
+                }
+            }
             ExitConfirmationCard(confirmation: exitConfirmation, gameTitle: game.displayTitle, exit: exit)
         }
         .modifier(InGameControls(game: game, presented: $showControlSettings, supportsImports: false))
@@ -407,6 +422,13 @@ struct WiiUPlayerView: View {
                     menuRow(.touchControls, "Touch controls", "gamecontroller")
                     menuRow(.screenshot, "Save screenshot", "camera")
                     if let screenshotStatus { Text(screenshotStatus.localized).font(.caption) }
+                    if !onTV {
+                        HStack(spacing: 6) {
+                            menuRow(.adjustPicture, "Adjust picture", "arrow.up.and.down.and.arrow.left.and.right")
+                            menuRow(.resetPicture, "Reset picture", "arrow.uturn.backward")
+                        }
+                        .pauseTile(2)
+                    }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
@@ -452,6 +474,13 @@ struct WiiUPlayerView: View {
             Task { screenshotStatus = await GameScreenshot.save(image) }
         case .touchControls: showControlSettings = true
         case .exit: exit()
+        case .adjustPicture:
+            // The menu closes with the game still paused; the controller drives Adjust picture.
+            picture.begin()
+            showMenu = false
+            screenshotStatus = nil
+            pad.suppressNavigation = false
+        case .resetPicture: picture.resetAll()
         }
     }
 
@@ -482,6 +511,7 @@ struct WiiUPlayerView: View {
         // Before the core starts its audio: Game sound in Silent Mode.
         GameAudioSession.setGameRunning(true)
         manualURL = game.isDemo ? nil : ManualLibrary.shared.url(for: library.games.first { $0.id == game.id } ?? game)
+        picture.load(game.id)
         ExternalGameDisplay.shared.wiiU = session
         keyboardFocus = true
         library.markPlayed(game)

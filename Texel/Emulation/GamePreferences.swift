@@ -50,6 +50,9 @@ struct GamePreferences: Codable, Equatable {
     var touchPicture: TouchPicture?
     /// On-screen buttons a tap keeps pressed until the next tap (`GameInput.holdButtons`), as `RetroPad` bits. Nil: none.
     var holdButtons: UInt32?
+    /// Where Adjust picture put the game picture, held upright and held sideways (`PicturePlacement`). Nil: as usual.
+    var picturePortrait: PicturePlacement?
+    var pictureLandscape: PicturePlacement?
 
     private static func key(_ id: UUID) -> String { "game.preferences." + id.uuidString }
 

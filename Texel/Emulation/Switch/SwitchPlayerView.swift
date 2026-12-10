@@ -138,6 +138,8 @@ struct SwitchPlayerView: View {
     @State private var showMusicProviders = false
     @State private var showPauseSound = false
     @State private var menuIndex = 0
+    /// The picture moved and zoomed from the menu's Adjust picture.
+    @State private var picture = PictureAdjuster()
     @State private var menuHold: DispatchWorkItem?
     @State private var pickingKeys = false
     @State private var keyError: String?
@@ -234,7 +236,7 @@ struct SwitchPlayerView: View {
                                         if action == .controls { showControlSettings = true } else if action == .menu { showMenu = true }
                                     },
                                     hinge: overlay ? nil : hingeSplit(area),
-                                    menu: { showMenu = true }) { _ in
+                                    menu: { showMenu = true }) { space in
                         Group {
                             if onTV {
                                 // The picture is on the TV (TVGameView hosts the surface); this device is the controller.
@@ -249,6 +251,8 @@ struct SwitchPlayerView: View {
                         .overlay {
                             if !session.rendering { GameLoadingView(game: game) }
                         }
+                        .pictureAdjustment(picture, space: space, landscape: area.size.width > area.size.height,
+                                           aspect: 16.0 / 9, enabled: !onTV)
                         .overlay(alignment: .topLeading) {
                             if showFrameRate, session.rendering, session.measuredFPS > 0 {
                                 VStack(alignment: .leading, spacing: 4) {
@@ -304,6 +308,7 @@ struct SwitchPlayerView: View {
             session.input.system = game.system
             session.input.mapping = mappings.active(for: game)
             session.input.holdButtons = GamePreferences.read(game.id).holdButtons ?? 0
+            picture.load(game.id)
             surface.ready = startGame
             if !needsKeys { ExternalGameDisplay.shared.switchSurface = surface }
         }
@@ -320,18 +325,20 @@ struct SwitchPlayerView: View {
         }
         .keepsScreenAwakeWhilePlaying()
         .onChange(of: session.finished) { if session.finished { dismiss() } }
-        .onChange(of: showMenu) { session.pause(showMenu || phase != .active) }
+        // Adjust picture keeps the game paused after the menu closes.
+        .onChange(of: showMenu || picture.isEditing) { session.pause(showMenu || picture.isEditing || phase != .active) }
         .onChange(of: controls.gameLevel) { session.setVolume(controls.gameLevel) }
-        .onChange(of: phase) { session.pause(showMenu || phase != .active) }
+        .onChange(of: phase) { session.pause(showMenu || picture.isEditing || phase != .active) }
         // The same pause card as the other consoles: resume, game settings, touch controls (skins and layout),
         // brightness and music. It used to be a bare dialog with only "Return to library".
         .overlay { if showMenu { pauseMenu } }
+        .overlay { if picture.isEditing { PictureAdjustOverlay(adjuster: picture) { pad.suppressNavigation = true } } }
         .overlay { ExitConfirmationCard(confirmation: exitConfirmation, gameTitle: game.displayTitle) { session.stop(); dismiss() } }
         .onChange(of: showMenu) {
             if !showMenu { exitConfirmation.dismiss() }
             // While playing, controller buttons belong to the game: no menu navigation and no interface sounds
             // (players heard a click on every button press). The pause menu takes them back.
-            pad.suppressNavigation = !showMenu
+            pad.suppressNavigation = !showMenu && !picture.isEditing
         }
         .modifier(InGameControls(game: game, presented: $showControlSettings, supportsImports: false))
         // The game asks for text (a name, a message): Texel's text box stands in for the Switch keyboard.
@@ -418,7 +425,7 @@ struct SwitchPlayerView: View {
             }
         }
     }
-    private enum MenuItem: Int, CaseIterable { case resume, preferences, exit, manual, touchScreen, touchControls }
+    private enum MenuItem: Int, CaseIterable { case resume, preferences, exit, manual, touchScreen, touchControls, adjustPicture, resetPicture }
 
     /// The pause menu's rows in order, for controller navigation.
     private var menuItems: [MenuItem] {
@@ -426,6 +433,7 @@ struct SwitchPlayerView: View {
             switch item {
             case .touchScreen: session.takesTouches && !pad.isConnected
             case .manual: manualURL != nil
+            case .adjustPicture, .resetPicture: !onTV
             default: true
             }
         }
@@ -456,6 +464,13 @@ struct SwitchPlayerView: View {
                                 touchScreenMode ? "gamecontroller" : "hand.tap")
                     }
                     menuRow(.touchControls, "Touch controls", "gamecontroller")
+                    if !onTV {
+                        HStack(spacing: 6) {
+                            menuRow(.adjustPicture, "Adjust picture", "arrow.up.and.down.and.arrow.left.and.right")
+                            menuRow(.resetPicture, "Reset picture", "arrow.uturn.backward")
+                        }
+                        .pauseTile(2)
+                    }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
@@ -480,6 +495,11 @@ struct SwitchPlayerView: View {
         case .touchControls: showControlSettings = true
         case .touchScreen: touchScreenMode.toggle(); showMenu = false
         case .exit: session.stop(); dismiss()
+        case .adjustPicture:
+            // Before the menu closes, so the game stays paused and the controller keeps its navigation.
+            picture.begin()
+            showMenu = false
+        case .resetPicture: picture.resetAll()
         }
     }
 
