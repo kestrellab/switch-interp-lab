@@ -1,0 +1,121 @@
+Kestrel: read the compute QMD with tracking (indirect dispatch), and skip unfilled texture pool entries.
+
+Hogwarts Legacy test 3. After 0033/0034 the sky showed fixed 256x256 screen tiles holding old or differently lit
+clouds, and caves showed stair-step black blocks. Both look like tiled passes where some tiles are never redrawn.
+
+Maxwell has no indirect compute dispatch. The guest driver has the GPU copy the group counts that a compute pass
+produced into the QMD (a DMA buffer copy), then launches the QMD. BufferCache.CopyBuffer does that copy on the host
+GPU and only marks the destination GPU-modified, but ComputeClass read the QMD untracked from guest memory, so a
+dispatch used an older frame's counts. The QMD is now read with tracking, which flushes the host copy first. With
+nothing GPU-written there, it costs a page-tag check. The first 32 dispatches whose QMD differed before and after
+the flush are logged ("Kestrel: compute QMD ... was GPU-written").
+
+Also: pending 0014 (ported from RewindBox, github.com/TarbleFR/RewindBox, GPL-3.0, adapt_texture_pool.py). Pool
+entries the game never filled (0x5A5A5A5A, about 520,000 "Invalid texture format 0x25A5A" lines in test 2) have a
+GPU address outside the address space and are rejected before GetInfo sizes and logs them. Same result (no texture),
+less GPU-thread work.
+
+diff --git a/src/Ryujinx.Graphics.Gpu/Engine/Compute/ComputeClass.cs b/src/Ryujinx.Graphics.Gpu/Engine/Compute/ComputeClass.cs
+index 0784fdc..fa08274 100644
+--- a/src/Ryujinx.Graphics.Gpu/Engine/Compute/ComputeClass.cs
++++ b/src/Ryujinx.Graphics.Gpu/Engine/Compute/ComputeClass.cs
+@@ -1,3 +1,4 @@
++using Ryujinx.Common.Logging;
+ using Ryujinx.Graphics.Device;
+ using Ryujinx.Graphics.Gpu.Engine.InlineToMemory;
+ using Ryujinx.Graphics.Gpu.Engine.Threed;
+@@ -23,6 +24,9 @@ namespace Ryujinx.Graphics.Gpu.Engine.Compute
+ 
+         private readonly InlineToMemoryClass _i2mClass;
+ 
++        private const int KestrelQmdReportLimit = 32;
++        private static int _kestrelQmdReports;
++
+         /// <summary>
+         /// Creates a new instance of the compute engine class.
+         /// </summary>
+@@ -101,7 +105,25 @@ namespace Ryujinx.Graphics.Gpu.Engine.Compute
+ 
+             uint qmdAddress = _state.State.SendPcasA;
+ 
+-            ComputeQmd qmd = _channel.MemoryManager.Read<ComputeQmd>((ulong)qmdAddress << 8);
++            ulong qmdVa = (ulong)qmdAddress << 8;
++
++            // Kestrel: an indirect dispatch has no Maxwell command; the guest driver has the GPU copy the group counts
++            // into the QMD (DMA buffer copy) after a compute pass produced them. That copy runs on the host GPU and only
++            // marks the QMD's memory as GPU-modified, so an untracked read here saw the counts of an older frame and
++            // tiled passes (clouds, cave lighting) skipped or repeated tiles. A tracked read flushes the host copy first;
++            // when nothing on the GPU wrote the QMD it costs a page-tag check.
++            ComputeQmd staleQmd = _kestrelQmdReports < KestrelQmdReportLimit ? _channel.MemoryManager.Read<ComputeQmd>(qmdVa) : default;
++            ComputeQmd qmd = _channel.MemoryManager.Read<ComputeQmd>(qmdVa, tracked: true);
++
++            if (_kestrelQmdReports < KestrelQmdReportLimit &&
++                (staleQmd.CtaRasterWidth != qmd.CtaRasterWidth || staleQmd.CtaRasterHeight != qmd.CtaRasterHeight ||
++                 staleQmd.CtaRasterDepth != qmd.CtaRasterDepth || staleQmd.ProgramOffset != qmd.ProgramOffset))
++            {
++                _kestrelQmdReports++;
++                Logger.Warning?.Print(LogClass.Gpu, $"Kestrel: compute QMD 0x{qmdVa:X} was GPU-written: groups " +
++                    $"{staleQmd.CtaRasterWidth}x{staleQmd.CtaRasterHeight}x{staleQmd.CtaRasterDepth} in memory, " +
++                    $"{qmd.CtaRasterWidth}x{qmd.CtaRasterHeight}x{qmd.CtaRasterDepth} after flush (program 0x{qmd.ProgramOffset:X})");
++            }
+ 
+             ulong shaderGpuVa = ((ulong)_state.State.SetProgramRegionAAddressUpper << 32) | _state.State.SetProgramRegionB;
+ 
+diff --git a/src/Ryujinx.Graphics.Gpu/Image/TexturePool.cs b/src/Ryujinx.Graphics.Gpu/Image/TexturePool.cs
+index ccd9327..84e19ed 100644
+--- a/src/Ryujinx.Graphics.Gpu/Image/TexturePool.cs
++++ b/src/Ryujinx.Graphics.Gpu/Image/TexturePool.cs
+@@ -200,6 +200,14 @@ namespace Ryujinx.Graphics.Gpu.Image
+                         return ref descriptor;
+                     }
+ 
++                    // An address outside the GPU address space (a pool entry the game never filled, such as 0x5A5A...)
++                    // always makes FindOrCreateTexture return null. Reject it before GetInfo sizes and logs it.
++                    if (!MemoryManager.ValidateAddress(descriptor.UnpackAddress()))
++                    {
++                        _invalidMap.Set(id);
++                        return ref descriptor;
++                    }
++
+                     TextureInfo info = GetInfo(descriptor, out int layerSize);
+                     texture = PhysicalMemory.TextureCache.FindOrCreateTexture(_channel.MemoryManager, TextureSearchFlags.ForSampler, info, layerSize);
+ 
+diff --git a/src/Ryujinx.Graphics.Gpu/Memory/MemoryManager.cs b/src/Ryujinx.Graphics.Gpu/Memory/MemoryManager.cs
+index 8015cb1..f0e9134 100644
+--- a/src/Ryujinx.Graphics.Gpu/Memory/MemoryManager.cs
++++ b/src/Ryujinx.Graphics.Gpu/Memory/MemoryManager.cs
+@@ -743,7 +743,7 @@ namespace Ryujinx.Graphics.Gpu.Memory
+         /// </summary>
+         /// <param name="va">Address to validate</param>
+         /// <returns>True if the address is valid, false otherwise</returns>
+-        private static bool ValidateAddress(ulong va)
++        internal static bool ValidateAddress(ulong va)
+         {
+             return va < (1UL << AddressSpaceBits);
+         }
+diff --git a/src/Ryujinx.Graphics.Vulkan/VulkanRenderer.cs b/src/Ryujinx.Graphics.Vulkan/VulkanRenderer.cs
+index d3ef78b..b648e66 100644
+--- a/src/Ryujinx.Graphics.Vulkan/VulkanRenderer.cs
++++ b/src/Ryujinx.Graphics.Vulkan/VulkanRenderer.cs
+@@ -1022,7 +1022,7 @@ namespace Ryujinx.Graphics.Vulkan
+ 
+         private unsafe void PrintStorageFormatSupport()
+         {
+-            Logger.Notice.Print(LogClass.Gpu, "Kestrel core: hogwarts-sky test 2 (patches 0033, 0034)");
++            Logger.Notice.Print(LogClass.Gpu, "Kestrel core: hogwarts-sky test 3 (patches 0033, 0034, 0035)");
+ 
+             try
+             {
+diff --git a/src/Texel.Switch/KestrelLogFile.cs b/src/Texel.Switch/KestrelLogFile.cs
+index e67abaa..b1f47cf 100644
+--- a/src/Texel.Switch/KestrelLogFile.cs
++++ b/src/Texel.Switch/KestrelLogFile.cs
+@@ -83,7 +83,7 @@ namespace Texel.SwitchCore
+             _dirty = false;
+ 
+             var sb = new StringBuilder();
+-            sb.Append("# Kestrel Lab engine log (core: hogwarts-sky test 2): each message once, first time since start, times seen\n");
++            sb.Append("# Kestrel Lab engine log (core: hogwarts-sky test 3): each message once, first time since start, times seen\n");
+             foreach (var (text, first, count) in _messages)
+             {
+                 sb.Append($"{first:hh\\:mm\\:ss} x{count} {text}\n");
