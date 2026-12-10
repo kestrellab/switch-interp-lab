@@ -5,7 +5,7 @@
   {
    "id": "wiimmfi",
    "name": "Wiimmfi",
-   "dns": "167.235.229.36",
+   "dns": "95.217.77.181",
    "site": "https://wiimmfi.de",
    "bestFor": "The largest community for many DS games, such as Mario Kart DS",
    "info": "Wiimmfi has the most players for most DS games, including Mario Kart DS, Tetris DS and the Pokémon games. On a real Wii it is the biggest home of Mario Kart Wii, but there it needs the game patched with Wiimmfi's own patcher, which Kestrel Lab doesn't do: Wii games try it through the DNS server alone, which may not work.",
@@ -15,7 +15,7 @@
   {
    "id": "wiilink",
    "name": "WiiLink WFC",
-   "dns": "5.161.56.11",
+   "dns": "167.235.229.36",
    "site": "https://wfc.wiilink.ca",
    "bestFor": "Mario Kart Wii and over 300 other Wii discs",
    "info": "WiiLink WFC is open source. For Wii discs, Kestrel Lab applies WiiLink's own patch codes when the game starts (the same codes its guide has Dolphin players add), so Mario Kart Wii and about 300 other Wii discs connect. DS games connect through its DNS server.",
