@@ -80,7 +80,7 @@ struct HomeView: View {
                     Button { app.showPanel = true } label: { Image(systemName: "slider.horizontal.3") }
                         .accessibilityLabel("Quick menu")
                     Menu {
-                        Button { app.showAddGames = true } label: { Label("Add games", systemImage: "tray.and.arrow.down") }
+                        Button { app.showAddGames = true } label: { Label("Add games, BIOS & manuals", systemImage: "tray.and.arrow.down") }
                     } label: {
                         Image(systemName: "plus")
                     }
@@ -194,10 +194,10 @@ struct HomeView: View {
         VStack(alignment: .leading, spacing: 16) {
             TexelMark().frame(width: 64, height: 64)
             Text("Add your first game").font(Theme.display(26))
-            Text("Pick game files, archives or a whole folder. Kestrel Lab unpacks them, sorts each game by system and finds its cover.")
+            Text("Pick game files, archives or a whole folder. Kestrel Lab unpacks them, sorts each game by system and finds its cover. BIOS files and game manuals (PDF) can go in the same way.")
                 .font(.callout).foregroundStyle(.secondary)
             Button { app.showAddGames = true } label: {
-                Label("Add games", systemImage: "tray.and.arrow.down")
+                Label("Add games, BIOS & manuals", systemImage: "tray.and.arrow.down")
                     .font(Theme.display(17))
                     .foregroundStyle(.white)
                     .frame(maxWidth: .infinity, minHeight: 52)

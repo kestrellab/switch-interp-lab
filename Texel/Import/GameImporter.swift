@@ -64,7 +64,10 @@ struct StagedGame: Identifiable {
 @Observable
 final class ImportSession {
     private(set) var staged: [StagedGame] = []
-    private(set) var problems: [String] = []
+    /// Problems and notes for the review list (also written by the manual and BIOS handling in ManualImport.swift).
+    var problems: [String] = []
+    /// Game manuals picked alongside the games (ManualImport.swift).
+    var manuals: [StagedManual] = []
     private(set) var scanningName: String?
     private(set) var passwordPrompt: String?
     @ObservationIgnored private var passwordReply: CheckedContinuation<String?, Never>?
@@ -90,7 +93,7 @@ final class ImportSession {
     /// The source names (files or archives) of what the last commit added, so a caller can tidy them away.
     private(set) var committedSources: Set<String> = []
 
-    @ObservationIgnored private let scratch = FileManager.default.temporaryDirectory
+    @ObservationIgnored let scratch = FileManager.default.temporaryDirectory
         .appendingPathComponent("import-" + UUID().uuidString, isDirectory: true)
 
     var isScanning: Bool { scanningName != nil }
@@ -104,6 +107,8 @@ final class ImportSession {
         var problem: String?
         /// The game's folder when the game is a folder rather than a file.
         var root: URL?
+        /// A game manual (ManualImport), not a game.
+        var isManual = false
         var name: String { (root ?? primary).lastPathComponent }
     }
 
@@ -146,14 +151,16 @@ final class ImportSession {
         defer { scoped.forEach { $0.stopAccessingSecurityScopedResource() } }
 
         scanningName = ""
-        let units = await Task.detached { Self.expand(urls) }.value
+        let expanded = await Task.detached { Self.expand(urls) }.value
+        let manualFiles = expanded.filter(\.isManual).map(\.primary)
+        let units = expanded.filter { !$0.isManual }
         // A seed picked on its own (the game was added earlier) goes into seeddb.bin in expand(); say so.
         let seedsOnly = !urls.isEmpty && urls.allSatisfy {
             N3DSSeeds.singleSeedTitleID($0) != nil || $0.lastPathComponent.lowercased() == "seeddb.bin"
         }
         if units.isEmpty && seedsOnly {
             problems.append("Seed added. Open the 3DS game and press Play again.".localized)
-        } else if units.isEmpty && !urls.isEmpty {
+        } else if units.isEmpty && manualFiles.isEmpty && !urls.isEmpty {
             problems.append("No game files or archives were found in what you picked.".localized)
         }
 
@@ -220,6 +227,9 @@ final class ImportSession {
             staged.append(game)
             if !known && game.switchUpdateFor == nil && game.switchAddOn == nil { findCover(for: game.id) } else { setCoverState(.none, for: game.id) }
         }
+        // Manuals, matched against the library and every game in the review list (ManualImport).
+        rematchManuals(library: library)
+        if !manualFiles.isEmpty && !cancelled { await stageManuals(manualFiles, library: library) }
         scanningName = nil
     }
 
@@ -250,7 +260,16 @@ final class ImportSession {
         // A lone .ncz is one part of a compressed Switch game, not a game; say so instead of skipping it silently.
         let parts = files.filter { $0.pathExtension.lowercased() == SwitchCompressed.partExtension }
             .map { Unit(primary: $0, problem: compressedSwitchPartMessage($0.lastPathComponent)) }
-        return folders + parts + group(files).filter {
+        // Game manuals go to the manual list; BIOS files with a known name are installed in System files (BIOSDrop).
+        let manuals = files.filter(ManualMatcher.isManual).map { Unit(primary: $0, isManual: true) }
+        files.removeAll(where: ManualMatcher.isManual)
+        var installed: [Unit] = []
+        files.removeAll { url in
+            guard let note = BIOSDrop.install(url) else { return false }
+            installed.append(Unit(primary: url, problem: note))
+            return true
+        }
+        return installed + manuals + folders + parts + group(files).filter {
             RomIdentifier.isRom($0.primary) || SwitchCompressed.isContainer($0.primary) || ArchiveKind.detect($0.primary) != nil
         }
     }
@@ -691,9 +710,9 @@ final class ImportSession {
             String(format: "%@ is installed, but its game isn’t in your library yet. Add the game and it will use it.".localized, $0.title)
         }
         let games = chosen.filter { $0.switchUpdateFor == nil && $0.switchAddOn == nil && $0.n3dsPackageFor == nil }
-        let moved = await Task.detached(priority: .userInitiated) { () -> [(Game, Data?, String)] in
+        let moved = await Task.detached(priority: .userInitiated) { () -> [(Game, Data?, String, StagedGame.ID)] in
             let fm = FileManager.default
-            var done: [(Game, Data?, String)] = []
+            var done: [(Game, Data?, String, StagedGame.ID)] = []
             for item in games {
                 let folderName = UUID().uuidString
                 let folder = gamesDirectory.appendingPathComponent(folderName, isDirectory: true)
@@ -722,7 +741,7 @@ final class ImportSession {
                         title: item.title.isEmpty ? item.originalName : item.title, system: item.system,
                         folder: folderName, fileName: fileName, sizeBytes: item.sizeBytes)
                     game.originalName = item.databaseName ?? item.originalName
-                    done.append((game, item.coverData, item.source))
+                    done.append((game, item.coverData, item.source, item.id))
                 } catch {
                     try? fm.removeItem(at: folder)
                 }
@@ -730,21 +749,27 @@ final class ImportSession {
             return done
         }.value
 
-        library.add(moved.map(\.0))
-        committedSources = Set(moved.map(\.2) + installed + installedPackages)
-        for (game, cover, _) in moved {
+        library.add(moved.map { $0.0 })
+        var addedGames: [StagedGame.ID: Game.ID] = [:]
+        for entry in moved { addedGames[entry.3] = entry.0.id }
+        let attached = await attachManuals(added: addedGames, library: library)
+        commitProblems += attached.problems
+        commitNotes += attached.notes
+        committedSources = Set(moved.map { $0.2 } + installed + installedPackages + attached.sources)
+        for (game, cover, _, _) in moved {
             if let cover { library.setArt(cover, kind: .box, for: game.id) }
             // Wide, portrait and banner art arrive in the background after the game is in the library.
             Task { await library.fetchMissingArt(for: game) }
         }
         discard()
-        return moved.count + installed.count + installedPackages.count
+        return moved.count + installed.count + installedPackages.count + attached.sources.count
     }
 
     /// Clears the review list and deletes everything that was unpacked.
     func discard() {
         staged = []
         problems = []
+        manuals = []
         try? FileManager.default.removeItem(at: scratch)
     }
 }

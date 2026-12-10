@@ -245,7 +245,7 @@ struct OnboardingView: View {
             VStack(alignment: .leading, spacing: 18) {
                 card {
                     step(1, "Put the game files in Files", "On this device or in iCloud Drive. ZIP and 7z archives work too.")
-                    step(2, "Tap + in the library", "Choose Add games and pick one or more files.")
+                    step(2, "Tap + in the library", "Choose Add games, BIOS & manuals and pick one or more files.")
                     step(3, "Kestrel Lab does the rest", "Each game goes under its console, with its cover art.")
                 }
                 note("You can also open a game file with Kestrel Lab from Files, Safari or AirDrop.")

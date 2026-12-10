@@ -209,6 +209,12 @@ struct SettingsView: View {
                 .onChange(of: controllerRumble) { ControllerRumble.shared.reloadSettings() }
                 .onChange(of: rumbleStrength) { ControllerRumble.shared.reloadSettings() }
                 Section {
+                    NavigationLink { MenuMusicSettingsView() } label: { Label("Menu music", systemImage: "music.note") }
+                        .accessibilityIdentifier("settings.menuMusic")
+                } footer: {
+                    Text("Built-in tracks or up to three songs of your own, for the menus.")
+                }
+                Section {
                     Toggle("Game sound in Silent Mode", isOn: $soundInSilentMode)
                         .accessibilityIdentifier("settings.soundInSilentMode")
                 } footer: {
@@ -311,6 +317,7 @@ struct SettingsView: View {
                 Section("Controller") {
                     LabeledContent("Move", value: "D-pad or left stick")
                     LabeledContent("Open", value: "A")
+                    LabeledContent("Game options", value: "Hold A")
                     LabeledContent("Back", value: "B")
                     LabeledContent("Favorite", value: "Y")
                     LabeledContent("Switch tab", value: "L1 / R1")

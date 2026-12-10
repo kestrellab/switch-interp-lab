@@ -19,7 +19,7 @@ struct AddGamesView: View {
             AuroraBackground(intensity: 0.8)
             VStack(spacing: 0) {
                 header
-                if session.staged.isEmpty && !session.isScanning {
+                if session.staged.isEmpty && session.manuals.isEmpty && !session.isScanning {
                     Spacer(minLength: 0)
                     intro
                     Spacer(minLength: 0)
@@ -47,7 +47,7 @@ struct AddGamesView: View {
             pad.push("add") { command in
                 switch command {
                 case .back: close()
-                case .confirm: if session.staged.isEmpty { pick(folders: false) } else { add() }
+                case .confirm: if session.staged.isEmpty && session.manuals.isEmpty { pick(folders: false) } else { add() }
                 default: break
                 }
             }
@@ -79,7 +79,9 @@ struct AddGamesView: View {
             .buttonStyle(.plain)
             .accessibilityLabel("Close")
             Spacer()
-            Text("Add games").font(Theme.display(19))
+            // Short enough for a phone's header; it shrinks a little rather than wrap.
+            Text("Add games, BIOS & manuals").font(Theme.display(19))
+                .lineLimit(1).minimumScaleFactor(0.7)
             Spacer()
             Color.clear.frame(width: 40, height: 40)
         }
@@ -98,7 +100,7 @@ struct AddGamesView: View {
                 .font(Theme.display(24)).multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.bottom, 8)
-            Text("Game files, folders or archives (ZIP, 7z, RAR and more). Kestrel Lab identifies each game so you can review it first.")
+            Text("Game files, folders or archives (ZIP, 7z, RAR and more). Kestrel Lab identifies each game so you can review it first. BIOS files go to System files, and manuals (PDF, CBZ) go with their game.")
                 .font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.bottom, 22)
@@ -179,6 +181,8 @@ struct AddGamesView: View {
                     }
                 }
 
+                if !session.manuals.isEmpty { ManualReviewSection(session: session) }
+
                 ForEach(session.problems, id: \.self) { problem in ProblemNote(text: problem) }
 
                 pickerButtons(prominent: false)
@@ -213,20 +217,27 @@ struct AddGamesView: View {
     // MARK: State
 
     private var canAdd: Bool {
-        session.selectedCount > 0 && !session.isScanning && !session.isCommitting
+        session.selectedCount + session.readyManualCount > 0 && !session.isScanning && !session.isCommitting
     }
 
     private var addTitle: String {
         if session.isCommitting { return "Adding" }
+        let manuals = session.readyManualCount
+        let games: String
         switch session.selectedCount {
-        case 0: return "Nothing selected"
-        case 1: return "Add 1 game"
-        default: return String(format: "Add %lld games".localized, session.selectedCount)
+        case 0: games = manuals == 0 ? "Nothing selected" : ""
+        case 1: games = "Add 1 game"
+        default: games = String(format: "Add %lld games".localized, session.selectedCount)
         }
+        guard manuals > 0 else { return games }
+        let manualText = manuals == 1 ? "1 manual".localized : String(format: "%lld manuals".localized, manuals)
+        if games.isEmpty { return String(format: "Add %@".localized, manualText) }
+        return games.localized + " · " + manualText
     }
 
     private var summary: String {
         var parts = [String(format: "%lld found".localized, session.staged.count)]
+        if !session.manuals.isEmpty { parts.append(String(format: "%lld manuals".localized, session.manuals.count)) }
         if session.duplicateCount > 0 { parts.append(String(format: "%lld already in library".localized, session.duplicateCount)) }
         if !session.problems.isEmpty { parts.append(String(format: "%lld with problems".localized, session.problems.count)) }
         return parts.joined(separator: " · ")
