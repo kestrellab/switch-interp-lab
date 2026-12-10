@@ -34,7 +34,14 @@ final class AppModel {
     var artworkSelection: ArtworkSelection?
 
     init() {
-        let stored = UserDefaults.standard.string(forKey: "layoutMode") ?? ""
+        let defaults = UserDefaults.standard
+        // Once: a Touch or Grid choice saved by an earlier build (often by tapping the layout button on the home screen)
+        // goes back to Automatic, so plugging in a controller brings up the grid.
+        if !defaults.bool(forKey: "layoutMode.resetToAuto1") {
+            defaults.removeObject(forKey: "layoutMode")
+            defaults.set(true, forKey: "layoutMode.resetToAuto1")
+        }
+        let stored = defaults.string(forKey: "layoutMode") ?? ""
         layoutMode = LayoutMode(rawValue: stored) ?? .auto
         if ProcessInfo.processInfo.arguments.contains("-forceGrid") { layoutMode = .grid }
         if ProcessInfo.processInfo.arguments.contains("-forceTouch") { layoutMode = .touch }
