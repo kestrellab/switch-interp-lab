@@ -361,9 +361,13 @@ final class CoreOptions {
     private(set) var options: [Option] = []
     private var presets: [String: String] = [:]
     private var strings: [String: UnsafeMutablePointer<CChar>] = [:]
+    /// An online match: options that change what the game does come from the match (the presets), never from this
+    /// phone's own choices, so both players' games run the same way.
+    private let netplay: Bool
 
-    init(presets: [String: String] = [:]) {
+    init(presets: [String: String] = [:], netplay: Bool = false) {
         self.presets = presets
+        self.netplay = netplay
     }
 
     deinit {
@@ -386,7 +390,8 @@ final class CoreOptions {
             return value == DualScreenLayout.touchTopRightOption ? "1.50" : "2.00"
         }
         let option = options.first { $0.key == key }
-        for candidate in [UserDefaults.standard.string(forKey: "coreOption.\(key)"), presets[key]] {
+        let own = netplay && !Netplay.isLocalOption(key) ? nil : UserDefaults.standard.string(forKey: "coreOption.\(key)")
+        for candidate in [own, presets[key]] {
             if let candidate, option == nil || option!.values.contains(candidate) { return candidate }
         }
         return option?.defaultValue
@@ -454,8 +459,8 @@ enum LibretroHost {
     private static let vulkanPath = (Bundle.main.privateFrameworksPath ?? "") + "/MoltenVK.framework/MoltenVK"
 
     /// Call before `retro_set_environment` for each new game.
-    static func prepare(for kind: LibretroCore.Kind, overrides: [String: String] = [:]) {
-        options = CoreOptions(presets: kind.optionDefaults.merging(overrides) { _, chosen in chosen })
+    static func prepare(for kind: LibretroCore.Kind, overrides: [String: String] = [:], netplay: Bool = false) {
+        options = CoreOptions(presets: kind.optionDefaults.merging(overrides) { _, chosen in chosen }, netplay: netplay)
         self.kind = kind
         discs = nil
         lastCoreMessage = nil

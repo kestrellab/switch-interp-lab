@@ -111,6 +111,7 @@ struct PlayerView: View {
     @AppStorage("translation.target") private var targetLanguage = "en"
     @State private var screenshotStatus: String?
     @State private var confirmRestart = false
+    @State private var showNetplay = false
     @State private var exitConfirmation = ExitConfirmation()
     @State private var showPreferences = false
     @State private var touchPlayerOne = false
@@ -174,7 +175,7 @@ struct PlayerView: View {
         // game column.
         case resume, musicSource, track, playback, brightness, sound, preferences, restart, exit, quickRewind, save, load, rewind, disc, lynxRotation, tvSwap
         case translate, ambientGlow, fastForward, sourceLanguage, targetLanguage, rearTouch, wiiController, motionPlus, phoneMotion, stickSwing
-        case cheats, manual, controllerLook, skinChoice, touchControls, screenshot, pictureInPicture
+        case cheats, manual, controllerLook, skinChoice, touchControls, screenshot, pictureInPicture, netplay
     }
 
     private var menuItems: [MenuItem] {
@@ -196,9 +197,15 @@ struct PlayerView: View {
             case .wiiController, .motionPlus, .phoneMotion, .stickSwing: game.system == .wii
             case .ambientGlow: game.system.supportsAmbientGlow
             case .pictureInPicture: GamePictureInPicture.deviceSupports
+            case .netplay: supportsNetplay
             default: true
             }
         }
+    }
+
+    /// Online play with a friend (Netplay) for this game's console.
+    private var supportsNetplay: Bool {
+        !game.isDemo && Netplay.mode(for: game.system, kind: LibretroCore.Kind.forSystem(game.system)) != nil
     }
 
     /// TV mode with the DS or 3DS screens split between the TV and this device: the pause menu can swap them.
@@ -437,6 +444,19 @@ struct PlayerView: View {
         } message: { Text("Progress since your last save will be lost.") }
         .sheet(isPresented: $showPreferences, onDismiss: applyControllerPreference) { Group { GamePreferencesView(game: game) }.texelEnvironment() }
         .sheet(isPresented: $showCheats) { Group { GameCheatsView(game: game, rom: library.fileURL(for: game), session: session) }.texelEnvironment() }
+        .sheet(isPresented: $showNetplay) { Group {
+            NetplaySheet(game: game, file: GameCubeDiscSet.launch(for: game, in: library).file)
+        }.texelEnvironment() }
+        .onChange(of: NetplayLobby.shared.gameToOpen) { _, id in startMatchIfReady(id) }
+        .onChange(of: NetplayLobby.shared.stage) { _, stage in
+            if case .ended(let message) = stage, session.netplayMatch != nil { show(message, seconds: 6) }
+        }
+        .overlay(alignment: .top) {
+            if session.netplayMatch != nil, NetplayLobby.shared.stage == .playing, !showMenu {
+                NetplayBadge(onLeave: leaveMatch)
+                    .padding(.top, 8)
+            }
+        }
         // Over the paused game; closing it returns to the game menu.
         .gameManualReader(game: game, url: manualURL, isPresented: $showManual)
         .onAppear(perform: begin)
@@ -749,6 +769,13 @@ struct PlayerView: View {
                 }
             }
             if game.system.cheatDirectory != nil { menuRow(.cheats, "Cheats", "list.bullet") }
+            if supportsNetplay {
+                if session.netplayMatch == nil {
+                    menuRow(.netplay, "Play online with a friend", "person.2.fill")
+                } else {
+                    menuRow(.netplay, "Leave the online match", "person.2.slash")
+                }
+            }
             if manualURL != nil { menuRow(.manual, "Manual", "book.closed") }
             if showsTouchPad {
                 PauseLookPicker(system: game.system,
@@ -964,7 +991,31 @@ struct PlayerView: View {
         case .pictureInPicture:
             // The game plays on in the window; its start closes this menu (GamePictureInPicture's setPlaying).
             GamePictureInPicture.shared.start { message in show(message, seconds: 6) }
+        case .netplay:
+            if session.netplayMatch != nil { leaveMatch() } else { showNetplay = true }
         }
+    }
+
+    // MARK: Online play with a friend
+
+    private func leaveMatch() {
+        NetplayLobby.shared.leave(.left)
+        show("You left the online match", seconds: 3)
+    }
+
+    /// Both players agreed on this game while it was open: it starts again, into the match, with the match's settings.
+    private func startMatchIfReady(_ id: UUID?) {
+        guard let id, id == game.id, let match = NetplayLobby.shared.match(for: id), session.netplayMatch?.id != match.id else { return }
+        NetplayLobby.shared.gameToOpen = nil
+        showNetplay = false
+        session.stop()
+        if showMenu {
+            showMenu = false
+            pad.suppressNavigation = true
+        }
+        let launch = GameCubeDiscSet.launch(for: game, in: library)
+        session.start(game: game, fileURL: launch.file, discNumbers: launch.discNumbers)
+        show(String(format: "Playing online with %@".localized, match.friendName), seconds: 3)
     }
 
     /// A shortcut in the bezel under the picture.
@@ -1086,6 +1137,7 @@ struct PlayerView: View {
         menuSelection = .resume
         pad.suppressNavigation = !showMenu
         if showMenu { session.pause() } else { session.resume() }
+        if session.netplayMatch != nil { NetplayLobby.shared.setPaused(showMenu) }
     }
 
     private func openQuickRewind() {
@@ -1183,6 +1235,7 @@ struct PlayerView: View {
         translateGame = game.system.supportsTextTranslation && GamePreferences.read(game.id).translateText == true
         keyboardFocus = true
         latestSlot = SaveStateStore.slots(for: game.id).first
+        NetplayLobby.shared.runningGame = game.id
         if game.system != .vita { library.markPlayed(game) }
         session.input.mapping = mappings.active(for: game)
         // Quick rewind keeps the last half minute in memory while playing.
@@ -1354,6 +1407,7 @@ struct PlayerView: View {
     }
 
     private func end() {
+        if NetplayLobby.shared.runningGame == game.id { NetplayLobby.shared.runningGame = nil }
         if ExternalGameDisplay.shared.session === session { ExternalGameDisplay.shared.session = nil }
         GamePictureInPicture.shared.detach(session)
         menuHold?.cancel()

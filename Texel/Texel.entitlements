@@ -17,6 +17,9 @@
 	<array>
 		<string>iCloud.com.samgoldsteinm.kestrellab</string>
 	</array>
+	<!-- Online play with a friend (Netplay): Game Center matchmaking, invites and real-time matches. -->
+	<key>com.apple.developer.game-center</key>
+	<true/>
 	<key>com.apple.developer.icloud-services</key>
 	<array>
 		<string>CloudDocuments</string>

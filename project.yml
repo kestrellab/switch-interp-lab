@@ -564,6 +564,8 @@ targets:
         # The App ID has both since 1 Dec 2026. This Mac has no Apple account in Xcode, so the app is signed with
         # explicit profiles made through the App Store Connect API: "Texel Development (memory)" (18 Pro, Duo, Air)
         # here, and "Texel App Store (memory)" at export (build/appstore/ExportOptions*.plist).
+        # Game Center (com.apple.developer.game-center) is for online play with a friend: the App ID needs the Game Center
+        # capability, and App Store Connect needs Game Center turned on for the app.
         CODE_SIGN_ENTITLEMENTS: Texel/Texel.entitlements
         CODE_SIGN_STYLE: Automatic
         SWIFT_VERSION: "5.0"

@@ -177,6 +177,16 @@ private let inputPollCallback: RetroInputPoll = {
     session.pollPlayers()
 }
 
+/// During an online match (`NetplayEngine`) the core reads these in place of the two above: the engine has already
+/// polled the controller and decided both players' inputs for the frame. Outside a match they aren't installed.
+private let netplayInputPollCallback: RetroInputPoll = {}
+
+private let netplayInputStateCallback: RetroInputState = { port, requested, index, id in
+    guard let session = activeSession, port < 2 else { return 0 }
+    let inputs = session.netplayInputs
+    return (port == 0 ? inputs.0 : inputs.1).value(device: requested & 0xFF, index: index, id: id)
+}
+
 private let inputStateCallback: RetroInputState = { port, requested, index, id in
     guard let session = activeSession else { return 0 }
     // A computer's keyboard and mouse, on whichever port the core reads them. Some computer cores (81) ask with the
@@ -489,6 +499,18 @@ final class EmulatorSession {
     @ObservationIgnored fileprivate var runAheadActive = false
     @ObservationIgnored fileprivate var mutesAudio = false
     @ObservationIgnored fileprivate var holdsInput = false
+
+    // MARK: Online play with a friend (Netplay)
+
+    /// The match's engine; nil whenever no match is on, which is all the emulation loop checks.
+    @ObservationIgnored private var netplay: NetplayEngine?
+    /// The match this game was started for (main thread).
+    @ObservationIgnored private(set) var netplayMatch: NetplayMatch?
+    /// Both players' inputs for the frame the core is running (emulation thread).
+    @ObservationIgnored fileprivate var netplayInputs = (NetInput(), NetInput())
+    /// The guest plays with the host's saves: nothing it saves during the match is kept.
+    @ObservationIgnored private var netplayGuest = false
+
     /// A message for the player when run-ahead stepped back or stopped. The player shows it and clears it.
     private(set) var runAheadNotice: String?
 
@@ -710,15 +732,27 @@ final class EmulatorSession {
             // Texture folders are links into Files › Texture Packs; make sure they are in place before the core looks.
             if gamePreferences.hdTextures == true, TexturePacks.supports(game.system) { TexturePacks.linkFolders() }
             let online = OnlinePlay.Launch(system: game.system, kind: kind, game: game.id)
-            onlineLocked = online.isOn
+            let match = NetplayLobby.shared.match(for: game.id)
+            netplayMatch = match
+            netplay = nil
+            netplayGuest = match.map { !$0.isHost } ?? false
+            onlineLocked = online.isOn || match != nil
             speedFlag = onlineLocked ? 1 : max(1, speed)
             // The player turned rewind on before the game started; online it stays off.
             if onlineLocked { historyEnabled = false; history.clear() }
-            LibretroHost.prepare(for: kind, overrides: kind.optionDefaults(for: game.system, file: fileURL)
+            var overrides = kind.optionDefaults(for: game.system, file: fileURL)
                 .merging(gamePreferences.launchOptions(for: game.system, kind: kind)) { _, chosen in chosen }
                 .merging(TexturePacks.coreOptions(for: game, file: fileURL, enabled: gamePreferences.hdTextures == true)) { _, pack in pack }
-                .merging(online.coreOptions) { _, network in network })
+                .merging(online.coreOptions) { _, network in network }
+            if let match {
+                // A match plays with the host's options, except how the picture looks on each phone.
+                overrides = overrides.filter { Netplay.isLocalOption($0.key) }
+                    .merging(match.settings.options.filter { !Netplay.isLocalOption($0.key) }) { _, host in host }
+                    .merging(Netplay.forcedOptions(for: kind)) { _, forced in forced }
+            }
+            LibretroHost.prepare(for: kind, overrides: overrides, netplay: match != nil)
             online.apply(kind: kind)
+            Self.setNetplayEnvironment(match, kind: kind)
             // Engines that take the game language from the environment (the Vita's) read it when the game loads.
             if let language = GameLanguage.environment(for: game.system, language: gamePreferences.language(for: game.system)) {
                 setenv(language.name, language.value, 1)
@@ -867,18 +901,28 @@ final class EmulatorSession {
             if usesReportedAspect, reportedAspect <= 0 { reportedAspect = Double(av.aspectRatio) }
             frameSize = displaySize(width: Int(av.baseWidth), height: Int(av.baseHeight))
             runAheadAllowed = !stillPicture && game.system.supportsRunAhead && kind.supportsRunAhead
-                && !usesHardwareRender && openGLHooks == nil
+                && !usesHardwareRender && openGLHooks == nil && match == nil
             runAheadChoice = gamePreferences.runAhead(for: game.system).rawValue
             runAheadFrames = runAheadAllowed ? runAheadChoice : 0
             runAheadSlowFrames = 0
             runAheadFailures = 0
             runAheadState = Data()
             self.core = core
-            achievementsActive = RetroAchievements.shared.gameLoaded(game, path: fileURL, core: core)
+            // Achievements count frames the engine may play twice, so they stay off in a match.
+            achievementsActive = match == nil && RetroAchievements.shared.gameLoaded(game, path: fileURL, core: core)
             discCount = Int(LibretroHost.discs?.get_num_images?() ?? 0)
             discNumber = numberOnDisc(at: LibretroHost.discs?.get_image_index?() ?? 0)
             if game.system.cheatDirectory != nil, !onlineLocked { Self.installCheats(GameCheat.saved(for: game.id), system: game.system, core: core) }
-            restoreBatterySave()
+            // The guest starts from the host's saves (in the host's first state, or sent with the start).
+            if !netplayGuest { restoreBatterySave() }
+            if let match {
+                let engine = NetplayEngine(match: match, host: self, send: { NetplayLobby.shared.send($0) },
+                                           sendBlob: { NetplayLobby.shared.sendEngineBlob($0, $1) })
+                netplay = engine
+                core.setInputPoll(netplayInputPollCallback)
+                core.setInputState(netplayInputStateCallback)
+                NetplayLobby.shared.attach(engine)
+            }
             audio.start(sampleRate: av.sampleRate)
 
             stopFlag = false
@@ -1007,6 +1051,11 @@ final class EmulatorSession {
         computer?.releaseAll()
         self.core = nil
         vitaSystemAccess = nil
+        if netplayMatch != nil {
+            // After the core closed, so the GameCube memory card's files are written.
+            netplayMatch = nil
+            NetplayLobby.shared.gameStopped(gameID)
+        }
         if activeSession === self { activeSession = nil }
         phase = .idle
     }
@@ -1073,7 +1122,11 @@ final class EmulatorSession {
             let steps = speedFlag
             coreLock.lock()
             if !stopFlag, let core {
-                if runAheadFrames > 0 && steps == 1 {
+                if let engine = netplay {
+                    // A match: the engine decides what runs (nothing, one frame, or a rollback and one frame).
+                    pollPlayers()
+                    if case .ended = engine.step(localInput: NetInput(input)) { leaveNetplay(core) }
+                } else if runAheadFrames > 0 && steps == 1 {
                     // Not while fast-forwarding; pausing and rewinding stop the loop before this.
                     runAheadFrame(core)
                 } else {
@@ -1616,7 +1669,8 @@ final class EmulatorSession {
     }
 
     func restart() {
-        guard let core else { return }
+        // Resetting one side of a match would split the two games apart.
+        guard let core, netplayMatch == nil else { return }
         withCore {
             self.history.clear()
             core.reset()
@@ -1779,7 +1833,7 @@ final class EmulatorSession {
     }
 
     private func persistBatterySave() {
-        guard let data = batteryData(), data != lastBatterySave else { return }
+        guard !netplayGuest, let data = batteryData(), data != lastBatterySave else { return }
         // A cartridge that was never written is all 0xFF or all zero; nothing worth keeping.
         guard data.contains(where: { $0 != 0xFF }) && data.contains(where: { $0 != 0 }) else { return }
         try? data.write(to: SaveStateStore.batterySaveURL(for: gameID), options: .atomic)
@@ -1821,5 +1875,70 @@ enum LynxRotation {
 
     static func save(_ value: String, for game: Game) {
         if value == automatic { UserDefaults.standard.removeObject(forKey: key(for: game)) } else { UserDefaults.standard.set(value, forKey: key(for: game)) }
+    }
+}
+
+// MARK: Online play with a friend
+
+extension EmulatorSession: NetplayHost {
+    func netplayRun(_ inputs: (NetInput, NetInput), present: Bool, muted: Bool) {
+        guard let core else { return }
+        netplayInputs = inputs
+        presentFrame = present
+        mutesAudio = muted
+        core.run()
+        presentFrame = true
+        mutesAudio = false
+    }
+
+    func netplaySaveState() -> Data? {
+        guard let core else { return nil }
+        let size = core.serializeSize()
+        guard size > 0 else { return nil }
+        var state = Data(count: size)
+        let saved = state.withUnsafeMutableBytes { core.serialize($0.baseAddress, size) }
+        return saved ? state : nil
+    }
+
+    func netplayLoadState(_ state: Data) -> Bool {
+        guard let core else { return false }
+        return state.withUnsafeBytes { core.unserialize($0.baseAddress, $0.count) }
+    }
+
+    func netplayWithMemory<T>(_ body: (UnsafeRawBufferPointer) -> T) -> T? {
+        guard let core else { return nil }
+        let size = core.getMemorySize(2)
+        guard size > 0, let pointer = core.getMemoryData(2) else { return nil }
+        return body(UnsafeRawBufferPointer(start: UnsafeRawPointer(pointer), count: size))
+    }
+
+    func netplayBatteryData() -> Data? { batteryData() }
+
+    func netplayLoadBattery(_ data: Data) {
+        guard let core else { return }
+        let size = core.getMemorySize(0)
+        guard size > 0, let pointer = core.getMemoryData(0) else { return }
+        data.copyBytes(to: pointer.assumingMemoryBound(to: UInt8.self), count: min(size, data.count))
+    }
+
+    /// The match ended (the friend left, or a desync): the game carries on here, on this phone's controls alone.
+    /// Emulation thread, holding the core lock.
+    fileprivate func leaveNetplay(_ core: LibretroCore) {
+        netplay = nil
+        netplayInputs = (NetInput(), NetInput())
+        core.setInputPoll(inputPollCallback)
+        core.setInputState(inputStateCallback)
+    }
+
+    /// Dolphin reads these as it boots (Tools/patches/dolphin-0010): the match's shared clock and memory card folder.
+    /// Set or cleared on every launch, so a match never leaks into the next game.
+    fileprivate static func setNetplayEnvironment(_ match: NetplayMatch?, kind: LibretroCore.Kind) {
+        if let match, kind == .dolphin {
+            setenv("KESTREL_NETPLAY_RTC", String(max(1, match.settings.clock)), 1)
+            if let folder = match.saveFolder { setenv("KESTREL_NETPLAY_GCI_A", folder.path, 1) } else { unsetenv("KESTREL_NETPLAY_GCI_A") }
+        } else {
+            unsetenv("KESTREL_NETPLAY_RTC")
+            unsetenv("KESTREL_NETPLAY_GCI_A")
+        }
     }
 }

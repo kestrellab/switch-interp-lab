@@ -20,6 +20,7 @@ struct GameDetailView: View {
     @State private var coverNote: String?
     @State private var showCoverPicker = false
     @State private var showPreferences = false
+    @State private var showNetplay = false
     @State private var showSaveFiles = false
     @State private var showSwitchAddOns = false
     @State private var showVitaSystemFiles = false
@@ -144,6 +145,16 @@ struct GameDetailView: View {
         .sheet(isPresented: $showPreferences) { Group {
             if let game { GamePreferencesView(game: game) }
         }.texelEnvironment() }
+        .sheet(isPresented: $showNetplay) { Group {
+            if let game { NetplaySheet(game: game, file: GameCubeDiscSet.launch(for: game, in: library).file) }
+        }.texelEnvironment() }
+        .onChange(of: NetplayLobby.shared.gameToOpen, initial: true) { _, id in
+            // Both players agreed on this game: it starts here (a game already open restarts itself, PlayerView).
+            guard let id, id == gameID, playing == nil else { return }
+            NetplayLobby.shared.gameToOpen = nil
+            showNetplay = false
+            play()
+        }
         .sheet(isPresented: $showVitaSystemFiles) { Group {
             NavigationStack {
                 VitaSystemSettings()
@@ -245,6 +256,7 @@ struct GameDetailView: View {
                 titleBlock(game, size: 28)
                 detailChips(game)
                 playButton
+                netplayButton(game)
                 notices(game)
                 LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
                     if game.system.supportsMapping { controlsMenu(game, height: 56, compact: true) }
@@ -315,6 +327,7 @@ struct GameDetailView: View {
                         titleBlock(game, size: 26)
                         detailChips(game)
                         playButton
+                        netplayButton(game)
                         notices(game)
                         LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
                             if game.system.supportsMapping { controlsMenu(game, height: 52, compact: true) }
@@ -423,6 +436,21 @@ struct GameDetailView: View {
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("detail.play")
+    }
+
+    /// Online play with a friend (Netplay), for games whose console can play it.
+    @ViewBuilder
+    private func netplayButton(_ game: Game) -> some View {
+        if !game.isDemo, Netplay.mode(for: game.system, kind: LibretroCore.Kind.forSystem(game.system)) != nil {
+            Button { showNetplay = true } label: {
+                Label("Play online with a friend", systemImage: "person.2.fill")
+                    .font(.callout.weight(.semibold))
+                    .frame(maxWidth: .infinity, minHeight: 44)
+                    .background(.white.opacity(0.1), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("detail.netplay")
+        }
     }
 
     private func notices(_ game: Game) -> some View {

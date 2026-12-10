@@ -145,6 +145,16 @@ struct RootView: View {
             DeepLink.shared.pendingGameID = nil
             app.selectedGame = game
         }
+        .onChange(of: NetplayLobby.shared.gameToOpen) { _, id in
+            // A friend's match is ready: open the game's page, which starts it (GameDetailView).
+            guard let id, app.selectedGame?.id != id, let game = library.games.first(where: { $0.id == id }) else { return }
+            app.selectedGame = game
+        }
+        .task {
+            // Online play: a player who used it before is signed in to Game Center quietly, so invites reach them.
+            NetplayLobby.shared.library = library
+            NetplayLobby.shared.signInIfUsedBefore()
+        }
         .task {
             // Once: earlier builds could unpack an arcade ZIP and file its ROM chips as console games. Offer to remove them.
             let key = "kestrel.arcadeChipCheck.v1"
