@@ -1,0 +1,96 @@
+diff --git a/src/Ryujinx.Audio.Backends.Apple/AppleHardwareDeviceSession.cs b/src/Ryujinx.Audio.Backends.Apple/AppleHardwareDeviceSession.cs
+index 34e4741..d536025 100644
+--- a/src/Ryujinx.Audio.Backends.Apple/AppleHardwareDeviceSession.cs
++++ b/src/Ryujinx.Audio.Backends.Apple/AppleHardwareDeviceSession.cs
+@@ -62,6 +62,18 @@ namespace Ryujinx.Audio.Backends.Apple
+         // ("underwater") at full speed until a pause emptied the queue and the unit restarted from silence. Now it is
+         // bypassed at full speed and starts from a cleared state each time the queue runs low (below 20 ms); it leaves
+         // the path again once 40 ms are queued and the rate is back to 1.
++        //
++        // Hysteresis (patch 0043): a game that runs just under real time (Mario Kart 8 at 40-52 fps) kept the queue
++        // right at the 20 ms line, and the unit went in and out of the path about once a second, each time from a
++        // cleared state: 60 slowdowns a minute, heard as choppy, distorted sound for the whole race. Now a slowdown
++        // lasts at least MinimumStretchMs, and ends only after the queue has stayed full at full speed for
++        // RecoveredMs without a break. Within a slowdown the rate follows the queue slowly (a ~100 ms time constant),
++        // so it doesn't warble. Leaving the path (and clearing the unit there) remains the self-heal against the
++        // muffled sound, plus the clear every StretchClearMs for a slowdown that doesn't end.
++        private const long MinimumStretchMs = 5000;
++        private const long RecoveredMs = 3000;
++        private const float RateSmoothing = 0.05f;
++        private long _recoveredSince;
+         private bool _stretching;
+         private readonly ulong _stretchStartFrames;
+         private long _stretchStart;
+@@ -69,9 +81,10 @@ namespace Ryujinx.Audio.Backends.Apple
+         private bool _slowReported;
+         /// <summary>
+         /// A slowdown that lasts this long gets its time-pitch state cleared again (a short gap), so drift can't build up
+-        /// within one long slowdown either.
++        /// within one long slowdown either. 30 s (was 10 s): with the hold, a game just under real time stays in one
++        /// slowdown for a whole race, and each clear is a short audible gap.
+         /// </summary>
+-        private const long StretchClearMs = 10000;
++        private const long StretchClearMs = 30000;
+         // Output health check, on the thread that queues audio, every HealthCheckBuffers buffers (about every 0.5 s at
+         // 5 ms per buffer): AVAudioEngine stops itself when the output changes (route or sample rate change, an
+         // interruption such as a call or Siri) and nothing restarted it.
+@@ -274,6 +287,7 @@ namespace Ryujinx.Audio.Backends.Apple
+                 AVFoundation.SetBypass(timePitch, false);
+                 _rate = 1f;
+                 _appliedRate = 1f;
++                _recoveredSince = 0;
+                 _stretching = true;
+                 Interlocked.Increment(ref _slowdowns);
+                 _stretchStart = Environment.TickCount64;
+@@ -284,9 +298,21 @@ namespace Ryujinx.Audio.Backends.Apple
+             float fill = Math.Min(1f, queued / (RequestedSampleRate * 0.040f));
+             float target = MinimumRate + (1f - MinimumRate) * fill;
+ 
+-            _rate += (target - _rate) * 0.15f;
++            _rate += (target - _rate) * RateSmoothing;
+ 
+-            if (target == 1f && _rate > 0.995f)
++            long now = Environment.TickCount64;
++            bool recovered = target == 1f && _rate > 0.995f;
++
++            if (!recovered)
++            {
++                _recoveredSince = 0;
++            }
++            else if (_recoveredSince == 0)
++            {
++                _recoveredSince = now;
++            }
++
++            if (recovered && now - _stretchStart >= MinimumStretchMs && now - _recoveredSince >= RecoveredMs)
+             {
+                 // Caught up: back to full speed with the unit out of the path, and nothing of this slowdown kept in it.
+                 AVFoundation.SetBypass(timePitch, true);
+@@ -298,21 +324,22 @@ namespace Ryujinx.Audio.Backends.Apple
+                 return;
+             }
+ 
+-            if (Math.Abs(_rate - _appliedRate) >= 0.01f)
++            // Caught up but still within the slowdown's hold: full speed, the unit staying in the path.
++            float rate = recovered ? 1f : _rate;
++
++            if (Math.Abs(rate - _appliedRate) >= 0.01f || (rate == 1f && _appliedRate != 1f))
+             {
+-                _appliedRate = _rate;
++                _appliedRate = rate;
+                 AVFoundation.SetRate(timePitch, _appliedRate);
+             }
+ 
+-            long now = Environment.TickCount64;
+-
+             if (now - _stretchCleared >= StretchClearMs)
+             {
+                 _stretchCleared = now;
+                 AVFoundation.Reset(timePitch);
+             }
+ 
+-            if (!_slowReported && now - _stretchStart > 5000)
++            if (!_slowReported && now - _stretchStart > 5000 && _appliedRate < 0.98f)
+             {
+                 // Once per slowdown, and the log file keeps each message once with a count.
+                 _slowReported = true;
