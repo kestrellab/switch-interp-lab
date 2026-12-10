@@ -1,0 +1,316 @@
+diff --git a/src/Ryujinx.Graphics.Gpu/Engine/Threed/SpecializationStateUpdater.cs b/src/Ryujinx.Graphics.Gpu/Engine/Threed/SpecializationStateUpdater.cs
+index 0c1e337..2e68e42 100644
+--- a/src/Ryujinx.Graphics.Gpu/Engine/Threed/SpecializationStateUpdater.cs
++++ b/src/Ryujinx.Graphics.Gpu/Engine/Threed/SpecializationStateUpdater.cs
+@@ -301,6 +301,19 @@ namespace Ryujinx.Graphics.Gpu.Engine.Threed
+                         ? (format.IsSignedInt ? AttributeType.Sint : AttributeType.Uint) 
+                         : AttributeType.Float;
+ 
++                    // Kestrel Lab: narrow float targets get the overflow clamp (see EmitterContext.ClampToTargetFiniteRange).
++                    if (_context.Capabilities.NeedsFragmentOutputSpecialization)
++                    {
++                        if (format is Format.R16Float or Format.R16G16Float or Format.R16G16B16A16Float)
++                        {
++                            type |= AttributeType.OutputFp16;
++                        }
++                        else if (format == Format.R11G11B10Float)
++                        {
++                            type |= AttributeType.OutputUfp11;
++                        }
++                    }
++
+                     if (type != fragmentOutputTypesSpan[index])
+                     {
+                         fragmentOutputTypesSpan[index] = type;
+diff --git a/src/Ryujinx.Graphics.Gpu/Image/TexturePool.cs b/src/Ryujinx.Graphics.Gpu/Image/TexturePool.cs
+index bda0de8..5ecbe96 100644
+--- a/src/Ryujinx.Graphics.Gpu/Image/TexturePool.cs
++++ b/src/Ryujinx.Graphics.Gpu/Image/TexturePool.cs
+@@ -203,6 +203,11 @@ namespace Ryujinx.Graphics.Gpu.Image
+                     TextureInfo info = GetInfo(descriptor, out int layerSize);
+                     texture = PhysicalMemory.TextureCache.FindOrCreateTexture(_channel.MemoryManager, TextureSearchFlags.ForSampler, info, layerSize);
+ 
++                    if (_kestrelInvalidReports < KestrelMaxInvalidReports)
++                    {
++                        ReportInvalidDescriptor(id, descriptor, info, texture, "pool entry");
++                    }
++
+                     // If this happens, then the texture address is invalid, we can't add it to the cache.
+                     if (texture == null)
+                     {
+@@ -335,6 +340,11 @@ namespace Ryujinx.Graphics.Gpu.Image
+                     info = ChangeFormat(info, formatInfo);
+                     texture = PhysicalMemory.TextureCache.FindOrCreateTexture(_channel.MemoryManager, TextureSearchFlags.ForSampler, info, layerSize);
+ 
++                    if (_kestrelInvalidReports < KestrelMaxInvalidReports)
++                    {
++                        ReportInvalidDescriptor(id, descriptor, info, texture, $"view as {formatInfo.Format}");
++                    }
++
+                     if (texture != null)
+                     {
+                         aliasList.Add(formatInfo.Format, texture);
+@@ -529,6 +539,36 @@ namespace Ryujinx.Graphics.Gpu.Image
+             }
+         }
+ 
++        private const int KestrelMaxInvalidReports = 24;
++        private static int _kestrelInvalidReports;
++
++        /// <summary>
++        /// Kestrel Lab: describes the first few pool entries whose format isn't a real texture format (Hogwarts Legacy
++        /// binds entries filled with 0x5A5A5A5A thousands of times a second), so a device log shows what they turn
++        /// into: no texture (unmapped), or a default-format texture over some other texture's memory.
++        /// </summary>
++        private void ReportInvalidDescriptor(int id, in TextureDescriptor descriptor, TextureInfo info, Texture texture, string use)
++        {
++            if (Logger.Warning == null || FormatTable.TryGetTextureFormat(descriptor.UnpackFormat(), descriptor.UnpackSrgb(), out _))
++            {
++                return;
++            }
++
++            if (Interlocked.Increment(ref _kestrelInvalidReports) > KestrelMaxInvalidReports)
++            {
++                return;
++            }
++
++            string result = texture == null
++                ? "no texture (address not mapped)"
++                : $"texture {texture.Format} {texture.Info.Target} {texture.Info.Width}x{texture.Info.Height}x{texture.Info.DepthOrLayers} at 0x{texture.Range.GetSubRange(0).Address:X}";
++
++            Logger.Warning?.Print(LogClass.Gpu,
++                $"Kestrel invalid descriptor #{_kestrelInvalidReports}: pool 0x{Address:X} id {id} ({use}), " +
++                $"words 0x{descriptor.Word0:X8} 0x{descriptor.Word1:X8} 0x{descriptor.Word2:X8} 0x{descriptor.Word3:X8}, " +
++                $"{info.Target} {info.Width}x{info.Height}x{info.DepthOrLayers} gpu 0x{descriptor.UnpackAddress():X} -> {result}");
++        }
++
+         /// <summary>
+         /// Gets texture information from a texture descriptor.
+         /// </summary>
+diff --git a/src/Ryujinx.Graphics.Gpu/Shader/DiskCache/DiskCacheHostStorage.cs b/src/Ryujinx.Graphics.Gpu/Shader/DiskCache/DiskCacheHostStorage.cs
+index 1286977..b3a669b 100644
+--- a/src/Ryujinx.Graphics.Gpu/Shader/DiskCache/DiskCacheHostStorage.cs
++++ b/src/Ryujinx.Graphics.Gpu/Shader/DiskCache/DiskCacheHostStorage.cs
+@@ -22,7 +22,7 @@ namespace Ryujinx.Graphics.Gpu.Shader.DiskCache
+         private const ushort FileFormatVersionMajor = 1;
+         private const ushort FileFormatVersionMinor = 2;
+         private const uint FileFormatVersionPacked = ((uint)FileFormatVersionMajor << 16) | FileFormatVersionMinor;
+-        private const uint CodeGenVersion = 7354; // Kestrel Lab: FMZ multiplies (old cached shaders lack it)
++        private const uint CodeGenVersion = 7355; // Kestrel Lab: FMZ multiplies, narrow float target clamp (old cached shaders lack them)
+ 
+         private const string SharedTocFileName = "shared.toc";
+         private const string SharedDataFileName = "shared.data";
+diff --git a/src/Ryujinx.Graphics.Shader/AttributeType.cs b/src/Ryujinx.Graphics.Shader/AttributeType.cs
+index 5244532..174dda8 100644
+--- a/src/Ryujinx.Graphics.Shader/AttributeType.cs
++++ b/src/Ryujinx.Graphics.Shader/AttributeType.cs
+@@ -13,6 +13,13 @@ namespace Ryujinx.Graphics.Shader
+         Sscaled,
+         Uscaled,
+ 
++        // Kestrel Lab: float colour target narrower than FP32 (set only on hosts that specialise fragment outputs).
++        // Maxwell converts to such targets rounding toward zero, so a finite value too large becomes the largest
++        // finite value; Metal rounds to nearest and gives infinity, which temporal effects then spread.
++        OutputFp16 = 1 << 4,
++        OutputUfp11 = 1 << 5,
++        OutputClampMask = OutputFp16 | OutputUfp11,
++
+         Packed = 1 << 6,
+         PackedRgb10A2Signed = 1 << 7,
+         AnyPacked = Packed | PackedRgb10A2Signed,
+@@ -23,7 +30,7 @@ namespace Ryujinx.Graphics.Shader
+         extension(AttributeType type)
+         {
+             public AggregateType Aggregate => 
+-                (type & ~AttributeType.AnyPacked) switch
++                (type & ~(AttributeType.AnyPacked | AttributeType.OutputClampMask)) switch
+             {
+                 AttributeType.Float => AggregateType.FP32,
+                 AttributeType.Sint => AggregateType.S32,
+@@ -31,7 +38,7 @@ namespace Ryujinx.Graphics.Shader
+                 _ => throw new ArgumentException($"Invalid attribute type \"{type}\"."),
+             };
+             
+-            public AggregateType AsAggregate(bool supportsScaledFormats) => (type & ~AttributeType.AnyPacked) switch
++            public AggregateType AsAggregate(bool supportsScaledFormats) => (type & ~(AttributeType.AnyPacked | AttributeType.OutputClampMask)) switch
+             {
+                 AttributeType.Float => AggregateType.FP32,
+                 AttributeType.Sint => AggregateType.S32,
+diff --git a/src/Ryujinx.Graphics.Shader/CodeGen/Spirv/Instructions.cs b/src/Ryujinx.Graphics.Shader/CodeGen/Spirv/Instructions.cs
+index 60133b2..4935d64 100644
+--- a/src/Ryujinx.Graphics.Shader/CodeGen/Spirv/Instructions.cs
++++ b/src/Ryujinx.Graphics.Shader/CodeGen/Spirv/Instructions.cs
+@@ -784,6 +784,13 @@ namespace Ryujinx.Graphics.Shader.CodeGen.Spirv
+                 if (srcIndex < texOp.SourcesCount)
+                 {
+                     cElems[i] = Src(componentType);
++
++                    uint maxBits = GetNarrowFloatMaxBits(texOp.Format, i);
++
++                    if (maxBits != 0)
++                    {
++                        cElems[i] = ClampToFiniteRange(context, cElems[i], maxBits);
++                    }
+                 }
+                 else
+                 {
+@@ -803,6 +810,38 @@ namespace Ryujinx.Graphics.Shader.CodeGen.Spirv
+             return OperationResult.Invalid;
+         }
+ 
++        // Kestrel Lab: largest finite value (as FP32 bits) of a 16-bit or 11/10-bit float image component, or 0.
++        private static uint GetNarrowFloatMaxBits(TextureFormat format, int component)
++        {
++            return format switch
++            {
++                TextureFormat.R16Float or TextureFormat.R16G16Float or TextureFormat.R16G16B16A16Float => 0x477FE000u, // 65504
++                TextureFormat.R11G11B10Float => component switch
++                {
++                    0 or 1 => 0x477E0000u, // 65024
++                    2 => 0x477C0000u, // 64512
++                    _ => 0u,
++                },
++                _ => 0u,
++            };
++        }
++
++        // Kestrel Lab: a finite value too large for the image format is stored as its largest finite value, as Maxwell
++        // does (D3D conversion rules round toward zero), not as the infinity Metal produces. NaN and Inf are kept.
++        private static SpvInstruction ClampToFiniteRange(CodeGenContext context, SpvInstruction value, uint maxBits)
++        {
++            SpvInstruction u32 = context.TypeU32();
++            SpvInstruction bits = context.Bitcast(u32, value);
++            SpvInstruction magnitude = context.BitwiseAnd(u32, bits, context.Constant(u32, 0x7FFFFFFFu));
++            SpvInstruction tooLarge = context.LogicalAnd(
++                context.TypeBool(),
++                context.UGreaterThan(context.TypeBool(), magnitude, context.Constant(u32, maxBits)),
++                context.ULessThan(context.TypeBool(), magnitude, context.Constant(u32, 0x7F800000u)));
++            SpvInstruction largest = context.BitwiseOr(u32, context.BitwiseAnd(u32, bits, context.Constant(u32, 0x80000000u)), context.Constant(u32, maxBits));
++
++            return context.Bitcast(context.TypeFP32(), context.Select(u32, tooLarge, largest, bits));
++        }
++
+         private static OperationResult GenerateIsNan(CodeGenContext context, AstOperation operation)
+         {
+             IAstNode source = operation.GetSource(0);
+diff --git a/src/Ryujinx.Graphics.Shader/Translation/EmitterContext.cs b/src/Ryujinx.Graphics.Shader/Translation/EmitterContext.cs
+index 62dd9e2..a22bdc9 100644
+--- a/src/Ryujinx.Graphics.Shader/Translation/EmitterContext.cs
++++ b/src/Ryujinx.Graphics.Shader/Translation/EmitterContext.cs
+@@ -483,6 +483,8 @@ namespace Ryujinx.Graphics.Shader.Translation
+ 
+                 for (int rtIndex = 0; rtIndex < 8; rtIndex++)
+                 {
++                    AttributeType outputClamp = TranslatorContext.Definitions.GetFragmentOutputClamp(rtIndex);
++
+                     for (int component = 0; component < 4; component++)
+                     {
+                         bool componentEnabled = (TranslatorContext.Definitions.OmapTargets & (1 << (rtIndex * 4 + component))) != 0;
+@@ -493,6 +495,11 @@ namespace Ryujinx.Graphics.Shader.Translation
+ 
+                         Operand src = Register(regIndexBase + component, RegisterType.Gpr);
+ 
++                        if (outputClamp != 0)
++                        {
++                            src = ClampToTargetFiniteRange(src, outputClamp, component);
++                        }
++
+                         // Perform B <-> R swap if needed, for BGRA formats (not supported on OpenGL).
+                         if (!supportsBgra && (component == 0 || component == 2))
+                         {
+@@ -588,6 +595,38 @@ namespace Ryujinx.Graphics.Shader.Translation
+             return true;
+         }
+ 
++        // Kestrel Lab: a finite colour too large for a 16-bit or 11/10-bit float target becomes that target's largest
++        // finite value, as on Maxwell (D3D rules: round toward zero, so no infinity). Metal rounds to nearest and
++        // stores infinity, so a bright sun in Hogwarts Legacy turned into Inf, then NaN in temporal passes, and a
++        // black patch spread across the sky. Integer compares only, so fast math can't drop them; NaN and Inf
++        // stay as they are.
++        private Operand ClampToTargetFiniteRange(Operand src, AttributeType clamp, int component)
++        {
++            int maxBits;
++
++            if ((clamp & AttributeType.OutputUfp11) != 0)
++            {
++                if (component > 2)
++                {
++                    return src;
++                }
++
++                maxBits = component == 2 ? 0x477C0000 : 0x477E0000; // 64512 (10-bit) and 65024 (11-bit)
++            }
++            else
++            {
++                maxBits = 0x477FE000; // 65504
++            }
++
++            Operand magnitude = this.BitwiseAnd(src, Const(0x7FFFFFFF));
++            Operand tooLarge = this.BitwiseAnd(
++                this.ICompareGreaterUnsigned(magnitude, Const(maxBits)),
++                this.ICompareLessUnsigned(magnitude, Const(0x7F800000)));
++            Operand largest = this.BitwiseOr(this.BitwiseAnd(src, Const(unchecked((int)0x80000000u))), Const(maxBits));
++
++            return this.ConditionalSelect(tooLarge, largest, src);
++        }
++
+         private void GenerateAlphaToCoverageDitherDiscard()
+         {
+             // If the feature is disabled, or alpha is not written, then we're done.
+diff --git a/src/Ryujinx.Graphics.Shader/Translation/ShaderDefinitions.cs b/src/Ryujinx.Graphics.Shader/Translation/ShaderDefinitions.cs
+index c11e658..301e63f 100644
+--- a/src/Ryujinx.Graphics.Shader/Translation/ShaderDefinitions.cs
++++ b/src/Ryujinx.Graphics.Shader/Translation/ShaderDefinitions.cs
+@@ -296,6 +296,11 @@ namespace Ryujinx.Graphics.Shader.Translation
+             return AggregateType.Vector4 | _graphicsState.FragmentOutputTypes[location].Aggregate;
+         }
+ 
++        public AttributeType GetFragmentOutputClamp(int location)
++        {
++            return _graphicsState.FragmentOutputTypes[location] & AttributeType.OutputClampMask;
++        }
++
+         public AggregateType GetUserDefinedType(int location, bool isOutput)
+         {
+             if ((!isOutput && IaIndexing) || (isOutput && OaIndexing))
+diff --git a/src/Ryujinx.Graphics.Vulkan/VulkanRenderer.cs b/src/Ryujinx.Graphics.Vulkan/VulkanRenderer.cs
+index fa91bfc..1b2b161 100644
+--- a/src/Ryujinx.Graphics.Vulkan/VulkanRenderer.cs
++++ b/src/Ryujinx.Graphics.Vulkan/VulkanRenderer.cs
+@@ -1004,6 +1004,36 @@ namespace Ryujinx.Graphics.Vulkan
+             Logger.Notice.Print(LogClass.Gpu, gpuInfoMessage);
+ 
+             Logger.Notice.Print(LogClass.Gpu, $"GPU Memory: {GetTotalGPUMemory() / (1024 * 1024)} MiB");
++
++            PrintStorageFormatSupport();
++        }
++
++        // Kestrel Lab: one line per storage-image format, once at start, so a device log shows what the host can do
++        // with the formats games write from compute (volumetric fog/clouds). Optimal tiling features as hex
++        // (Vulkan FormatFeatureFlags2): 0x2 storage, 0x4 storage atomic, 0x80000000 read without format,
++        // 0x100000000 write without format.
++        private unsafe void PrintStorageFormatSupport()
++        {
++            foreach (Format format in Enum.GetValues<Format>())
++            {
++                if (!format.IsImageCompatible)
++                {
++                    continue;
++                }
++
++                FormatProperties3 props3 = new() { SType = StructureType.FormatProperties3 };
++                FormatProperties2 props2 = new() { SType = StructureType.FormatProperties2, PNext = &props3 };
++
++                Api.GetPhysicalDeviceFormatProperties2(_physicalDevice.PhysicalDevice, FormatTable.GetFormat(format), &props2);
++
++                ulong features = (ulong)props3.OptimalTilingFeatures;
++                if (features == 0)
++                {
++                    features = (ulong)props2.FormatProperties.OptimalTilingFeatures;
++                }
++
++                Logger.Notice.Print(LogClass.Gpu, $"Kestrel storage format {format}: features 0x{features:X}");
++            }
+         }
+ 
+         public void Initialize(GraphicsDebugLevel logLevel)
