@@ -983,7 +983,7 @@ struct GamePreferencesView: View {
             let docked: Bool? = id == "docked" ? true : (id == "handheld" ? false : nil)
             preferences.switchDocked = docked
         case .switchGfxTest:
-            preferences.switchGfxTest = SwitchGraphics.gfxTests.contains { $0.id == id } ? id : nil
+            preferences.switchGfxTest = SwitchGraphics.gfxTests.contains(where: { $0.id == id }) ? id : nil
         case .gameLanguage:
             preferences.gameLanguage = GameLanguage(rawValue: id)
         case .screenEffect:
