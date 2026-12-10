@@ -295,6 +295,8 @@ struct CrashReportDetailView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var sending: CrashReport?
     @State private var confirmDelete = false
+    /// The report text in pieces, made once off the main thread when the screen opens.
+    @State private var pieces: [String]?
 
     var body: some View {
         if let report = CrashReporter.shared.reports.first(where: { $0.id == reportID }) {
@@ -310,12 +312,31 @@ struct CrashReportDetailView: View {
                     .buttonStyle(.plain)
                     .accessibilityIdentifier("crashReport.detail.send")
                     CrashReportConsentNote()
-                    Text(report.text)
-                        .font(.system(.caption2, design: .monospaced))
-                        .textSelection(.enabled)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(12)
-                        .background(.black.opacity(0.3), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    ShareLink(item: report.text) {
+                        Label("Copy or share the whole report", systemImage: "square.and.arrow.up")
+                            .font(Theme.display(15, weight: .semibold))
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                            .background(.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 13, style: .continuous))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("crashReport.detail.share")
+                    // The report can be hundreds of kilobytes (the MetricKit crash JSON). One selectable Text that size
+                    // makes the screen run out of memory, so it is shown in small pieces, built only as they scroll in.
+                    LazyVStack(alignment: .leading, spacing: 0) {
+                        if pieces == nil { ProgressView().frame(maxWidth: .infinity, minHeight: 60) }
+                        ForEach(Array((pieces ?? []).enumerated()), id: \.offset) { _, piece in
+                            Text(verbatim: piece)
+                                .font(.system(.caption2, design: .monospaced))
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                    }
+                    .padding(12)
+                    .background(.black.opacity(0.3), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .task(id: reportID) {
+                        let text = report.text
+                        let split = await Task.detached(priority: .userInitiated) { CrashReportPieces.split(text) }.value
+                        pieces = split
+                    }
                 }
                 .padding(16)
             }
@@ -337,5 +358,30 @@ struct CrashReportDetailView: View {
         } else {
             Text("This report was deleted.").foregroundStyle(.secondary)
         }
+    }
+}
+
+/// Splits a report into pieces of about 40 lines (each line cut to 2,000 characters) for `CrashReportDetailView`.
+/// At most 2 MB is shown; the share button always has the whole report.
+enum CrashReportPieces {
+    static func split(_ text: String, linesPerPiece: Int = 40, maxLine: Int = 2_000, maxTotal: Int = 2_000_000) -> [String] {
+        var pieces: [String] = []
+        var current: [String] = []
+        var total = 0
+        for raw in text.split(separator: "\n", omittingEmptySubsequences: false) {
+            let line = raw.count > maxLine ? String(raw.prefix(maxLine)) + " …" : String(raw)
+            total += line.utf8.count + 1
+            if total > maxTotal {
+                current.append("… (the rest is in the shared report)")
+                break
+            }
+            current.append(line)
+            if current.count == linesPerPiece {
+                pieces.append(current.joined(separator: "\n"))
+                current.removeAll(keepingCapacity: true)
+            }
+        }
+        if !current.isEmpty { pieces.append(current.joined(separator: "\n")) }
+        return pieces
     }
 }
