@@ -1,0 +1,56 @@
+From: Kestrel Lab
+Subject: [PATCH] Kestrel Switch: remembered views for guest RAM offset lookups
+
+The C# memory manager's page table holds host pointers, so each guest address it translates (GPU reads of buffers,
+textures and command lists, IsContiguous, physical regions) turns a host pointer back into a RAM offset with
+DarwinGuestMemory.TryGetOffset: a binary search over the ~1000 4 MiB views. In Mario Kart 8 Deluxe samples that
+search was the largest part of the GPU thread's guest-memory translation. A 1024-entry table, indexed by the 4 MiB
+of host address space, remembers which view answered last; the entry is checked against that view before use, so a
+stale or colliding one only falls back to the search. Results are unchanged (random check: 600,000 lookups with views
+added in between, all equal to the plain search).
+---
+diff --git a/src/Ryujinx.Memory/DarwinGuestMemory.cs b/src/Ryujinx.Memory/DarwinGuestMemory.cs
+index 0a7c8e4..4e2bd22 100644
+--- a/src/Ryujinx.Memory/DarwinGuestMemory.cs
++++ b/src/Ryujinx.Memory/DarwinGuestMemory.cs
+@@ -147,9 +147,32 @@ namespace Ryujinx.Memory
+             }
+         }
+ 
++        // Kestrel Lab: which view last answered for each 4 MiB of host address space (hashed), plus one. Every guest
++        // virtual address the C# side translates goes host pointer -> RAM offset -> host pointer (the page table holds
++        // host pointers), and the binary search over ~1000 views was the biggest part of the GPU thread's address
++        // translation. An entry is only a guess, checked against the view it names: a stale one (inserting a view
++        // moves the indices after it) falls back to the search. Views never overlap, so a view that holds the address
++        // gives the right offset.
++        private const int ViewHintBits = 10;
++        private readonly int[] _viewHints = new int[1 << ViewHintBits];
++
++        private static int ViewHintSlot(nuint address)
++            => (int)((((ulong)address >> WindowShift) ^ ((ulong)address >> (WindowShift + ViewHintBits))) & ((1UL << ViewHintBits) - 1));
++
+         public bool TryGetOffset(nuint address, out ulong offset)
+         {
+             View[] views = Volatile.Read(ref _views);
++            int slot = ViewHintSlot(address);
++            int hint = Volatile.Read(ref _viewHints[slot]) - 1;
++            if ((uint)hint < (uint)views.Length)
++            {
++                View guess = views[hint];
++                if (address >= guess.Address && address - guess.Address < guess.Length)
++                {
++                    offset = guess.Offset + (address - guess.Address);
++                    return true;
++                }
++            }
+             int low = 0, high = views.Length - 1;
+             while (low <= high)
+             {
+@@ -159,6 +182,7 @@ namespace Ryujinx.Memory
+                 else if (address - view.Address >= view.Length) low = mid + 1;
+                 else
+                 {
++                    Volatile.Write(ref _viewHints[slot], mid + 1);
+                     offset = view.Offset + (address - view.Address);
+                     return true;
+                 }

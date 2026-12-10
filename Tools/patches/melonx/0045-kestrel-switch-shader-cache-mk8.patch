@@ -1,0 +1,290 @@
+From: Kestrel Lab
+Subject: [PATCH] Kestrel Switch: disk shader cache for Mario Kart 8 Deluxe, shader build log
+
+Patch 0002 turned GraphicsConfig.EnableShaderCache off, so every session translated each guest shader again on the
+GPU thread the first time it was drawn (compute shaders also build their Metal pipeline there). In Mario Kart 8
+Deluxe that is a stutter at every new effect, once per session (the lightning that shrinks the karts). With the cache,
+shaders seen in earlier sessions are loaded and their first pipeline built while the game starts.
+
+- On by default only for the base title ids in Core.ShaderCacheTitles (Mario Kart 8 Deluxe). Texel's test of the cache
+  on every game (pending/0016) crashed Hollow Knight together with other patches; that was never separated, so other
+  games keep the old behaviour. KESTREL_SWITCH_SHADER_CACHE=on: every game; =off: none.
+- The cache lives in cache/vulkan/<base title id>/shader, beside the game's Vulkan pipeline cache (0042), so the app's
+  "Clear this game's graphics cache" removes both. Translator patches must keep bumping CodeGenVersion
+  (DiskCacheHostStorage.cs); a mismatch only makes the loader translate the cached guest code again.
+- The log says how many programs were loaded at start and how long it took, and logs each burst of shaders built
+  during play ("Kestrel shaders: N new programs ... built on the GPU thread"), so a stutter can be matched to it.
+---
+diff --git a/src/Ryujinx.Graphics.Gpu/GraphicsConfig.cs b/src/Ryujinx.Graphics.Gpu/GraphicsConfig.cs
+index 652f311..f3ac696 100644
+--- a/src/Ryujinx.Graphics.Gpu/GraphicsConfig.cs
++++ b/src/Ryujinx.Graphics.Gpu/GraphicsConfig.cs
+@@ -59,6 +59,12 @@ namespace Ryujinx.Graphics.Gpu
+         /// </summary>
+         public static bool EnableShaderCache { get; set; }
+ 
++        /// <summary>
++        /// Kestrel Lab: when set, gives the shader cache folder for a title id (as in <see cref="TitleId"/>), or null
++        /// for a game that keeps no disk cache. Unset: every game uses games/&lt;title id&gt;/cache/shader.
++        /// </summary>
++        public static Func<string, string> ShaderCachePathForTitle { get; set; }
++
+         /// <summary>
+         /// Enables or disables asynchronous shader pipeline compilation on supported backends.
+         /// </summary>
+diff --git a/src/Ryujinx.Graphics.Gpu/Shader/KestrelShaderStats.cs b/src/Ryujinx.Graphics.Gpu/Shader/KestrelShaderStats.cs
+new file mode 100644
+index 0000000..7329eaa
+--- /dev/null
++++ b/src/Ryujinx.Graphics.Gpu/Shader/KestrelShaderStats.cs
+@@ -0,0 +1,103 @@
++using Ryujinx.Common.Logging;
++using System.Diagnostics;
++using System.Threading;
++
++namespace Ryujinx.Graphics.Gpu.Shader
++{
++    /// <summary>
++    /// Kestrel Lab: counts the shader programs the GPU thread has to translate and create while the game runs (not
++    /// found in memory or in the disk cache), and logs each burst of them with the time they took. A stutter that
++    /// lines up with such a line is a first-time shader build; the same moment later in the session reuses it.
++    /// </summary>
++    static class KestrelShaderStats
++    {
++        private static readonly object _lock = new();
++        private static readonly double _msPerTick = 1000.0 / Stopwatch.Frequency;
++
++        private static int _graphics;
++        private static int _compute;
++        private static long _totalTicks;
++        private static long _slowestTicks;
++        private static long _firstBuild;
++        private static long _lastBuild;
++        private static int _sessionTotal;
++
++        /// <summary>The time a build starts, for <see cref="Built"/>.</summary>
++        public static long Start() => Stopwatch.GetTimestamp();
++
++        /// <summary>A program was translated and created on the calling (GPU) thread.</summary>
++        public static void Built(bool compute, long start)
++        {
++            long now = Stopwatch.GetTimestamp();
++            long ticks = now - start;
++
++            lock (_lock)
++            {
++                if (_graphics + _compute == 0)
++                {
++                    _firstBuild = now;
++                }
++
++                if (compute)
++                {
++                    _compute++;
++                }
++                else
++                {
++                    _graphics++;
++                }
++
++                _totalTicks += ticks;
++                _lastBuild = now;
++
++                if (ticks > _slowestTicks)
++                {
++                    _slowestTicks = ticks;
++                }
++            }
++        }
++
++        /// <summary>
++        /// Called once per frame: logs the last burst of builds once it has ended (no build for half a second) or
++        /// has gone on for five seconds.
++        /// </summary>
++        public static void Flush()
++        {
++            if (Volatile.Read(ref _graphics) + Volatile.Read(ref _compute) == 0)
++            {
++                return;
++            }
++
++            string message;
++
++            lock (_lock)
++            {
++                int count = _graphics + _compute;
++
++                if (count == 0)
++                {
++                    return;
++                }
++
++                long now = Stopwatch.GetTimestamp();
++
++                if ((now - _lastBuild) * _msPerTick < 500 && (now - _firstBuild) * _msPerTick < 5000)
++                {
++                    return;
++                }
++
++                _sessionTotal += count;
++                message = $"Kestrel shaders: {count} new programs ({_graphics} graphics, {_compute} compute) built on the GPU " +
++                    $"thread over {(_lastBuild - _firstBuild) * _msPerTick / 1000:F1} s, {_totalTicks * _msPerTick:F0} ms of " +
++                    $"work, slowest {_slowestTicks * _msPerTick:F0} ms; {_sessionTotal} so far this session.";
++
++                _graphics = 0;
++                _compute = 0;
++                _totalTicks = 0;
++                _slowestTicks = 0;
++            }
++
++            Logger.Notice.PrintMsg(LogClass.Gpu, message);
++        }
++    }
++}
+diff --git a/src/Ryujinx.Graphics.Gpu/Shader/ShaderCache.cs b/src/Ryujinx.Graphics.Gpu/Shader/ShaderCache.cs
+index f4a2fac..faa197a 100644
+--- a/src/Ryujinx.Graphics.Gpu/Shader/ShaderCache.cs
++++ b/src/Ryujinx.Graphics.Gpu/Shader/ShaderCache.cs
+@@ -117,16 +117,31 @@ namespace Ryujinx.Graphics.Gpu.Shader
+         /// </summary>
+         private static string GetDiskCachePath()
+         {
+-            return GraphicsConfig.EnableShaderCache && GraphicsConfig.TitleId != null
+-                ? Path.Combine(AppDataManager.GamesDirPath, GraphicsConfig.TitleId.ToLower(), "cache", "shader")
+-                : null;
++            if (!GraphicsConfig.EnableShaderCache || GraphicsConfig.TitleId == null)
++            {
++                return null;
++            }
++
++            // Kestrel Lab: the frontend picks which games keep a disk cache, and where (null: none for this game).
++            Func<string, string> kestrelPath = GraphicsConfig.ShaderCachePathForTitle;
++
++            return kestrelPath != null
++                ? kestrelPath(GraphicsConfig.TitleId)
++                : Path.Combine(AppDataManager.GamesDirPath, GraphicsConfig.TitleId.ToLower(), "cache", "shader");
+         }
+ 
++        /// <summary>
++        /// Kestrel Lab: true when this game's shaders are kept in the disk cache.
++        /// </summary>
++        public bool DiskCacheEnabled => _diskCacheHostStorage.CacheEnabled;
++
+         /// <summary>
+         /// Processes the queue of shaders that must save their binaries to the disk cache.
+         /// </summary>
+         public void ProcessShaderCacheQueue()
+         {
++            KestrelShaderStats.Flush();
++
+             // Check to see if the binaries for previously compiled shaders are ready, and save them out.
+ 
+             while (_programsToSaveQueue.TryPeek(out ProgramToSave programToSave))
+@@ -216,6 +231,7 @@ namespace Ryujinx.Graphics.Gpu.Shader
+                 return cpShader;
+             }
+ 
++            long kestrelStart = KestrelShaderStats.Start();
+             ShaderSpecializationState specState = new(ref computeState);
+             GpuAccessorState gpuAccessorState = new(samplerPoolMaximumId, poolState, computeState, default, specState);
+             GpuAccessor gpuAccessor = new(_context, channel, gpuAccessorState);
+@@ -233,6 +249,7 @@ namespace Ryujinx.Graphics.Gpu.Shader
+             _computeShaderCache.Add(cpShader);
+             EnqueueProgramToSave(cpShader, hostProgram, shaderSourcesArray);
+             _cpPrograms[gpuVa] = cpShader;
++            KestrelShaderStats.Built(compute: true, kestrelStart);
+ 
+             return cpShader;
+         }
+@@ -323,6 +340,7 @@ namespace Ryujinx.Graphics.Gpu.Shader
+                 return gpShaders;
+             }
+ 
++            long kestrelStart = KestrelShaderStats.Start();
+             TransformFeedbackDescriptor[] transformFeedbackDescriptors = GetTransformFeedbackDescriptors(ref state);
+ 
+             UpdatePipelineInfo(ref state, ref pipeline, graphicsState, channel);
+@@ -474,6 +492,7 @@ namespace Ryujinx.Graphics.Gpu.Shader
+             }
+ 
+             _gpPrograms[addresses] = gpShaders;
++            KestrelShaderStats.Built(compute: false, kestrelStart);
+ 
+             return gpShaders;
+         }
+diff --git a/src/Texel.Switch/Core.cs b/src/Texel.Switch/Core.cs
+index f94285e..e83d975 100644
+--- a/src/Texel.Switch/Core.cs
++++ b/src/Texel.Switch/Core.cs
+@@ -29,6 +29,36 @@ namespace Texel.SwitchCore
+     public static unsafe class Core
+     {
+         private static readonly object Sync = new();
++
++        // Kestrel Lab: base title ids of the games that keep a disk shader cache by default (see Run).
++        private static readonly ulong[] ShaderCacheTitles =
++        [
++            0x0100152000022000UL, // Mario Kart 8 Deluxe
++        ];
++
++        /// <summary>
++        /// Kestrel Lab: a game's disk shader cache folder, cache/vulkan/&lt;base title id&gt;/shader beside its Vulkan
++        /// pipeline cache (so the app's "Clear this game's graphics cache" removes both), or null when the game keeps
++        /// none. <paramref name="titleId"/> is GraphicsConfig.TitleId (hex).
++        /// </summary>
++        private static string ShaderCachePath(string titleId, bool everyGame)
++        {
++            if (string.IsNullOrEmpty(AppDataManager.BaseDirPath) ||
++                !ulong.TryParse(titleId, System.Globalization.NumberStyles.HexNumber, null, out ulong programId))
++            {
++                return null;
++            }
++
++            ulong baseId = programId & ~0x1FFFUL;
++
++            if (!everyGame && Array.IndexOf(ShaderCacheTitles, baseId) < 0)
++            {
++                return null;
++            }
++
++            return Path.Combine(AppDataManager.BaseDirPath, "cache", "vulkan", baseId.ToString("x16"), "shader");
++        }
++
+         private static bool _active;
+         private static bool _reserved;
+         private static volatile bool _stop;
+@@ -140,7 +170,14 @@ namespace Texel.SwitchCore
+                 Logger.SetEnable(LogLevel.Guest, true); // the game's own log messages (lm service), a few per second
+                 KestrelLogFile.Attach(System.Environment.GetEnvironmentVariable("TEXEL_LOG_FILE"));
+                 InitializeStorage(Marshal.PtrToStringUTF8(dataPath), vulkanLibrary);
+-                GraphicsConfig.EnableShaderCache = false;
++                // Kestrel Lab: the disk shader cache. Without it every session translates each shader again on the GPU
++                // thread the first time it is drawn, so a new effect (Mario Kart's lightning, say) stutters once per
++                // session. With it, shaders seen before are loaded and their pipelines built while the game starts.
++                // It is on for the games in ShaderCacheTitles only (an earlier test with every game crashed Hollow
++                // Knight, not yet explained); KESTREL_SWITCH_SHADER_CACHE=on turns it on for every game, =off for none.
++                string shaderCacheMode = System.Environment.GetEnvironmentVariable("KESTREL_SWITCH_SHADER_CACHE");
++                GraphicsConfig.EnableShaderCache = shaderCacheMode != "off";
++                GraphicsConfig.ShaderCachePathForTitle = titleId => ShaderCachePath(titleId, shaderCacheMode == "on");
+                 // Texel's performance profile: TEXEL_SWITCH_RES_SCALE renders the game's targets at this fraction of
+                 // the console's 720p (0.5 to 2). Below 1 trades sharpness for GPU time and memory.
+                 GraphicsConfig.ResScale = float.TryParse(System.Environment.GetEnvironmentVariable("TEXEL_SWITCH_RES_SCALE"),
+@@ -239,7 +276,18 @@ namespace Texel.SwitchCore
+                     renderer.Initialize(GraphicsDebugLevel.None);
+                     renderer.Window.SetSize(width, height);
+                     device.Gpu.SetGpuThread();
++                    int shaderCacheTotal = 0;
++                    Action<Ryujinx.Graphics.Gpu.Shader.ShaderCacheState, int, int> shaderCacheProgress =
++                        (state, current, total) => { if (total > shaderCacheTotal) shaderCacheTotal = total; };
++                    device.Gpu.ShaderCacheStateChanged += shaderCacheProgress;
++                    long shaderCacheStart = System.Diagnostics.Stopwatch.GetTimestamp();
+                     device.Gpu.InitializeShaderCache(CancellationToken.None);
++                    device.Gpu.ShaderCacheStateChanged -= shaderCacheProgress;
++                    Logger.Notice.Print(LogClass.Gpu, GraphicsConfig.EnableShaderCache && ShaderCachePath(GraphicsConfig.TitleId ?? string.Empty,
++                            System.Environment.GetEnvironmentVariable("KESTREL_SWITCH_SHADER_CACHE") == "on") != null
++                        ? $"Kestrel shader cache: on for this game, {shaderCacheTotal} programs loaded in " +
++                          $"{System.Diagnostics.Stopwatch.GetElapsedTime(shaderCacheStart).TotalSeconds:F1} s."
++                        : "Kestrel shader cache: off for this game (shaders are built while it plays, every session).");
+                     bool paused = false;
+                     GamepadInput[] samples = new GamepadInput[1];
+                     TouchPoint[] touches = new TouchPoint[_touches.Length];
