@@ -1,0 +1,211 @@
+Kestrel: bindless image store clamp off again (log only); texel buffer limits and bad views in the engine log.
+
+Hogwarts Legacy test 6. Test 5 (0037) clamped bindless stores into RGBA16F 3D images and 16-bit and 11/10-bit 2D
+images. The cave blocks did not change, and the sky regressed: half the screen flat haze, and the clouds showed a
+checkerboard while the camera moved. Test 4 (no bindless clamp) had a clean sky. No wrong operand was found in 0037:
+the values are the sources after the coordinates, in the order the SPIR-V store reads them. The likely cause is the
+clamp itself, applied to infinities the game stores on purpose (a cloud "no hit" distance, for example) that became
+65504. 0037's clamp is now turned off (BindlessElimination.BindlessStoreClampEnabled = false). Its log lines stay:
+"Kestrel: bindless image store to <format> <dim> seen, clamp off (0038)", and "... not clamped" for other formats.
+
+The cave blocks are whole screen tiles, which points at a tiled compute pass. Test 5's log shows texel-buffer work
+in compute: atomics on R32Uint texel buffers (49 shaders) and stores to R32Float (796), R32Uint, R32Sint,
+RGBA32Uint and RGBA16Snorm texel buffers. Two new log items check whether the host handles these:
+- once at start: "Kestrel texel buffers: max elements, offset alignment, ..., write/read without format", and the
+  buffer features of each listed format (0x10 storage texel buffer, 0x20 storage texel buffer atomic);
+- "Kestrel texel buffer view #n: <format> storage|sampled, offset, bytes = texels (limit) MISALIGNED / TOO LONG /
+  RAGGED" for the first 24 texel buffer views that break the host's offset alignment or element limit, or whose
+  size is not a whole number of texels. These are invalid in Vulkan, and on Metal can hit the wrong texels or be
+  cut short. MeloNX does not align texel buffer offsets except in vertex-as-compute.
+Core label "hogwarts-sky test 6 (patches 0033-0038)". CodeGenVersion 7359.
+
+diff --git a/src/Ryujinx.Graphics.Gpu/Shader/DiskCache/DiskCacheHostStorage.cs b/src/Ryujinx.Graphics.Gpu/Shader/DiskCache/DiskCacheHostStorage.cs
+index 63b7786..dfb8042 100644
+--- a/src/Ryujinx.Graphics.Gpu/Shader/DiskCache/DiskCacheHostStorage.cs
++++ b/src/Ryujinx.Graphics.Gpu/Shader/DiskCache/DiskCacheHostStorage.cs
+@@ -22,7 +22,7 @@ namespace Ryujinx.Graphics.Gpu.Shader.DiskCache
+         private const ushort FileFormatVersionMajor = 1;
+         private const ushort FileFormatVersionMinor = 2;
+         private const uint FileFormatVersionPacked = ((uint)FileFormatVersionMajor << 16) | FileFormatVersionMinor;
+-        private const uint CodeGenVersion = 7358; // Kestrel Lab: FMZ multiplies, narrow float target clamp v2, formatted image store clamp incl. bindless (old cached shaders lack them)
++        private const uint CodeGenVersion = 7359; // Kestrel Lab: FMZ multiplies, narrow float target clamp v2, formatted image store clamp (bindless clamp off) (old cached shaders lack them)
+ 
+         private const string SharedTocFileName = "shared.toc";
+         private const string SharedDataFileName = "shared.data";
+diff --git a/src/Ryujinx.Graphics.Shader/Translation/Optimizations/BindlessElimination.cs b/src/Ryujinx.Graphics.Shader/Translation/Optimizations/BindlessElimination.cs
+index 1e5769c..bbe148e 100644
+--- a/src/Ryujinx.Graphics.Shader/Translation/Optimizations/BindlessElimination.cs
++++ b/src/Ryujinx.Graphics.Shader/Translation/Optimizations/BindlessElimination.cs
+@@ -373,6 +373,10 @@ namespace Ryujinx.Graphics.Shader.Translation.Optimizations
+         // format: overflow and infinity become the largest finite value (Maxwell), and negatives become 0 for
+         // R11G11B10F. The format query is recorded in the specialization state, so a different format rebuilds the
+         // shader (0036). Values are packed in source order, as the SPIR-V store reads them.
++        // 0038: turned off (log only). Test 5 broke the sky (half hazy, checkerboard clouds) and did not change the cave
++        // blocks. Likely cause: an infinity the game stores on purpose (e.g. "no cloud hit" distance) became 65504.
++        private static readonly bool BindlessStoreClampEnabled = false;
++
+         private static void ClampBindlessImageStore(
+             BasicBlock block,
+             IGpuAccessor gpuAccessor,
+@@ -405,6 +409,12 @@ namespace Ryujinx.Graphics.Shader.Translation.Optimizations
+                     return;
+             }
+ 
++            if (!BindlessStoreClampEnabled)
++            {
++                gpuAccessor.Log($"Kestrel: bindless image store to {bound} {texOp.Type & SamplerType.Mask} seen, clamp off (0038)");
++                return;
++            }
++
+             int firstValue = texOp.Type.Dimensions + ((texOp.Type & SamplerType.Array) != 0 ? 1 : 0);
+ 
+             for (int srcIndex = firstValue; srcIndex < texOp.SourcesCount; srcIndex++)
+diff --git a/src/Ryujinx.Graphics.Vulkan/TextureBuffer.cs b/src/Ryujinx.Graphics.Vulkan/TextureBuffer.cs
+index 8a2cd21..6daa75c 100644
+--- a/src/Ryujinx.Graphics.Vulkan/TextureBuffer.cs
++++ b/src/Ryujinx.Graphics.Vulkan/TextureBuffer.cs
+@@ -1,7 +1,9 @@
++using Ryujinx.Common.Logging;
+ using Ryujinx.Common.Memory;
+ using Ryujinx.Graphics.GAL;
+ using Silk.NET.Vulkan;
+ using System;
++using System.Threading;
+ using VkFormat = Silk.NET.Vulkan.Format;
+ 
+ namespace Ryujinx.Graphics.Vulkan
+@@ -22,12 +24,20 @@ namespace Ryujinx.Graphics.Vulkan
+ 
+         public VkFormat VkFormat { get; }
+ 
++        // Kestrel Lab (0038): format and texel size, for the view check in GetBufferView.
++        private readonly GAL.Format _kestrelFormat;
++        private readonly int _kestrelBytesPerPixel;
++        private static int _kestrelViewReports;
++        private const int KestrelMaxViewReports = 24;
++
+         public TextureBuffer(VulkanRenderer gd, TextureCreateInfo info)
+         {
+             _gd = gd;
+             Width = info.Width;
+             Height = info.Height;
+             VkFormat = FormatTable.GetFormat(info.Format);
++            _kestrelFormat = info.Format;
++            _kestrelBytesPerPixel = info.BytesPerPixel;
+ 
+             gd.Textures.Add(this);
+         }
+@@ -120,9 +130,40 @@ namespace Ryujinx.Graphics.Vulkan
+ 
+         public BufferView GetBufferView(CommandBufferScoped cbs, bool write)
+         {
++            if (_bufferView == null)
++            {
++                KestrelCheckView(write);
++            }
++
+             _bufferView ??= _gd.BufferManager.CreateView(_bufferHandle, VkFormat, _offset, _size, ReleaseImpl);
+ 
+             return _bufferView?.Get(cbs, _offset, _size, write).Value ?? default;
+         }
++
++        // Kestrel Lab (0038): a texel buffer view whose offset breaks the host's alignment, or whose element count is
++        // over the host's limit, is invalid in Vulkan; on Metal it can read or write the wrong texels or be cut short.
++        // The first few are named in the engine log (Hogwarts Legacy: blocky black tiles in caves, a sky cut in two).
++        private void KestrelCheckView(bool write)
++        {
++            if (_kestrelViewReports >= KestrelMaxViewReports || Logger.Warning == null)
++            {
++                return;
++            }
++
++            PhysicalDeviceLimits limits = _gd.KestrelLimits;
++            ulong alignment = Math.Max(1UL, limits.MinTexelBufferOffsetAlignment);
++            long elements = _kestrelBytesPerPixel > 0 ? _size / _kestrelBytesPerPixel : 0;
++            bool misaligned = (ulong)_offset % alignment != 0;
++            bool tooLong = elements > limits.MaxTexelBufferElements;
++            bool ragged = _kestrelBytesPerPixel > 0 && _size % _kestrelBytesPerPixel != 0;
++
++            if ((misaligned || tooLong || ragged) && Interlocked.Increment(ref _kestrelViewReports) <= KestrelMaxViewReports)
++            {
++                Logger.Warning?.Print(LogClass.Gpu,
++                    $"Kestrel texel buffer view #{_kestrelViewReports}: {_kestrelFormat} {(write ? "storage" : "sampled")}, offset {_offset} " +
++                    $"(alignment {alignment}), {_size} bytes = {elements} texels (limit {limits.MaxTexelBufferElements})" +
++                    $"{(misaligned ? " MISALIGNED" : "")}{(tooLong ? " TOO LONG" : "")}{(ragged ? " RAGGED" : "")}");
++            }
++        }
+     }
+ }
+diff --git a/src/Ryujinx.Graphics.Vulkan/VulkanRenderer.cs b/src/Ryujinx.Graphics.Vulkan/VulkanRenderer.cs
+index c81f69b..175b8a6 100644
+--- a/src/Ryujinx.Graphics.Vulkan/VulkanRenderer.cs
++++ b/src/Ryujinx.Graphics.Vulkan/VulkanRenderer.cs
+@@ -26,6 +26,9 @@ namespace Ryujinx.Graphics.Vulkan
+         private VulkanInstance _instance;
+         private SurfaceKHR _surface;
+         private VulkanPhysicalDevice _physicalDevice;
++
++        // Kestrel Lab (0038): device limits, for the texel buffer view check.
++        internal PhysicalDeviceLimits KestrelLimits => _physicalDevice.PhysicalDeviceProperties.Limits;
+         private Device _device;
+         private WindowBase _window;
+ 
+@@ -1017,12 +1020,12 @@ namespace Ryujinx.Graphics.Vulkan
+             Format.R11G11B10Float, Format.R16G16B16A16Float, Format.R16G16Float, Format.R16Float,
+             Format.R32G32B32A32Float, Format.R32G32Float, Format.R32Float, Format.R32Uint, Format.R32Sint,
+             Format.R8G8B8A8Unorm, Format.R10G10B10A2Unorm, Format.R16G16B16A16Unorm, Format.R8Unorm, Format.R16Unorm,
+-            Format.R32G32B32A32Uint, Format.R16G16B16A16Uint, Format.R8G8B8A8Uint,
++            Format.R32G32B32A32Uint, Format.R16G16B16A16Uint, Format.R8G8B8A8Uint, Format.R16G16B16A16Snorm,
+         ];
+ 
+         private unsafe void PrintStorageFormatSupport()
+         {
+-            Logger.Notice.Print(LogClass.Gpu, "Kestrel core: hogwarts-sky test 5 (patches 0033-0037)");
++            Logger.Notice.Print(LogClass.Gpu, "Kestrel core: hogwarts-sky test 6 (patches 0033-0038)");
+ 
+             try
+             {
+@@ -1036,6 +1039,14 @@ namespace Ryujinx.Graphics.Vulkan
+ 
+         private unsafe void PrintStorageFormatSupportCore()
+         {
++            // Kestrel Lab (0038): texel buffer limits, for the compute passes that store to and update texel buffers
++            // (Hogwarts Legacy: R32Float/R32Uint/R32Sint buffers, atomics on R32Uint).
++            PhysicalDeviceLimits limits = _physicalDevice.PhysicalDeviceProperties.Limits;
++            Logger.Notice.Print(LogClass.Gpu,
++                $"Kestrel texel buffers: max elements {limits.MaxTexelBufferElements}, offset alignment {limits.MinTexelBufferOffsetAlignment}, " +
++                $"storage buffer alignment {limits.MinStorageBufferOffsetAlignment}, write without format {(bool)_physicalDevice.PhysicalDeviceFeatures.ShaderStorageImageWriteWithoutFormat}, " +
++                $"read without format {(bool)_physicalDevice.PhysicalDeviceFeatures.ShaderStorageImageReadWithoutFormat}");
++
+             foreach (Format format in _kestrelStorageFormats)
+             {
+                 FormatProperties3 props3 = new() { SType = StructureType.FormatProperties3 };
+@@ -1049,7 +1060,14 @@ namespace Ryujinx.Graphics.Vulkan
+                     features = (ulong)props2.FormatProperties.OptimalTilingFeatures;
+                 }
+ 
+-                Logger.Notice.Print(LogClass.Gpu, $"Kestrel storage format {format}: features 0x{features:X}");
++                // Buffer features: 0x8 uniform texel buffer, 0x10 storage texel buffer, 0x20 storage texel buffer atomic.
++                ulong bufferFeatures = (ulong)props3.BufferFeatures;
++                if (bufferFeatures == 0)
++                {
++                    bufferFeatures = (ulong)props2.FormatProperties.BufferFeatures;
++                }
++
++                Logger.Notice.Print(LogClass.Gpu, $"Kestrel storage format {format}: features 0x{features:X}, buffer 0x{bufferFeatures:X}");
+             }
+         }
+ 
+diff --git a/src/Texel.Switch/KestrelLogFile.cs b/src/Texel.Switch/KestrelLogFile.cs
+index b9a253b..6814438 100644
+--- a/src/Texel.Switch/KestrelLogFile.cs
++++ b/src/Texel.Switch/KestrelLogFile.cs
+@@ -83,7 +83,7 @@ namespace Texel.SwitchCore
+             _dirty = false;
+ 
+             var sb = new StringBuilder();
+-            sb.Append("# Kestrel Lab engine log (core: hogwarts-sky test 5): each message once, first time since start, times seen\n");
++            sb.Append("# Kestrel Lab engine log (core: hogwarts-sky test 6): each message once, first time since start, times seen\n");
+             foreach (var (text, first, count) in _messages)
+             {
+                 sb.Append($"{first:hh\\:mm\\:ss} x{count} {text}\n");
