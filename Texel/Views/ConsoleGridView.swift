@@ -17,11 +17,12 @@ struct ConsoleGridView: View {
     @State private var artworkApp: StoreApp?
 
     enum Tab: Hashable {
-        case all, ios, system(GameSystem)
+        case all, recent, ios, system(GameSystem)
 
         var title: String {
             switch self {
             case .all: "All"
+            case .recent: "Recent"
             case .ios: "iOS"
             case .system(let system): system.tag
             }
@@ -50,7 +51,14 @@ struct ConsoleGridView: View {
     }
 
     private var tabs: [Tab] {
-        [.all] + library.systemsInLibrary.map(Tab.system)
+        // Recently played sits right after All, once anything has been played.
+        [.all] + (recentGames.isEmpty ? [] : [.recent]) + library.systemsInLibrary.map(Tab.system)
+    }
+
+    /// Every game played so far, the most recent first.
+    private var recentGames: [Game] {
+        library.games.filter { $0.lastPlayedAt != nil }
+            .sorted { ($0.lastPlayedAt ?? .distantPast) > ($1.lastPlayedAt ?? .distantPast) }
     }
 
     private var tab: Tab { tabs[min(model.tabIndex, tabs.count - 1)] }
@@ -59,6 +67,8 @@ struct ConsoleGridView: View {
         switch tab {
         case .all:
             return library.games(in: nil).map(Item.game) + [.add]
+        case .recent:
+            return recentGames.map(Item.game)
         case .ios:
             let pinnedIDs = Set(launcher.pinned.map(\.id))
             return launcher.pinned.map(Item.app)
@@ -336,9 +346,9 @@ struct ConsoleGridView: View {
         Group {
             switch item {
             case .game(let game):
-                GameArtwork(game: game, art: tileArt, isMixedGrid: tab == .all)
+                GameArtwork(game: game, art: tileArt, isMixedGrid: tab == .all || tab == .recent)
                     .task(id: tileArt) {
-                        if tab == .all { library.prepareGridArt(for: game, preferring: tileArt) }
+                        if tab == .all || tab == .recent { library.prepareGridArt(for: game, preferring: tileArt) }
                     }
             case .app(let app):
                 if let cover = launcher.cover(for: app) {
