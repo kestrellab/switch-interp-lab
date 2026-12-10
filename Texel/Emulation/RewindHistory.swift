@@ -56,6 +56,7 @@ final class RewindHistory {
     func append(_ state: Data, image: CGImage?, frame: Int, fps: Double) {
         guard state.count <= largestState else {
             lock.withLock { unavailable = true }
+            KestrelLog.once("rewind.large", "rewind unavailable: a \(state.count >> 10) KiB state is over the \(largestState >> 20) MiB limit")
             return
         }
         if compressesInBackground {
@@ -82,12 +83,21 @@ final class RewindHistory {
         }
         let entry = Entry(frame: frame, time: Double(frame) / fps, image: image.flatMap(Self.preview),
                           bytes: bytes, compressed: bytes.count < state.count)
-        lock.withLock {
+        let full = lock.withLock { () -> (count: Int, seconds: Double, bytes: Int)? in
             entries.append(entry)
             bytesUsed += entry.cost
+            var dropped = false
             while bytesUsed > Self.budget || entries.count > Self.maximumEntries {
                 bytesUsed -= entries.removeFirst().cost
+                dropped = true
             }
+            guard dropped, let first = entries.first else { return nil }
+            return (entries.count, entry.time - first.time, bytesUsed)
+        }
+        if let full {
+            // Kestrel Lab diagnostics: how far back quick rewind reaches for this game, noted once per game session.
+            KestrelLog.once("rewind.full", String(format: "rewind history full: keeps the last %ld captures, %.0f s back, %ld MiB; older ones are dropped",
+                                                  full.count, full.seconds, full.bytes >> 20))
         }
     }
 
