@@ -1,0 +1,46 @@
+From: Kestrel Lab
+Subject: [PATCH] Kestrel Switch: anisotropic filtering and docked mode from the app
+
+Game settings now offer per-game Switch graphics options. The resolution scale already arrives as
+TEXEL_SWITCH_RES_SCALE (patch 0015). Two new variables are read once at startup:
+KESTREL_SWITCH_ANISOTROPY (2, 4, 8 or 16; anything else is Auto, the game's own, GraphicsConfig.MaxAnisotropy -1)
+and KESTREL_SWITCH_DOCKED=1 (HleConfiguration enableDockedMode, so most games render at up to 1080p). Docked is
+ignored when the game's controller is Handheld, which the console does not allow docked. The values in effect are
+written to the log (kestrel-log.txt) as a Notice.
+---
+diff --git a/src/Texel.Switch/Core.cs b/src/Texel.Switch/Core.cs
+index e83d975..541fc8f 100644
+--- a/src/Texel.Switch/Core.cs
++++ b/src/Texel.Switch/Core.cs
+@@ -183,6 +183,22 @@ namespace Texel.SwitchCore
+                 GraphicsConfig.ResScale = float.TryParse(System.Environment.GetEnvironmentVariable("TEXEL_SWITCH_RES_SCALE"),
+                     System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float scale)
+                     && scale >= 0.5f && scale <= 2f ? scale : 1f;
++                // Kestrel Lab's per-game anisotropic filtering: KESTREL_SWITCH_ANISOTROPY is 2, 4, 8 or 16. Anything else
++                // is Auto, the game's own setting (-1). Set every start: GraphicsConfig outlives a game.
++                string anisotropyText = System.Environment.GetEnvironmentVariable("KESTREL_SWITCH_ANISOTROPY");
++                GraphicsConfig.MaxAnisotropy = int.TryParse(anisotropyText, out int anisotropy) && anisotropy is 2 or 4 or 8 or 16
++                    ? anisotropy : -1;
++                // Kestrel Lab's console mode: KESTREL_SWITCH_DOCKED=1 runs the game as a docked console (most games then
++                // render at up to 1080p instead of 720p). The Handheld controller can't be used docked, so a game set to
++                // it stays in handheld mode.
++                bool docked = System.Environment.GetEnvironmentVariable("KESTREL_SWITCH_DOCKED") == "1"
++                    && System.Environment.GetEnvironmentVariable("TEXEL_SWITCH_CONTROLLER") != "handheld";
++                Logger.Notice.Print(LogClass.Gpu, "Kestrel graphics: resolution scale " +
++                    GraphicsConfig.ResScale.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture) + "x, anisotropic filtering " +
++                    (GraphicsConfig.MaxAnisotropy > 0 ? $"{GraphicsConfig.MaxAnisotropy}x" : "auto") + ", " +
++                    (docked ? "docked" : "handheld") + " mode" +
++                    (System.Environment.GetEnvironmentVariable("KESTREL_SWITCH_DOCKED") == "1" && !docked
++                        ? " (docked was asked for, but the controller is Handheld)." : "."));
+                 GraphicsConfig.EnableMacroHLE = true;
+                 GraphicsConfig.EnableMacroJit = false;
+                 using var vk = new Vk(new DefaultNativeContext(vulkanLibrary));
+@@ -210,7 +226,7 @@ namespace Texel.SwitchCore
+                     : string.Empty;
+                 if (ldn) Logger.Info?.Print(LogClass.Application, "Kestrel: local wireless over internet is on.");
+                 var config = new HleConfiguration(MemoryConfiguration.MemoryConfiguration4GiB,
+-                    language, region, VSyncMode.Switch, false, false, 100, false,
++                    language, region, VSyncMode.Switch, docked, false, 100, false,
+                     IntegrityCheckLevel.ErrorOnInvalid, 0, 0, "UTC", MemoryManagerMode.SoftwarePageTable, false,
+                     AspectRatio.Fixed16x9, 1, false, string.Empty, ldn ? MultiplayerMode.LdnRyu : MultiplayerMode.Disabled, true,
+                     ldnPassphrase, ldn ? ldnServer : string.Empty, false, 0, false, 60)
