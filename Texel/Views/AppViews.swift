@@ -95,6 +95,12 @@ struct SettingsView: View {
     /// Empty is Automatic: the iPhone's language.
     @AppStorage(GameLanguage.preferenceKey) private var gameLanguage = ""
     @AppStorage(SwitchPlayerName.key) private var switchPlayerName = ""
+    /// Switch graphics defaults (`SwitchGraphics`): empty scale follows the performance profile, empty filtering is Auto.
+    @AppStorage(SwitchGraphics.scaleKey) private var switchScale = ""
+    @AppStorage(SwitchGraphics.anisotropyKey) private var switchAnisotropy = ""
+    @AppStorage(SwitchGraphics.dockedKey) private var switchDocked = false
+    @AppStorage(ControllerRumble.enabledKey) private var controllerRumble = true
+    @AppStorage(ControllerRumble.strengthKey) private var rumbleStrength = 1.0
     @AppStorage(ScreenEffect.handheldPreferenceKey) private var handheldEffect = ScreenEffect.none
     @AppStorage(ScreenEffect.tvPreferenceKey) private var tvEffect = ScreenEffect.none
     @AppStorage(RunAhead.preferenceKey) private var runAhead = RunAhead.off
@@ -188,6 +194,21 @@ struct SettingsView: View {
                     Text(verbatim: touchPicture.summary.localized + " " + "How the game fills the screen while the on-screen controls show. Each game can choose its own in its settings; the DS, 3DS, Switch and Wii U keep their own layouts.".localized)
                 }
                 Section {
+                    Toggle("Controller rumble", isOn: $controllerRumble)
+                        .accessibilityIdentifier("settings.controllerRumble")
+                    if controllerRumble {
+                        LabeledContent("Strength") {
+                            Slider(value: $rumbleStrength, in: 0.1...1)
+                                .frame(maxWidth: 220)
+                                .accessibilityIdentifier("settings.rumbleStrength")
+                        }
+                    }
+                } footer: {
+                    Text("Shakes DualSense, Xbox and Switch Pro controllers when a game rumbles: Nintendo 64, PlayStation, GameCube, Wii, Dreamcast, Game Boy Advance and Switch games that use it. Without a controller, the iPhone taps gently instead. Each game can turn it off in its settings. Turning it on applies the next time you start a game.")
+                }
+                .onChange(of: controllerRumble) { ControllerRumble.shared.reloadSettings() }
+                .onChange(of: rumbleStrength) { ControllerRumble.shared.reloadSettings() }
+                Section {
                     Toggle("Game sound in Silent Mode", isOn: $soundInSilentMode)
                         .accessibilityIdentifier("settings.soundInSilentMode")
                 } footer: {
@@ -228,6 +249,30 @@ struct SettingsView: View {
                     }
                 } footer: {
                     Text("The name Nintendo Switch games call you, up to 10 characters. A change applies the next time you start a game, and your saves stay.")
+                }
+                Section {
+                    Picker("Resolution scale", selection: $switchScale) {
+                        Text(String(format: "Set by profile (%@)".localized, SwitchGraphics.scaleTitle(performanceProfile.switchRenderScale))).tag("")
+                        ForEach(SwitchGraphics.scales, id: \.self) { Text(verbatim: SwitchGraphics.scaleTitle($0)).tag($0) }
+                    }
+                    .accessibilityIdentifier("settings.switchScale")
+                    Picker("Anisotropic filtering", selection: $switchAnisotropy) {
+                        Text("Auto").tag("")
+                        ForEach(SwitchGraphics.anisotropies, id: \.self) { Text(verbatim: SwitchGraphics.anisotropyTitle($0)).tag($0) }
+                    }
+                    .accessibilityIdentifier("settings.switchAnisotropy")
+                    Picker("Console mode", selection: $switchDocked) {
+                        Text("Handheld").tag(false)
+                        Text("Docked").tag(true)
+                    }
+                    .accessibilityIdentifier("settings.switchDocked")
+                } header: {
+                    Text("Nintendo Switch graphics")
+                } footer: {
+                    Text(verbatim: [SwitchGraphics.scaleDetail(switchScale.isEmpty ? performanceProfile.switchRenderScale : switchScale)?.localized,
+                                    SwitchGraphics.modeDetail(docked: switchDocked).localized,
+                                    "Defaults for every Switch game; each game can choose its own in its settings. Changes apply the next time you start a game.".localized]
+                        .compactMap { $0 }.joined(separator: " "))
                 }
                 Section {
                     Picker("Handhelds", selection: $handheldEffect) {

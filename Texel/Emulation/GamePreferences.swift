@@ -70,6 +70,13 @@ struct GamePreferences: Codable, Equatable {
     var wiiController: WiiController?
     /// Nil is Automatic: a Pro Controller, or handheld for a Switch game that refuses one.
     var switchController: SwitchController?
+    /// Switch graphics (`SwitchGraphics`); nil follows Settings' default. Render scale ("0.5"..."2"), anisotropic
+    /// filtering ("auto", "2"..."16") and docked mode.
+    var switchResolutionScale: String?
+    var switchAnisotropy: String?
+    var switchDocked: Bool?
+    /// True turns controller rumble off for this game (`ControllerRumble`); nil follows Settings.
+    var rumbleOff: Bool?
 
     // Per-game PlayStation 2 (ARMSX2) core options; nil uses the core default.
     var ps2EEFloatMode: String?
@@ -240,6 +247,7 @@ struct GamePreferencesView: View {
         case gameBoyEngine
         case online
         case touchPicture, holdButtons
+        case switchResolution, switchAnisotropy, switchDocked, rumble
         var id: Self { self }
         var title: String {
             switch self {
@@ -276,6 +284,10 @@ struct GamePreferencesView: View {
             case .online: "Online"
             case .touchPicture: "Picture with touch controls"
             case .holdButtons: "Hold buttons"
+            case .switchResolution: "Resolution scale"
+            case .switchAnisotropy: "Anisotropic filtering"
+            case .switchDocked: "Console mode"
+            case .rumble: "Rumble"
             }
         }
     }
@@ -349,6 +361,7 @@ struct GamePreferencesView: View {
         if Computers.modelChoices(for: game.system) != nil { rows.append(.computerModel) }
         if game.system == .zxSpectrum { rows.append(.computerJoystick) }
         if !holdChoices.isEmpty { rows.append(.holdButtons) }
+        if ControllerRumble.supports(game.system) && !game.usesWebPS2Core { rows.append(.rumble) }
         return rows + [.profile, .controls]
     }
 
@@ -400,7 +413,12 @@ struct GamePreferencesView: View {
         OnlinePlay.Console(game.system) != nil && !game.usesWebPS2Core ? [.online] : []
     }
 
-    private var allRows: [Row] { displayRows + responseRows + languageRows + enhancementRows + onlineRows + ps2Rows + controllerRows }
+    /// Switch graphics: render scale, filtering and docked mode (`SwitchGraphics`).
+    private var switchRows: [Row] {
+        game.system == .nintendoSwitch ? [.switchResolution, .switchAnisotropy, .switchDocked] : []
+    }
+
+    private var allRows: [Row] { displayRows + responseRows + languageRows + enhancementRows + onlineRows + switchRows + ps2Rows + controllerRows }
 
     var body: some View {
         NavigationStack {
@@ -451,11 +469,16 @@ struct GamePreferencesView: View {
                             Text("Servers, names and passphrases are in Settings › Online. While online, cheats, save-state loading, rewind and fast-forward are off.")
                         }
                     }
-                    if let titleID = switchTitleID {
+                    if !switchRows.isEmpty || switchTitleID != nil {
                         Section {
-                            SwitchGraphicsCacheButton(titleID: titleID)
+                            ForEach(switchRows) { row($0) }
+                            if let titleID = switchTitleID {
+                                SwitchGraphicsCacheButton(titleID: titleID)
+                            }
                         } header: {
                             Text("Switch graphics")
+                        } footer: {
+                            Text(switchRows.isEmpty ? "" : "Lower resolution scales run faster; higher ones look sharper and run heavier. Defaults for every Switch game are in Settings › Nintendo Switch graphics. Changes apply the next time you start this game.")
                         }
                     }
                     if !ps2Rows.isEmpty {
@@ -560,7 +583,7 @@ struct GamePreferencesView: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel(item.title.localized)
                 .accessibilityValue(holdSummary)
-            case .aspect, .touchPicture, .resolution, .wiiuScreens, .dualLayout, .dsBook, .wiiController, .switchController, .ps2EEFloat, .ps2GSQueue, .ps2Speedups, .profile, .gameLanguage, .screenEffect, .runAhead, .computerModel, .computerJoystick:
+            case .aspect, .touchPicture, .resolution, .wiiuScreens, .dualLayout, .dsBook, .wiiController, .switchController, .ps2EEFloat, .ps2GSQueue, .ps2Speedups, .profile, .gameLanguage, .screenEffect, .runAhead, .computerModel, .computerJoystick, .switchResolution, .switchAnisotropy, .switchDocked:
                 let current = (choices(item).first { $0.id == selected(item) }?.title ?? "").localized
                 Button {
                     open(item)
@@ -611,6 +634,13 @@ struct GamePreferencesView: View {
                 Button(item.title.localized) { showTouchControls = true }
             case .online:
                 OnlineGameRow(game: game, toggleSignal: onlineSignal)
+            case .rumble:
+                Toggle(isOn: Binding(get: { preferences.rumbleOff != true }, set: { preferences.rumbleOff = $0 ? nil : true })) {
+                    Text(item.title.localized)
+                    Text((ControllerRumble.isEnabled()
+                          ? "Shakes your controller when the game rumbles, or taps the iPhone gently without one. Applies the next time you start this game."
+                          : "Controller rumble is off for every game in Settings.").localized)
+                }
             case .gameBoyEngine:
                 Toggle(isOn: Binding(get: { preferences.gameBoySameBoy == true }, set: { preferences.gameBoySameBoy = $0 ? true : nil })) {
                     Text(item.title.localized)
@@ -749,6 +779,20 @@ struct GamePreferencesView: View {
             return [Choice(id: "both", title: "Both screens"), Choice(id: "tv", title: "TV only"), Choice(id: "gamepad", title: "GamePad only")]
         case .wiiController:
             return [Choice(id: "", title: "Automatic")] + WiiController.allCases.map { Choice(id: $0.rawValue, title: $0.title) }
+        case .switchResolution:
+            let fallback = SwitchGraphics.defaultScale() ?? preferences.profile().switchRenderScale
+            return [Choice(id: "", title: String(format: "Use default (%@)".localized, SwitchGraphics.scaleTitle(fallback)))]
+                + SwitchGraphics.scales.map { Choice(id: $0, title: SwitchGraphics.scaleTitle($0), detail: SwitchGraphics.scaleDetail($0)) }
+        case .switchAnisotropy:
+            let fallback = SwitchGraphics.anisotropyTitle(SwitchGraphics.defaultAnisotropy() ?? "").localized
+            return [Choice(id: "", title: String(format: "Use default (%@)".localized, fallback)),
+                    Choice(id: "auto", title: "Auto", detail: SwitchGraphics.anisotropyDetail(""))]
+                + SwitchGraphics.anisotropies.map { Choice(id: $0, title: SwitchGraphics.anisotropyTitle($0), detail: SwitchGraphics.anisotropyDetail($0)) }
+        case .switchDocked:
+            let fallback = SwitchGraphics.modeTitle(docked: SwitchGraphics.defaultDocked()).localized
+            return [Choice(id: "", title: String(format: "Use default (%@)".localized, fallback)),
+                    Choice(id: "handheld", title: SwitchGraphics.modeTitle(docked: false), detail: SwitchGraphics.modeDetail(docked: false)),
+                    Choice(id: "docked", title: SwitchGraphics.modeTitle(docked: true), detail: SwitchGraphics.modeDetail(docked: true))]
         case .switchController:
             return [Choice(id: "", title: "Automatic", detail: SwitchController.automaticDetail)]
                 + SwitchController.allCases.map { Choice(id: $0.rawValue, title: $0.title, detail: $0.detail) }
@@ -804,6 +848,9 @@ struct GamePreferencesView: View {
         case .dsBook: preferences.dsBook?.rawValue ?? ""
         case .wiiController: preferences.wiiController?.rawValue ?? ""
         case .switchController: preferences.switchController?.rawValue ?? ""
+        case .switchResolution: preferences.switchResolutionScale ?? ""
+        case .switchAnisotropy: preferences.switchAnisotropy ?? ""
+        case .switchDocked: preferences.switchDocked.map { $0 ? "docked" : "handheld" } ?? ""
         case .gameLanguage: preferences.gameLanguage?.rawValue ?? ""
         case .screenEffect: preferences.screenEffect?.rawValue ?? ""
         case .runAhead: preferences.runAhead.map { String($0.rawValue) } ?? ""
@@ -852,6 +899,13 @@ struct GamePreferencesView: View {
             preferences.wiiController = WiiController(rawValue: id)
         case .switchController:
             preferences.switchController = SwitchController(rawValue: id)
+        case .switchResolution:
+            preferences.switchResolutionScale = SwitchGraphics.scales.contains(id) ? id : nil
+        case .switchAnisotropy:
+            preferences.switchAnisotropy = id == "auto" || SwitchGraphics.anisotropies.contains(id) ? id : nil
+        case .switchDocked:
+            let docked: Bool? = id == "docked" ? true : (id == "handheld" ? false : nil)
+            preferences.switchDocked = docked
         case .gameLanguage:
             preferences.gameLanguage = GameLanguage(rawValue: id)
         case .screenEffect:
@@ -940,7 +994,7 @@ struct GamePreferencesView: View {
         case .back: dismiss()
         case .confirm:
             switch focus {
-            case .performanceProfile, .aspect, .touchPicture, .holdButtons, .resolution, .wiiuScreens, .dualLayout, .dsBook, .wiiController, .switchController, .ps2EEFloat, .ps2GSQueue, .ps2Speedups, .profile, .gameLanguage, .screenEffect, .runAhead, .computerModel, .computerJoystick: open(focus)
+            case .performanceProfile, .aspect, .touchPicture, .holdButtons, .resolution, .wiiuScreens, .dualLayout, .dsBook, .wiiController, .switchController, .ps2EEFloat, .ps2GSQueue, .ps2Speedups, .profile, .gameLanguage, .screenEffect, .runAhead, .computerModel, .computerJoystick, .switchResolution, .switchAnisotropy, .switchDocked: open(focus)
             case .smooth: preferences.smoothPixels.toggle()
             case .dsSwap: preferences.dsSwapScreens = preferences.dsSwapScreens != true
             case .tv: tvExpanded.toggle()
@@ -955,11 +1009,12 @@ struct GamePreferencesView: View {
             case .c64JoystickPort: preferences.c64JoystickPortOne = preferences.c64JoystickPortOne == true ? nil : true
             case .gameBoyEngine: preferences.gameBoySameBoy = preferences.gameBoySameBoy == true ? nil : true
             case .online: onlineSignal += 1
+            case .rumble: preferences.rumbleOff = preferences.rumbleOff == true ? nil : true
             }
         case .left, .right:
             let forward = command == .right
             switch focus {
-            case .performanceProfile, .aspect, .touchPicture, .resolution, .wiiuScreens, .dualLayout, .dsBook, .wiiController, .switchController, .ps2EEFloat, .ps2GSQueue, .ps2Speedups, .profile, .gameLanguage, .screenEffect, .runAhead, .computerModel, .computerJoystick:
+            case .performanceProfile, .aspect, .touchPicture, .resolution, .wiiuScreens, .dualLayout, .dsBook, .wiiController, .switchController, .ps2EEFloat, .ps2GSQueue, .ps2Speedups, .profile, .gameLanguage, .screenEffect, .runAhead, .computerModel, .computerJoystick, .switchResolution, .switchAnisotropy, .switchDocked:
                 let ids = choices(focus).map(\.id)
                 if let index = ids.firstIndex(of: selected(focus)) {
                     choose(ids[min(max(index + (forward ? 1 : -1), 0), ids.count - 1)], for: focus)
@@ -976,6 +1031,7 @@ struct GamePreferencesView: View {
             case .metalFX: preferences.metalFX = forward
             case .c64JoystickPort: preferences.c64JoystickPortOne = forward ? true : nil
             case .gameBoyEngine: preferences.gameBoySameBoy = forward ? true : nil
+            case .rumble: preferences.rumbleOff = forward ? nil : true
             }
         default: break
         }

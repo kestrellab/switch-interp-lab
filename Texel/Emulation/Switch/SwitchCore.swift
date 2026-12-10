@@ -161,6 +161,10 @@ final class SwitchCore: @unchecked Sendable {
     let cpuBusyNanoseconds: (@convention(c) () -> UInt64)?
     /// The most interpreter time one guest thread used since the previous call.
     let cpuBusiestNanoseconds: (@convention(c) () -> UInt64)?
+    /// Kestrel Lab: registers the rumble handler, called with each side's strength (0...1) when the game changes its
+    /// vibration (MeloNX patch 0048). Nil in older engines.
+    let rumbleHandler: (@convention(c) (RumbleCallback?) -> Void)?
+    typealias RumbleCallback = @convention(c) (Float, Float) -> Void
     typealias KeyboardCallback = @convention(c) (Int32, UnsafePointer<CChar>?, UnsafePointer<CChar>?, UnsafePointer<CChar>?,
                                                  UnsafePointer<CChar>?, Int32, Int32, Int32) -> Void
 
@@ -186,6 +190,7 @@ final class SwitchCore: @unchecked Sendable {
         cpuInstructions = optional("texel_switch_cpu_insns")
         cpuBusyNanoseconds = optional("texel_switch_cpu_busy_ns")
         cpuBusiestNanoseconds = optional("texel_switch_cpu_busiest_ns")
+        rumbleHandler = optional("texel_switch_rumble_handler")
     }
 
     static func importKeys(_ url: URL, to destination: URL = SwitchCore.keysURL) throws {
@@ -362,7 +367,7 @@ final class SwitchSession {
     }
 
     func start(game: URL, layer: CAMetalLayer, imageLayer: CALayer, renderScale: String = "1", language: String? = nil,
-               controller: SwitchController? = nil) {
+               controller: SwitchController? = nil, anisotropy: String? = nil, docked: Bool = false, rumble: Bool = false) {
         guard !started, !stopped, !layer.bounds.isEmpty else { return }
         started = true
         Self.needsUpdate = false
@@ -392,8 +397,21 @@ final class SwitchSession {
             let size = layer.drawableSize
             let width = Int32(max(1, size.width)), height = Int32(max(1, size.height))
             let vulkan = (Bundle.main.privateFrameworksPath ?? "") + "/MoltenVK.framework/MoltenVK"
-            // The performance profile's render scale; the engine reads it once at startup (MeloNX patch 0015).
+            // The game's render scale (Switch graphics, else the performance profile's); the engine reads it once at
+            // startup (MeloNX patch 0015).
             setenv("TEXEL_SWITCH_RES_SCALE", renderScale, 1)
+            // Kestrel Lab's Switch graphics (MeloNX patch 0047): anisotropic filtering (unset is Auto) and docked mode.
+            if let anisotropy { setenv("KESTREL_SWITCH_ANISOTROPY", anisotropy, 1) } else { unsetenv("KESTREL_SWITCH_ANISOTROPY") }
+            setenv("KESTREL_SWITCH_DOCKED", docked ? "1" : "0", 1)
+            // Controller rumble (MeloNX patch 0048): without the variable the engine makes no vibration queues.
+            if rumble, let handler = core.rumbleHandler {
+                handler(SwitchSession.rumbleCallback)
+                setenv("KESTREL_SWITCH_RUMBLE", "1", 1)
+                ControllerRumble.shared.begin(on: true, followsCurrentController: true)
+            } else {
+                unsetenv("KESTREL_SWITCH_RUMBLE")
+                ControllerRumble.shared.begin(on: false)
+            }
             // The game language, a Ryujinx SystemLanguage name (`GameLanguage.console(.nintendoSwitch)`); read once at
             // startup. Unset, the engine keeps its own default.
             if let language { setenv("TEXEL_SWITCH_LANGUAGE", language, 1) } else { unsetenv("TEXEL_SWITCH_LANGUAGE") }
@@ -562,6 +580,11 @@ final class SwitchSession {
         core.input(mask, axes[0], axes[1], axes[2], axes[3])
     }
 
+    /// The engine's rumble callback (run loop thread): the left side drives the strong motor, the right the weak one.
+    private static let rumbleCallback: SwitchCore.RumbleCallback = { left, right in
+        _ = ControllerRumble.shared.set(port: 0, strong: left, weak: right)
+    }
+
     /// The engine's keyboard callback: kind 0 is the full-screen keyboard (the game waits for the answer), 1 an
     /// in-game text field taking text, 2 that field closing by itself.
     private static let keyboardCallback: SwitchCore.KeyboardCallback = { kind, header, subtitle, guide, initial, minimum, maximum, mode in
@@ -656,6 +679,7 @@ final class SwitchSession {
 
     func pause(_ value: Bool) {
         paused = value
+        ControllerRumble.shared.setPaused(value)
         core?.pause(value ? 1 : 0)
         if value { core?.input(0, 0, 0, 0, 0); core?.touch?(0, nil) }
     }
@@ -667,6 +691,7 @@ final class SwitchSession {
         timer = nil
         keyboard = nil
         core?.stop()
+        if core != nil { ControllerRumble.shared.end() }
         if Self.current === self { Self.current = nil }
     }
 }

@@ -1,0 +1,111 @@
+From: Kestrel Lab
+Subject: [PATCH] Kestrel Switch: controller rumble out to the app
+
+The HID service already turns SendVibrationValue(s) into per-player queues, but only for queues that exist, and
+Texel.Switch made none, so games' vibration went nowhere. With KESTREL_SWITCH_RUMBLE=1 and a handler registered
+through the new export texel_switch_rumble_handler (void rumble(float left, float right), 0...1), the queues for
+Player 1 and handheld are made before the game starts, and the run loop hands the newest value to the app whenever
+it changes: each side's strength is the larger of its low and high amplitudes. Rumble stops (0, 0) while paused and
+when the game ends. Without the variable or the handler nothing is made and the loop is unchanged.
+Handheld vibration arrives under its raw npad id 0x20 (the service casts it to PlayerIndex unchanged), so that
+queue is made too.
+---
+diff --git a/src/Texel.Switch/Core.cs b/src/Texel.Switch/Core.cs
+index 541fc8f..fe12bdf 100644
+--- a/src/Texel.Switch/Core.cs
++++ b/src/Texel.Switch/Core.cs
+@@ -1,4 +1,5 @@
+ using System;
++using System.Collections.Concurrent;
+ using System.IO;
+ using System.Runtime.CompilerServices;
+ using System.Runtime.InteropServices;
+@@ -70,6 +71,8 @@ namespace Texel.SwitchCore
+         private static ContentManager _content;
+         private static long _frames;
+         private static nint _capture;
++        // Kestrel Lab: the app's rumble handler, void rumble(float left, float right), each 0...1 (texel_switch_rumble_handler).
++        private static nint _rumble;
+         // Touches from Texel in the guest's 1280x720 screen, read by the run loop (Sync).
+         private static readonly TouchPoint[] _touches = new TouchPoint[10];
+         // Game volume, 0...1, from Texel's volume setting (texel_switch_volume); applied by the run loop.
+@@ -260,6 +263,27 @@ namespace Texel.SwitchCore
+                     lock (Sync) _pad.PlayerId = player;
+                     device.Hid.Npads.Configure(new ControllerConfig { Player = player, Type = controllerType });
+                     device.Hid.Npads.TexelAutomatic = controller is not ("pro" or "handheld" or "pair");
++                    // Kestrel Lab: controller rumble (KESTREL_SWITCH_RUMBLE=1 and a handler from the app). The game's
++                    // vibration values only reach a queue that exists, so without rumble nothing changes. The queues are
++                    // made before the game starts: the HID service reads their (non-concurrent) dictionary. Handheld
++                    // vibration arrives under its npad id 0x20, which the service casts to PlayerIndex unchanged.
++                    var rumble = (delegate* unmanaged<float, float, void>)Volatile.Read(ref _rumble);
++                    ConcurrentQueue<(VibrationValue, VibrationValue)>[] rumbleQueues = null;
++                    if (rumble != null && System.Environment.GetEnvironmentVariable("KESTREL_SWITCH_RUMBLE") == "1")
++                    {
++                        rumbleQueues =
++                        [
++                            device.Hid.Npads.GetRumbleQueue(PlayerIndex.Player1),
++                            device.Hid.Npads.GetRumbleQueue(PlayerIndex.Handheld),
++                            device.Hid.Npads.GetRumbleQueue((PlayerIndex)0x20),
++                        ];
++                        Logger.Notice.Print(LogClass.Hid, "Kestrel: controller rumble is on.");
++                    }
++                    else
++                    {
++                        rumble = null;
++                    }
++                    bool rumbling = false;
+                     bool loaded = Path.GetExtension(game).ToLowerInvariant() switch
+                     {
+                         ".nsp" => device.LoadNsp(game),
+@@ -324,7 +348,31 @@ namespace Texel.SwitchCore
+                         }
+                         if (volume >= 0f) device.SetVolume(volume);
+                         if (requestedPause != paused) device.System.TogglePauseEmulation(paused = requestedPause);
+-                        if (paused) { Thread.Sleep(8); continue; }
++                        if (paused)
++                        {
++                            if (rumbling) { rumble(0f, 0f); rumbling = false; }
++                            Thread.Sleep(8);
++                            continue;
++                        }
++                        if (rumbleQueues != null)
++                        {
++                            // The newest value wins; each side's strength is the larger of its two amplitudes.
++                            bool changed = false;
++                            (VibrationValue Left, VibrationValue Right) vibration = default;
++                            foreach (var queue in rumbleQueues)
++                            {
++                                while (queue.TryDequeue(out var value)) { vibration = value; changed = true; }
++                            }
++                            if (changed)
++                            {
++                                float left = Math.Clamp(Math.Max(vibration.Left.AmplitudeLow, vibration.Left.AmplitudeHigh), 0f, 1f);
++                                float right = Math.Clamp(Math.Max(vibration.Right.AmplitudeLow, vibration.Right.AmplitudeHigh), 0f, 1f);
++                                if (!float.IsFinite(left)) left = 0f;
++                                if (!float.IsFinite(right)) right = 0f;
++                                rumble(left, right);
++                                rumbling = left > 0f || right > 0f;
++                            }
++                        }
+                         samples[0].Buttons |= device.Hid.UpdateStickButtons(samples[0].LStick, samples[0].RStick);
+                         device.Hid.Npads.Update(samples);
+                         // Touch screen: a new finger starts (Start), stays (None) and lifts (End) as on hardware.
+@@ -369,6 +417,7 @@ namespace Texel.SwitchCore
+                         }
+                     }
+                     if (paused) device.System.TogglePauseEmulation(false);
++                    if (rumbling) rumble(0f, 0f);
+                     Logger.Notice.Print(LogClass.Application, $"Run loop ended: stop requested {_stop}, guest fault {guestFault != null}, application exited {device.ApplicationExited(applicationPid)}.");
+                     if (guestFault != null) throw new InvalidOperationException("The guest program stopped unexpectedly.", guestFault);
+                 }
+@@ -491,6 +540,10 @@ namespace Texel.SwitchCore
+                 _touchCount = count;
+             }
+         }
++        /// Kestrel Lab: registers the app's rumble handler, void rumble(float left, float right) with each side's strength
++        /// from 0 to 1, called from the run loop when the game changes its vibration. Read at each game start.
++        [UnmanagedCallersOnly(EntryPoint = "texel_switch_rumble_handler")]
++        public static void RumbleHandler(nint callback) => Interlocked.Exchange(ref _rumble, callback);
+         [UnmanagedCallersOnly(EntryPoint = "texel_switch_pause")]
+         public static void Pause(int value) { lock (Sync) _paused = value != 0; }
+         [UnmanagedCallersOnly(EntryPoint = "texel_switch_capture")]

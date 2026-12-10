@@ -282,7 +282,10 @@ final class EmulatorSession {
     @ObservationIgnored let audio = GameAudio()
     @ObservationIgnored let input = GameInput()
     @ObservationIgnored private var additionalInputs: [GameInput] = []
-    @ObservationIgnored private var seats: [GCController?] = []
+    /// The controller in each player port. Controller rumble follows them (`ControllerRumble`).
+    @ObservationIgnored private var seats: [GCController?] = [] {
+        didSet { ControllerRumble.shared.setSeats(seats) }
+    }
     @ObservationIgnored private var activeSecondaryPorts: [Int] = []
     @ObservationIgnored private var playerCount = 1
     @ObservationIgnored private var motionPlus = false
@@ -773,6 +776,8 @@ final class EmulatorSession {
                     .merging(Netplay.forcedOptions(for: kind)) { _, forced in forced }
             }
             LibretroHost.prepare(for: kind, overrides: overrides, netplay: match != nil)
+            // Controller rumble: the core is offered the rumble interface only when it is on for this game.
+            ControllerRumble.shared.begin(on: ControllerRumble.isOn(for: gamePreferences))
             online.apply(kind: kind)
             Self.setNetplayEnvironment(match, kind: kind)
             // Engines that take the game language from the environment (the Vita's) read it when the game loads.
@@ -988,6 +993,7 @@ final class EmulatorSession {
         if phoneMotion { WiiPhoneMotion.shared.configure(enabled: true, paused: true) }
         if discCount > 1, let index = LibretroHost.discs?.get_image_index { discNumber = numberOnDisc(at: withCore { index() }) }
         if usesDirectPS2Metal { withCore { self.core?.pausePS2Metal?(true) } }
+        ControllerRumble.shared.setPaused(true)
         phase = .paused
         audio.flush()
         persistBatterySaveIfChanged()
@@ -1024,6 +1030,7 @@ final class EmulatorSession {
         if input.system == .vita { input.setVitaTouchPaused(false) }
         if usesDirectPS2Metal { withCore { self.core?.pausePS2Metal?(false) } }
         pauseFlag = false
+        ControllerRumble.shared.setPaused(false)
         phase = .running
     }
 
@@ -1039,6 +1046,7 @@ final class EmulatorSession {
         retireTextFrame()
         if phoneMotion { WiiPhoneMotion.shared.configure(enabled: false) }
         guard let core else { return }
+        ControllerRumble.shared.end()
         stopFlag = true
         if openGLHooks != nil {
             // The core's teardown makes OpenGL calls, so the emulation thread, which owns the context, does it.
