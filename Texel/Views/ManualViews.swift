@@ -171,13 +171,20 @@ private struct ManualPDFView: UIViewRepresentable {
 
 /// The game page's Manual cell: a tap opens the manual; its menu chooses another file or finds one online. Without a
 /// manual it offers Find manual and Choose manual….
+/// A manual file to show, as an item for `fullScreenCover(item:)`.
+private struct ManualFile: Identifiable {
+    let url: URL
+    var id: URL { url }
+}
+
 struct GameManualCell: View {
     let game: Game
     var height: CGFloat
     @Environment(LibraryStore.self) private var library
     @State private var picking = false
-    @State private var readerURL: URL?
-    @State private var showReader = false
+    /// The manual being read. One optional item drives the cover, so the cover never opens before it knows which file
+    /// to show (an isPresented flag plus a separate URL could present with the URL still unset: an empty black screen).
+    @State private var reading: ManualFile?
     @State private var note: String?
 
     static let fileTypes: [UTType] = {
@@ -226,15 +233,14 @@ struct GameManualCell: View {
             guard case .success(let urls) = result, let url = urls.first else { return }
             Task { note = await ManualLibrary.shared.choose(url, for: game, library: library) }
         }
-        .fullScreenCover(isPresented: $showReader) { Group {
-            if let readerURL { ManualReaderView(game: game, url: readerURL) }
-        }.texelEnvironment() }
+        .fullScreenCover(item: $reading) { file in
+            ManualReaderView(game: game, url: file.url).texelEnvironment()
+        }
         .onChange(of: game.id) { _, _ in note = nil }
     }
 
     private func open(_ url: URL) {
-        readerURL = url
-        showReader = true
+        reading = ManualFile(url: url)
     }
 
     private func findOnline() {
