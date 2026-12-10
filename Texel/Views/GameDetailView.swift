@@ -153,7 +153,8 @@ struct GameDetailView: View {
             guard let id, id == gameID, playing == nil else { return }
             NetplayLobby.shared.gameToOpen = nil
             showNetplay = false
-            play()
+            // After the online sheet has gone, so the game can cover the page.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { if playing == nil { play() } }
         }
         .sheet(isPresented: $showVitaSystemFiles) { Group {
             NavigationStack {
