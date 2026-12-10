@@ -1,0 +1,83 @@
+import Foundation
+
+/// Kestrel Lab: a Switch game's graphics options, chosen per game in Game settings › Switch graphics, with defaults in
+/// Settings › Nintendo Switch graphics. The engine reads them once, when the game starts (MeloNX patches 0015, 0047):
+/// TEXEL_SWITCH_RES_SCALE, KESTREL_SWITCH_ANISOTROPY and KESTREL_SWITCH_DOCKED. The values in effect are written to
+/// kestrel-log.txt ("Kestrel graphics: ...").
+enum SwitchGraphics {
+    /// Settings' defaults. An empty scale follows the performance profile (`PerformanceProfile.switchRenderScale`); an
+    /// empty filtering is Auto, the game's own.
+    static let scaleKey = "switch.resolutionScale"
+    static let anisotropyKey = "switch.anisotropy"
+    static let dockedKey = "switch.docked"
+
+    /// Render scales of the game's own resolution (720p handheld, up to 1080p docked). The engine takes 0.5 to 2.
+    static let scales = ["0.5", "0.75", "1", "1.5", "2"]
+    static let anisotropies = ["2", "4", "8", "16"]
+
+    static func scaleTitle(_ value: String) -> String { value + "×" }
+
+    static func anisotropyTitle(_ value: String) -> String { value.isEmpty ? "Auto" : value + "×" }
+
+    static func modeTitle(docked: Bool) -> String { docked ? "Docked" : "Handheld" }
+
+    /// One line under a scale: what the lower ones are for, and a warning on the heavy ones, as
+    /// `GamePreferences.resolutionWarning` gives for the other consoles (stronger on iPhones with less than 8 GB).
+    static func scaleDetail(_ value: String, memory: UInt64 = ProcessInfo.processInfo.physicalMemory) -> String? {
+        switch value {
+        case "0.5": return "Fastest, softest picture. For games that slow down in busy scenes."
+        case "0.75": return "Faster, a little softer. Helps games limited by the GPU, such as Hogwarts Legacy in its caves."
+        case "1": return "The game's own resolution."
+        case "1.5", "2":
+            return memory < 7_500_000_000
+                ? "Likely too heavy for this iPhone: the game may slow down and the phone run warm."
+                : "Heavy: needs a recent iPhone, more so in docked mode. If the game slows down, pick a lower one."
+        default: return nil
+        }
+    }
+
+    static func anisotropyDetail(_ value: String) -> String? {
+        switch value {
+        case "": return "The game's own texture filtering."
+        case "8", "16": return "Sharper textures on floors and walls seen at an angle. Costs a little GPU time."
+        default: return "Sharper textures on floors and walls seen at an angle."
+        }
+    }
+
+    static func modeDetail(docked: Bool) -> String {
+        docked
+            ? "As a Switch in its dock: many games draw more pixels (up to 1080p) and look sharper, but run heavier. Games ignore the touch screen. Not with the Handheld controller."
+            : "As a Switch held in the hands: most games draw at 720p or less. The touch screen works."
+    }
+
+    /// What a game starts with: its own choice, else Settings' default, else (scale only) the performance profile's.
+    struct Launch: Equatable {
+        var scale: String
+        /// Nil is Auto.
+        var anisotropy: String?
+        var docked: Bool
+    }
+
+    static func defaultScale(_ defaults: UserDefaults = .standard) -> String? {
+        defaults.string(forKey: scaleKey).flatMap { scales.contains($0) ? $0 : nil }
+    }
+
+    static func defaultAnisotropy(_ defaults: UserDefaults = .standard) -> String? {
+        defaults.string(forKey: anisotropyKey).flatMap { anisotropies.contains($0) ? $0 : nil }
+    }
+
+    static func defaultDocked(_ defaults: UserDefaults = .standard) -> Bool { defaults.bool(forKey: dockedKey) }
+
+    static func launch(for preferences: GamePreferences, defaults: UserDefaults = .standard,
+                       global: PerformanceProfile = .global()) -> Launch {
+        let scale = preferences.switchResolutionScale.flatMap { scales.contains($0) ? $0 : nil }
+            ?? defaultScale(defaults) ?? preferences.profile(global: global).switchRenderScale
+        // The game's "auto" means Auto even when Settings' default is a fixed filtering.
+        let anisotropy: String? = switch preferences.switchAnisotropy {
+        case "auto"?: nil
+        case let value? where anisotropies.contains(value): value
+        default: defaultAnisotropy(defaults)
+        }
+        return Launch(scale: scale, anisotropy: anisotropy, docked: preferences.switchDocked ?? defaultDocked(defaults))
+    }
+}

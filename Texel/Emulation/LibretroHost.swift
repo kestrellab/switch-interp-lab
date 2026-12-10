@@ -458,6 +458,14 @@ final class CoreOptions {
     }
 }
 
+/// A core's rumble request, on its own thread: one motor of one player port (`ControllerRumble`).
+private let rumbleCallback: retro_set_rumble_state_t = { port, effect, strength in
+    let value = Float(strength) / 65535
+    return effect == RETRO_RUMBLE_STRONG
+        ? ControllerRumble.shared.set(port: Int(port), strong: value, weak: nil)
+        : ControllerRumble.shared.set(port: Int(port), strong: nil, weak: value)
+}
+
 /// What the environment callback forwards here: everything the original software-only frontend did not answer.
 enum LibretroHost {
     private(set) static var options = CoreOptions()
@@ -557,6 +565,11 @@ enum LibretroHost {
             variable.pointee.value = options.pointer(for: String(cString: key))
             return variable.pointee.value != nil
         case RetroEnv.setSupportNoGame:
+            return true
+        case UInt32(RETRO_ENVIRONMENT_GET_RUMBLE_INTERFACE) where ControllerRumble.shared.isOn:
+            // Controller rumble (ControllerRumble), offered only when it is on for this game; otherwise unanswered as before.
+            guard let data else { return false }
+            data.storeBytes(of: retro_rumble_interface(set_rumble_state: rumbleCallback), as: retro_rumble_interface.self)
             return true
         case 38 where kind == .ppsspp: // RETRO_ENVIRONMENT_GET_USERNAME: the nickname for online play (OnlinePlay)
             guard let data, let name = OnlinePlay.pspNicknamePointer else { return false }

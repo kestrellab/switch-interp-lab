@@ -177,11 +177,14 @@ struct SwitchPlayerView: View {
         let preferences = GamePreferences.read(game.id)
         // Local wireless over internet (OnlinePlay): the engine reads the server and passphrase once, at startup.
         OnlinePlay.Launch(system: .nintendoSwitch, kind: nil, game: game.id).apply(kind: nil)
+        // Switch graphics (Game settings, else Settings' defaults, else the performance profile's scale).
+        let graphics = SwitchGraphics.launch(for: preferences)
         session.start(game: library.fileURL(for: game), layer: layer, imageLayer: surface.imageLayer,
-                      renderScale: preferences.profile().switchRenderScale,
+                      renderScale: graphics.scale,
                       language: GameLanguage.environment(for: .nintendoSwitch,
                                                          language: preferences.language(for: .nintendoSwitch))?.value,
-                      controller: preferences.switchController)
+                      controller: preferences.switchController, anisotropy: graphics.anisotropy, docked: graphics.docked,
+                      rumble: ControllerRumble.isOn(for: preferences))
     }
 
     private var needsKeys: Bool { library.fileURL(for: game).pathExtension.lowercased() != "nro" && !keysReady }
