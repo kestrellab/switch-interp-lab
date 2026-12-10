@@ -1,0 +1,166 @@
+diff --git a/src/Ryujinx.Audio.Backends.Apple/AppleHardwareDeviceSession.cs b/src/Ryujinx.Audio.Backends.Apple/AppleHardwareDeviceSession.cs
+index d536025..bf4946e 100644
+--- a/src/Ryujinx.Audio.Backends.Apple/AppleHardwareDeviceSession.cs
++++ b/src/Ryujinx.Audio.Backends.Apple/AppleHardwareDeviceSession.cs
+@@ -70,10 +70,25 @@ namespace Ryujinx.Audio.Backends.Apple
+         // RecoveredMs without a break. Within a slowdown the rate follows the queue slowly (a ~100 ms time constant),
+         // so it doesn't warble. Leaving the path (and clearing the unit there) remains the self-heal against the
+         // muffled sound, plus the clear every StretchClearMs for a slowdown that doesn't end.
++        //
++        // Patch 0044: Mario Kart 8's queue swings by 20 ms and more within a fraction of a second, so it was "full at
++        // full speed" for 3 s, left the path at the 5 s minimum and fell under 20 ms again at once: 6 slowdowns every
++        // 30 s, each one clearing the unit (the remaining hiccups). Now a slowdown ends only after RecoveredMs (30 s)
++        // in which the queue never came back down to the 20 ms start line, at full rate; a game under real time stays in
++        // one slowdown for good. The rate aims at a fuller queue (ReferenceMs, 50 ms with the usual 60 ms cushion,
++        // was 40 ms), so a burst runs the speaker dry less often. The clear within a slowdown happens only when the
++        // rate has swung since the last one (a steady rate leaves no drift to clear), at most every StretchClearMs, and
++        // only while plenty is queued.
+         private const long MinimumStretchMs = 5000;
+-        private const long RecoveredMs = 3000;
++        private const long RecoveredMs = 30000;
+         private const float RateSmoothing = 0.05f;
++        /// <summary>How far the rate must range between two clears within a slowdown for the second to be worth it.</summary>
++        private const float ClearSwing = 0.15f;
++        private readonly ulong _referenceFrames;
+         private long _recoveredSince;
++        private float _rateLow = 1f;
++        private float _rateHigh = 1f;
++        private int _clears;
+         private bool _stretching;
+         private readonly ulong _stretchStartFrames;
+         private long _stretchStart;
+@@ -82,9 +97,10 @@ namespace Ryujinx.Audio.Backends.Apple
+         /// <summary>
+         /// A slowdown that lasts this long gets its time-pitch state cleared again (a short gap), so drift can't build up
+         /// within one long slowdown either. 30 s (was 10 s): with the hold, a game just under real time stays in one
+-        /// slowdown for a whole race, and each clear is a short audible gap.
++        /// slowdown for a whole race, and each clear is a short audible gap. 60 s from patch 0044, and only after the rate
++        /// has swung by ClearSwing.
+         /// </summary>
+-        private const long StretchClearMs = 30000;
++        private const long StretchClearMs = 60000;
+         // Output health check, on the thread that queues audio, every HealthCheckBuffers buffers (about every 0.5 s at
+         // 5 ms per buffer): AVAudioEngine stops itself when the output changes (route or sample rate change, an
+         // interruption such as a call or Siri) and nothing restarted it.
+@@ -116,6 +132,7 @@ namespace Ryujinx.Audio.Backends.Apple
+         private int _restartsReported;
+         private int _dryTotal;
+         private int _slowdownsTotal;
++        private int _clearsTotal;
+         private long _stretchedFramesTotal;
+         private int _gapsTotal;
+         private long _longestGapTotal;
+@@ -143,6 +160,8 @@ namespace Ryujinx.Audio.Backends.Apple
+             _cushionFrames = requestedSampleRate * (ulong)s_cushionMs / 1000;
+             _starvingFrames = requestedSampleRate * 10 / 1000;
+             _stretchStartFrames = requestedSampleRate * 20 / 1000;
++            // 10 ms short of the cushion (how far ahead the game may run), between 40 and 50 ms.
++            _referenceFrames = requestedSampleRate * (ulong)Math.Clamp(s_cushionMs - 10, 40, 50) / 1000;
+             _id = Interlocked.Increment(ref s_nextId);
+             _openedAt = Environment.TickCount64;
+             _reportedAt = _openedAt;
+@@ -288,6 +307,7 @@ namespace Ryujinx.Audio.Backends.Apple
+                 _rate = 1f;
+                 _appliedRate = 1f;
+                 _recoveredSince = 0;
++                _rateLow = _rateHigh = 1f;
+                 _stretching = true;
+                 Interlocked.Increment(ref _slowdowns);
+                 _stretchStart = Environment.TickCount64;
+@@ -295,26 +315,25 @@ namespace Ryujinx.Audio.Backends.Apple
+                 _slowReported = false;
+             }
+ 
+-            float fill = Math.Min(1f, queued / (RequestedSampleRate * 0.040f));
++            float fill = Math.Min(1f, (float)queued / _referenceFrames);
+             float target = MinimumRate + (1f - MinimumRate) * fill;
+ 
+             _rate += (target - _rate) * RateSmoothing;
++            _rateLow = Math.Min(_rateLow, _rate);
++            _rateHigh = Math.Max(_rateHigh, _rate);
+ 
+             long now = Environment.TickCount64;
+-            bool recovered = target == 1f && _rate > 0.995f;
+ 
+-            if (!recovered)
+-            {
+-                _recoveredSince = 0;
+-            }
+-            else if (_recoveredSince == 0)
++            // Recovered: the queue hasn't come back down to the start line for RecoveredMs.
++            if (queued < _stretchStartFrames || _recoveredSince == 0)
+             {
+                 _recoveredSince = now;
+             }
+ 
+-            if (recovered && now - _stretchStart >= MinimumStretchMs && now - _recoveredSince >= RecoveredMs)
++            if (_rate > 0.995f && now - _stretchStart >= MinimumStretchMs && now - _recoveredSince >= RecoveredMs)
+             {
+-                // Caught up: back to full speed with the unit out of the path, and nothing of this slowdown kept in it.
++                // Caught up for good: back to full speed with the unit out of the path, and nothing of this slowdown
++                // kept in it.
+                 AVFoundation.SetBypass(timePitch, true);
+                 AVFoundation.SetRate(timePitch, 1f);
+                 AVFoundation.Reset(timePitch);
+@@ -324,8 +343,7 @@ namespace Ryujinx.Audio.Backends.Apple
+                 return;
+             }
+ 
+-            // Caught up but still within the slowdown's hold: full speed, the unit staying in the path.
+-            float rate = recovered ? 1f : _rate;
++            float rate = _rate > 0.995f ? 1f : _rate;
+ 
+             if (Math.Abs(rate - _appliedRate) >= 0.01f || (rate == 1f && _appliedRate != 1f))
+             {
+@@ -333,9 +351,11 @@ namespace Ryujinx.Audio.Backends.Apple
+                 AVFoundation.SetRate(timePitch, _appliedRate);
+             }
+ 
+-            if (now - _stretchCleared >= StretchClearMs)
++            if (now - _stretchCleared >= StretchClearMs && _rateHigh - _rateLow >= ClearSwing && queued >= _referenceFrames)
+             {
+                 _stretchCleared = now;
++                _rateLow = _rateHigh = _rate;
++                Interlocked.Increment(ref _clears);
+                 AVFoundation.Reset(timePitch);
+             }
+ 
+@@ -596,6 +616,7 @@ namespace Ryujinx.Audio.Backends.Apple
+         {
+             int dry = Interlocked.Exchange(ref _dry, 0);
+             int slowdowns = Interlocked.Exchange(ref _slowdowns, 0);
++            int clears = Interlocked.Exchange(ref _clears, 0);
+             long stretched = Interlocked.Exchange(ref _stretchedFrames, 0);
+             int gaps = _gaps;
+             long longestGap = _longestGap;
+@@ -606,6 +627,7 @@ namespace Ryujinx.Audio.Backends.Apple
+             _restartsReported = restarts;
+             _dryTotal += dry;
+             _slowdownsTotal += slowdowns;
++            _clearsTotal += clears;
+             _stretchedFramesTotal += stretched;
+             _gapsTotal += gaps;
+             _longestGapTotal = Math.Max(_longestGapTotal, longestGap);
+@@ -618,19 +640,19 @@ namespace Ryujinx.Audio.Backends.Apple
+             {
+                 Logger.Notice.Print(LogClass.Audio,
+                     $"Texel audio {_id} ({RequestedSampleRate} Hz, {RequestedChannelCount} ch) closed after {at / 60}:{at % 60:D2}: " +
+-                    $"ran dry {_dryTotal} times, {_slowdownsTotal} slowdowns ({_stretchedFramesTotal * 1000 / RequestedSampleRate} ms of audio stretched), " +
++                    $"ran dry {_dryTotal} times, {_slowdownsTotal} slowdowns ({_stretchedFramesTotal * 1000 / RequestedSampleRate} ms of audio in a slowdown, {_clearsTotal} clears within), " +
+                     $"{_gapsTotal} gaps of {GapMs} ms or more in the game's audio (longest {_longestGapTotal} ms), {restarts} output restarts");
+                 return;
+             }
+ 
+-            if (dry == 0 && slowdowns == 0 && gaps == 0 && newRestarts == 0)
++            if (dry == 0 && slowdowns == 0 && clears == 0 && gaps == 0 && newRestarts == 0 && !_stretching)
+             {
+                 return;
+             }
+ 
+             Logger.Notice.Print(LogClass.Audio,
+                 $"Texel audio {_id} at {at / 60}:{at % 60:D2}, last {seconds} s: ran dry {dry} times, {slowdowns} slowdowns " +
+-                $"({stretched * 1000 / RequestedSampleRate} ms of audio stretched), {gaps} gaps of {GapMs} ms or more in the game's audio " +
++                $"({stretched * 1000 / RequestedSampleRate} ms of audio in a slowdown, {clears} clears within, rate now {_appliedRate:F2}), {gaps} gaps of {GapMs} ms or more in the game's audio " +
+                 $"(longest {longestGap} ms), {newRestarts} output restarts");
+         }
+ 
