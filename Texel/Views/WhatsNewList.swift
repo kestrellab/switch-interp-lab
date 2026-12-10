@@ -41,18 +41,14 @@ extension WhatsNew {
         Topic(title: "Online", symbol: "globe", items: onlineItems),
         Topic(title: "Consoles and cores", symbol: "square.stack.3d.up.fill", items: consoleItems),
         Topic(title: "Playing", symbol: "slider.horizontal.3", items: playItems),
-        Topic(title: "Fixes", symbol: "wrench.and.screwdriver.fill", items: fixItems),
     ]
 
     private static let switchItems: [Item] = [
+        Item("A rebuilt Switch CPU interpreter. iPhones can't use the JIT that Switch emulators rely on, so Kestrel Lab reworked how game code runs without it: Hogwarts Legacy went from 2-5 to 10-14 frames a second, and Mario Kart 8 Deluxe races run at 35-45."),
         Item("Graphics options for each game: resolution scale, texture filtering, and docked or handheld mode.", isNew: true),
         Item("Mario Kart 8 Deluxe keeps the shaders it has built, so races hitch less after the first time.", isNew: true),
         Item("Each Switch game keeps its own graphics cache, with a button to clear it.", isNew: true),
         Item("Steadier Switch sound: no more muffled or choppy audio when a game runs just under full speed.", isNew: true),
-        Item("With a controller, the Switch picture fills the screen, centred."),
-        Item("Graphics fixes aimed at the black sky in Hogwarts Legacy."),
-        Item("A faster Switch CPU: Hogwarts Legacy went from about 3 to about 12 frames a second in testing."),
-        Item("Show the frame rate also shows how hard the Switch CPU is working."),
     ]
 
     private static let libraryItems: [Item] = [
@@ -125,11 +121,4 @@ extension WhatsNew {
         Item("From newer Texel: hold buttons, rename games, Fit or Fill with touch controls, and sound in Silent Mode."),
     ]
 
-    private static let fixItems: [Item] = [
-        Item("Super NES: a freeze with run-ahead is fixed, and pressing opposite directions together no longer crashes games.", isNew: true),
-        Item("Reports and feedback go to Kestrel Lab, not to Texel's developer.", isNew: true),
-        Item("Arcade games keep their saved data and high scores when the app is closed in the background."),
-        Item("Super Game Boy games such as Donkey Kong '94 start again."),
-        Item("3DS and Wii U games say in plain words why they can't start."),
-    ]
 }
