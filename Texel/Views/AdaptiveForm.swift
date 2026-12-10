@@ -14,20 +14,22 @@ struct AdaptiveForm<Leading: View, Trailing: View>: View {
     }
 
     var body: some View {
-        if vertical == .compact {
-            HStack(alignment: .top, spacing: 0) {
-                Form { leading }
-                    .contentMargins(.trailing, 6, for: .scrollContent)
-                Form { trailing }
-                    .contentMargins(.leading, 6, for: .scrollContent)
-            }
-            .listSectionSpacing(.compact)
-            .contentMargins(.top, 4, for: .scrollContent)
-            .environment(\.defaultMinListRowHeight, 40)
-        } else {
-            Form {
-                leading
-                trailing
+        Group {
+            if vertical == .compact {
+                HStack(alignment: .top, spacing: 0) {
+                    Form { leading }
+                        .contentMargins(.trailing, 6, for: .scrollContent)
+                    Form { trailing }
+                        .contentMargins(.leading, 6, for: .scrollContent)
+                }
+                .listSectionSpacing(.compact)
+                .contentMargins(.top, 4, for: .scrollContent)
+                .environment(\.defaultMinListRowHeight, 40)
+            } else {
+                Form {
+                    leading
+                    trailing
+                }
             }
         }
         .labelStyle(.tealIcon)
