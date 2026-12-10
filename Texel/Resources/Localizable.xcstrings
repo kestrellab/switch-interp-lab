@@ -80445,6 +80445,536 @@
           }
         }
       }
+    },
+    "The game didn't close normally": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Das Spiel wurde nicht normal beendet"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El juego no se cerró correctamente"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le jeu ne s’est pas fermé normalement"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Il gioco non si è chiuso normalmente"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ゲームが正常に終了しませんでした"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "게임이 정상적으로 종료되지 않았습니다"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O jogo não fechou normalmente"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "游戏未正常关闭"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "遊戲未正常關閉"
+          }
+        }
+      }
+    },
+    "The game stopped responding": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Das Spiel hat nicht mehr reagiert"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El juego dejó de responder"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le jeu a cessé de répondre"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Il gioco ha smesso di rispondere"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ゲームが応答しなくなりました"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "게임이 응답하지 않았습니다"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O jogo parou de responder"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "游戏停止响应"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "遊戲停止回應"
+          }
+        }
+      }
+    },
+    "Last time, the game didn't close normally while these cheats were on: %@. Cheats from the online list can freeze a game — try turning them off.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Beim letzten Mal wurde das Spiel nicht normal beendet, während diese Cheats aktiv waren: %@. Cheats aus der Online-Liste können ein Spiel einfrieren – schalte sie probeweise aus."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La última vez, el juego no se cerró correctamente mientras estaban activados estos trucos: %@. Los trucos de la lista en línea pueden congelar un juego; prueba a desactivarlos."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La dernière fois, le jeu ne s’est pas fermé normalement alors que ces codes de triche étaient activés : %@. Les codes de la liste en ligne peuvent figer un jeu — essayez de les désactiver."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "L'ultima volta il gioco non si è chiuso normalmente mentre questi trucchi erano attivi: %@. I trucchi dell'elenco online possono bloccare un gioco: prova a disattivarli."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "前回、次のチートがオンのときにゲームが正常に終了しませんでした:%@。オンラインリストのチートはゲームをフリーズさせることがあります。オフにしてみてください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "지난번에 다음 치트가 켜진 상태에서 게임이 정상적으로 종료되지 않았습니다: %@. 온라인 목록의 치트는 게임을 멈추게 할 수 있습니다. 치트를 꺼 보세요."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Da última vez, o jogo não fechou normalmente enquanto estes cheats estavam ativados: %@. Cheats da lista online podem travar um jogo — tente desativá-los."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "上次开启以下金手指时，游戏未正常关闭：%@。在线列表中的金手指可能导致游戏卡死，请尝试关闭它们。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "上次開啟以下金手指時，遊戲未正常關閉：%@。線上列表中的金手指可能導致遊戲卡死，請嘗試關閉它們。"
+          }
+        }
+      }
+    },
+    "Last time, the game stopped responding while these cheats were on: %@. Cheats from the online list can freeze a game — try turning them off.": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Beim letzten Mal hat das Spiel nicht mehr reagiert, während diese Cheats aktiv waren: %@. Cheats aus der Online-Liste können ein Spiel einfrieren – schalte sie probeweise aus."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La última vez, el juego dejó de responder mientras estaban activados estos trucos: %@. Los trucos de la lista en línea pueden congelar un juego; prueba a desactivarlos."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La dernière fois, le jeu a cessé de répondre alors que ces codes de triche étaient activés : %@. Les codes de la liste en ligne peuvent figer un jeu — essayez de les désactiver."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "L'ultima volta il gioco ha smesso di rispondere mentre questi trucchi erano attivi: %@. I trucchi dell'elenco online possono bloccare un gioco: prova a disattivarli."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "前回、次のチートがオンのときにゲームが応答しなくなりました:%@。オンラインリストのチートはゲームをフリーズさせることがあります。オフにしてみてください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "지난번에 다음 치트가 켜진 상태에서 게임이 응답하지 않았습니다: %@. 온라인 목록의 치트는 게임을 멈추게 할 수 있습니다. 치트를 꺼 보세요."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Da última vez, o jogo parou de responder enquanto estes cheats estavam ativados: %@. Cheats da lista online podem travar um jogo — tente desativá-los."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "上次开启以下金手指时，游戏停止响应：%@。在线列表中的金手指可能导致游戏卡死，请尝试关闭它们。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "上次開啟以下金手指時，遊戲停止回應：%@。線上列表中的金手指可能導致遊戲卡死，請嘗試關閉它們。"
+          }
+        }
+      }
+    },
+    " and %lld more": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": " und %lld weitere"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": " y %lld más"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": " et %lld autres"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": " e altri %lld"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": " ほか%lld件"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": " 외 %lld개"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": " e mais %lld"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": " 及另外 %lld 个"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": " 及另外 %lld 個"
+          }
+        }
+      }
+    },
+    "Turn them off": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ausschalten"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Desactivarlos"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les désactiver"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Disattivali"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "オフにする"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "끄기"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Desativá-los"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "关闭它们"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "關閉它們"
+          }
+        }
+      }
+    },
+    "Open Cheats": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cheats öffnen"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abrir trucos"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ouvrir les codes de triche"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apri trucchi"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "チートを開く"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "치트 열기"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abrir cheats"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "打开金手指"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "打開金手指"
+          }
+        }
+      }
+    },
+    "Keep them": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Behalten"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mantenerlos"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les conserver"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mantienili"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "そのままにする"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "유지"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mantê-los"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "保留"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "保留"
+          }
+        }
+      }
+    },
+    "These codes come from a community list (libretro). Some, especially Game Genie codes that change the game's program, can freeze a game. If a game freezes, turn cheats off one at a time to find the one causing it.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diese Codes stammen aus einer Community-Liste (libretro). Manche, vor allem Game-Genie-Codes, die das Programm des Spiels ändern, können ein Spiel einfrieren. Friert ein Spiel ein, schalte die Cheats einzeln aus, um den verantwortlichen zu finden."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Estos códigos provienen de una lista de la comunidad (libretro). Algunos, sobre todo los códigos Game Genie que cambian el programa del juego, pueden congelar un juego. Si un juego se congela, desactiva los trucos de uno en uno para encontrar el que lo causa."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ces codes proviennent d’une liste communautaire (libretro). Certains, en particulier les codes Game Genie qui modifient le programme du jeu, peuvent figer un jeu. Si un jeu se fige, désactivez les codes un par un pour trouver celui qui en est la cause."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Questi codici provengono da un elenco della community (libretro). Alcuni, soprattutto i codici Game Genie che modificano il programma del gioco, possono bloccare un gioco. Se un gioco si blocca, disattiva i trucchi uno alla volta per trovare quello responsabile."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "これらのコードはコミュニティのリスト（libretro）によるものです。一部のコード、特にゲームのプログラムを書き換えるGame Genieコードは、ゲームをフリーズさせることがあります。ゲームがフリーズしたら、チートを1つずつオフにして原因を探してください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이 코드는 커뮤니티 목록(libretro)에서 가져온 것입니다. 일부 코드, 특히 게임의 프로그램을 바꾸는 Game Genie 코드는 게임을 멈추게 할 수 있습니다. 게임이 멈추면 치트를 하나씩 꺼서 원인을 찾아보세요."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Estes códigos vêm de uma lista da comunidade (libretro). Alguns, principalmente códigos Game Genie que alteram o programa do jogo, podem travar um jogo. Se um jogo travar, desative os cheats um de cada vez para encontrar o responsável."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这些代码来自社区列表（libretro）。部分代码，尤其是会修改游戏程序的 Game Genie 代码，可能导致游戏卡死。如果游戏卡死，请逐个关闭金手指，找出导致问题的那个。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "這些代碼來自社群列表（libretro）。部分代碼，尤其是會修改遊戲程式的 Game Genie 代碼，可能導致遊戲卡死。如果遊戲卡死，請逐一關閉金手指，找出造成問題的那一個。"
+          }
+        }
+      }
     }
   },
   "version": "1.0"
