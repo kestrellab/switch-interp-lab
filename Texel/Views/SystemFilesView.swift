@@ -778,6 +778,8 @@ struct SystemFilesView: View {
                     .font(.footnote).foregroundStyle(.secondary)
             }
             ForEach(leftSystems, id: \.self) { section($0) }
+            // The player's own Wii's NAND backup (Miis, saves, the Mii Channel): WiiSystemBackupView.
+            WiiSystemSection()
             Section {
                 ForEach(SystemFile.allCases.filter { $0.system == .vita }) { row($0) }
                 NavigationLink { VitaSystemSettings() } label: {

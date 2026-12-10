@@ -333,6 +333,10 @@ struct HomeView: View {
                 systemChips
                 if !library.collections.isEmpty { collectionChips }
             }
+            // The Wii's Mii Channel, from the player's own imported NAND (Settings › System files › Wii).
+            if system == .wii && WiiNAND.canOpenMiiChannel {
+                OpenMiiChannelButton(prominent: true).padding(.horizontal, 20)
+            }
 
             if games.isEmpty {
                 Group {
