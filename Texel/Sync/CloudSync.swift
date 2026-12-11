@@ -36,6 +36,8 @@ final class CloudSync {
     private(set) var chosenCloud: Set<String> = []
     /// Cloud games not on this device, as the last sync found them.
     private(set) var cloudGames: [CloudGame] = []
+    /// The name this device writes its sync list under, the same for every connection (Settings.deviceID).
+    private(set) var deviceID: UUID?
     /// iCloud (automatic) on this device: nil until checked.
     private(set) var icloud: ICloudContainer.Status?
     private(set) var checkingICloud = false
@@ -65,6 +67,9 @@ final class CloudSync {
         var chosenCloud: Set<String>?
         var cloudGames: [CloudGame]?
         var lastResult: String?
+        /// This device's name in sync lists, kept when it disconnects and pairs again (the PC and other devices see one
+        /// device, not a new one each time). Set from the first connection's id.
+        var deviceID: UUID?
     }
 
     private static var settingsURL: URL {
@@ -88,6 +93,7 @@ final class CloudSync {
             chosenCloud = saved.chosenCloud ?? []
             cloudGames = saved.cloudGames ?? []
             lastResult = saved.lastResult
+            deviceID = saved.deviceID ?? saved.connection?.id
         } catch { problem = error.localizedDescription }
     }
 
@@ -99,7 +105,7 @@ final class CloudSync {
         try directory.setResourceValues(values)
         let settings = Settings(connection: connection, automatic: automatic, lastSync: lastSync, chooseGames: chooseGames,
                                 chosenGames: chosenGames, chosenCloud: chosenCloud, cloudGames: cloudGames,
-                                lastResult: lastResult)
+                                lastResult: lastResult, deviceID: deviceID)
         try JSONEncoder().encode(settings).write(to: Self.settingsURL, options: .atomic)
     }
 
@@ -251,6 +257,7 @@ final class CloudSync {
     private func connect(_ new: SyncConnection) throws {
         guard connection == nil, work == nil else { throw SyncProblem("Disconnect the current service before choosing another.") }
         connection = new
+        if deviceID == nil { deviceID = new.id }
         lastSync = nil
         lastResult = nil
         do { try persist() } catch { connection = nil; throw error }
@@ -378,7 +385,7 @@ final class CloudSync {
                 if retry { retry = false; schedule() }
             }
             do {
-                let result = try await Self.synchronize(connection, store: library, games: games, skip: skip, allow: allow,
+                let result = try await Self.synchronize(connection, writer: deviceID ?? connection.id, store: library, games: games, skip: skip, allow: allow,
                                                         root: root, device: device, restore: restoreRemoved, choice: choice,
                                                         progress: { text, fraction in
                                                             if let text { self.status = text; WifiProgress.shared.text = text; self.note(text) }
@@ -408,7 +415,7 @@ final class CloudSync {
         }
     }
 
-    private nonisolated static func synchronize(_ connection: SyncConnection, store: LibraryStore, games: [Game],
+    private nonisolated static func synchronize(_ connection: SyncConnection, writer: UUID, store: LibraryStore, games: [Game],
                                                 skip: Set<UUID>, allow: Set<String>?, root: URL, device: String,
                                                 restore: Bool, choice: SyncChoice?,
                                                 progress: @escaping @MainActor (String?, Double?) -> Void,
@@ -432,7 +439,7 @@ final class CloudSync {
         } else { storage = AccountSyncStorage(connection) }
         let disk = try SyncDisk(support: .applicationSupportDirectory, games: root, writer: connection.id)
         let logged = LoggedSyncStorage(storage)
-        let engine = SyncEngine(storage: logged, disk: disk, writer: connection.id, deviceName: device)
+        let engine = SyncEngine(storage: logged, disk: disk, writer: writer, deviceName: device)
         engine.progress.report = progress
         let conflicts = try await engine.run(store: store, games: games, skip: skip, allowDownload: allow,
                                              restoreRemoved: restore, choice: choice, status: status)

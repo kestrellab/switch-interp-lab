@@ -533,9 +533,19 @@ final class SyncEngine {
         try disk.saveJournal()
         var downloads: [String: SyncedGame] = [:]
         var cloudOnly: [CloudGame] = []
+        // Games on this device, checked or not, by console and file name: a cloud game that is one of them (an
+        // earlier sync list of this same device, from before it paired again) is already here.
+        let here = Dictionary(grouping: games.filter { !$0.isDemo }) { $0.system.rawValue + "/" + $0.fileName }
+        func alreadyHere(_ entry: SyncedGame) -> Bool {
+            guard let candidates = here[entry.system + "/" + entry.launch] else { return false }
+            let launchSize = entry.files[entry.launch]?.size
+            let total = entry.files.values.reduce(0) { $0 + $1.size }
+            return candidates.contains { $0.sizeBytes == launchSize || $0.sizeBytes == total }
+        }
         for (key, entry) in library where ids[key] == nil {
             // A console this version can't play (a PC-only one sent from Kestrel Lab on Windows) is left in the cloud.
             if GameSystem(rawValue: entry.system) == nil { continue }
+            if disk.journal.installed[key] == nil && alreadyHere(entry) { continue }
             // A game here that the player left out of sync is still here: never downloaded again beside it.
             if let installed = disk.journal.installed[key], existing.contains(installed), skip.contains(installed) { continue }
             if disk.journal.installed[key] == nil {

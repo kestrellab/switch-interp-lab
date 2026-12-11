@@ -290,7 +290,7 @@ private struct SaveConflictView: View {
                 ForEach(conflict.versions) { version in
                     Button { selected = version } label: {
                         VStack(alignment: .leading, spacing: 4) {
-                            Text(version.deviceName + (version.writer == sync.connection?.id ? " " + "(this device)".localized : ""))
+                            Text(version.deviceName + (version.writer == (sync.deviceID ?? sync.connection?.id) ? " " + "(this device)".localized : ""))
                             Text(version.date.formatted(date: .abbreviated, time: .standard))
                             Text(version.files.isEmpty ? "Deleted".localized : ByteCountFormatter.string(fromByteCount: version.files.values.reduce(0) { $0 + $1.size }, countStyle: .file))
                                 .font(.caption).foregroundStyle(.secondary)
