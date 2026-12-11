@@ -69,6 +69,13 @@ final class GameInput {
     var pointerCalibration: (centerX: Float, centerY: Float, halfWidth: Float, halfHeight: Float) = (0.5, 0.5, 0.5, 0.5)
     /// Set when a controller's right stick should move the pointer (Wii).
     var stickDrivesPointer = false
+    /// Set while the phone aims the Wii pointer (`WiiPhoneMotion.aim`). A finger on the picture or the right stick
+    /// takes the pointer while in use, and the phone takes it back a moment after.
+    var phoneAims = false
+    /// How long (seconds) after the last touch or right-stick move the phone takes the pointer back.
+    private static let manualPointerHold: TimeInterval = 0.6
+    private var touchPointerHeld = false
+    private var manualPointerTime: TimeInterval = 0
     /// The Wii controller the game is played with; decides the on-screen pad and what the menu button presses.
     var wiiController = WiiController.nunchuk
     private let vitaTouch = VitaTouchInput()
@@ -127,7 +134,12 @@ final class GameInput {
             for index in 0..<4 where touched[index] != 0 { axes[index] = Self.axisValue(touched[index]) }
         }
         if stickDrivesPointer && !sticksSwing, abs(axes[2]) > 1500 || abs(axes[3]) > 1500 {
-            setPointer(x: 0.5 + Float(axes[2]) / 65534, y: 0.5 + Float(axes[3]) / 65534, pressed: true)
+            placePointer(x: 0.5 + Float(axes[2]) / 65534, y: 0.5 + Float(axes[3]) / 65534, pressed: true)
+            manualPointerTime = ProcessInfo.processInfo.systemUptime
+        }
+        if phoneAims, !touchPointerHeld, ProcessInfo.processInfo.systemUptime - manualPointerTime > Self.manualPointerHold,
+           let aim = WiiPhoneMotion.shared.aim() {
+            placePointer(x: aim.x, y: aim.y, pressed: true)
         }
         if pulseFrames > 0 {
             bits |= pulseBits
@@ -178,6 +190,13 @@ final class GameInput {
             vitaTouch.setPhone(x: x, y: y, pressed: pressed, rear: false)
             return
         }
+        touchPointerHeld = pressed
+        manualPointerTime = ProcessInfo.processInfo.systemUptime
+        placePointer(x: x, y: y, pressed: pressed)
+    }
+
+    /// The touch, right-stick and phone pointers all land here, through the core's calibration.
+    private func placePointer(x: Float, y: Float, pressed: Bool) {
         let c = pointerCalibration
         pointer = (Self.axisValue((x - c.centerX) / c.halfWidth), Self.axisValue((y - c.centerY) / c.halfHeight), pressed)
     }
@@ -269,6 +288,7 @@ final class GameInput {
         stickLock.withLock { touchAxes = .zero }
         pulseFrames = 0
         pointer = (0, 0, false)
+        touchPointerHeld = false
         gunHeld = false
         gunShotFrames = 0
         gunReloadFrames = 0

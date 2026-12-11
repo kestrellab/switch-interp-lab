@@ -402,11 +402,25 @@ final class EmulatorSession {
 
     @ObservationIgnored private var phoneMotion = false
 
-    func setPhoneMotion(_ enabled: Bool) {
+    /// `aim`: the phone also aims the Wii pointer (`WiiPhoneMotion.aim`), when `enabled`.
+    func setPhoneMotion(_ enabled: Bool, aim: Bool) {
         phoneMotion = enabled
         WiiPhoneMotion.shared.configure(enabled: enabled, paused: phase == .paused)
+        setPhoneAim(aim)
         // Off the main thread (`offMain`): a core stuck in a frame doesn't freeze the pause menu's toggle.
         if let core, input.system == .wii { offMain { _ = self.withCore { self.connectPort(0, core: core) } } }
+    }
+
+    /// Aim with iPhone, while iPhone motion is on. Off, device motion runs only if the core reads the sensors.
+    func setPhoneAim(_ aim: Bool) {
+        let aims = aim && phoneMotion
+        WiiPhoneMotion.shared.setAiming(aims)
+        input.phoneAims = aims
+    }
+
+    /// The phone's attitude now points at the middle of the picture.
+    func recenterPhoneAim() {
+        WiiPhoneMotion.shared.recenter()
     }
 
     func setRearTouch(_ rear: Bool) {

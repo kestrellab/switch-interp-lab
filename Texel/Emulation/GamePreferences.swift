@@ -68,6 +68,8 @@ struct GamePreferences: Codable, Equatable {
     // An unset switch inherits the setting chosen in older versions of Texel.
     var wiiMotionPlus: Bool?
     var wiiPhoneMotion: Bool?
+    /// Aim with iPhone, while iPhone motion is on; nil is on.
+    var wiiPhoneAim: Bool?
     var wiiStickSwing: Bool?
     /// Nil starts the game with the controller `WiiController.suggested(forGameID:)` picks for it.
     var wiiController: WiiController?

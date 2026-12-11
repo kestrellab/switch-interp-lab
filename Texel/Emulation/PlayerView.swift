@@ -214,7 +214,7 @@ struct PlayerView: View {
         // Controller focus follows this order, which matches the menu: settings, restart and exit come right after the
         // game column.
         case resume, musicSource, track, playback, brightness, sound, preferences, restart, exit, quickRewind, save, load, rewind, disc, lynxRotation, tvSwap
-        case translate, ambientGlow, fastForward, sourceLanguage, targetLanguage, rearTouch, wiiController, motionPlus, phoneMotion, stickSwing
+        case translate, ambientGlow, fastForward, sourceLanguage, targetLanguage, rearTouch, wiiController, motionPlus, phoneMotion, phoneAim, recenterAim, stickSwing
         case cheats, manual, controllerLook, skinChoice, touchControls, adjustPicture, resetPicture, screenshot, pictureInPicture, netplay
     }
 
@@ -235,6 +235,8 @@ struct PlayerView: View {
             case .sourceLanguage, .targetLanguage: game.system.supportsTextTranslation && translateGame
             case .rearTouch: game.system == .vita
             case .wiiController, .motionPlus, .phoneMotion, .stickSwing: game.system == .wii
+            case .phoneAim: game.system == .wii && phoneMotion.wrappedValue
+            case .recenterAim: phoneAiming
             case .ambientGlow: game.system.supportsAmbientGlow
             case .pictureInPicture: GamePictureInPicture.deviceSupports
             case .netplay: supportsNetplay
@@ -675,6 +677,19 @@ struct PlayerView: View {
                     .accessibilityValue(fast ? "\(session.speed)×" : "Off")
                     .accessibilityIdentifier("hud.fastForward")
                 }
+                // Aim with iPhone: pointing at the middle of the TV and tapping this lines the pointer up again when it
+                // has drifted.
+                if phoneAiming {
+                    Button(action: recenterPhoneAim) {
+                        Image(systemName: "scope")
+                            .font(.system(size: 15, weight: .bold))
+                            .frame(width: 40, height: 40)
+                            .background(.black.opacity(0.45), in: Circle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Recenter")
+                    .accessibilityIdentifier("hud.recenterAim")
+                }
                 if showMenuButton {
                     Button { toggleMenu() } label: {
                         Image(systemName: "line.3.horizontal")
@@ -882,8 +897,22 @@ struct PlayerView: View {
                 menuToggle(.motionPlus, "Wii MotionPlus", isOn: motionPlus)
                     .onChange(of: motionPlus.wrappedValue) { updateControllerSeats() }
                 menuToggle(.phoneMotion, "iPhone motion · player 1", isOn: phoneMotion)
-                    .onChange(of: phoneMotion.wrappedValue) { session.setPhoneMotion(phoneMotion.wrappedValue) }
-                if phoneMotion.wrappedValue { Text("Hold your phone flat with its top edge pointing toward the TV.").font(.caption) }
+                    .onChange(of: phoneMotion.wrappedValue) { session.setPhoneMotion(phoneMotion.wrappedValue, aim: phoneAim.wrappedValue) }
+                    .onChange(of: phoneAim.wrappedValue) { session.setPhoneAim(phoneAim.wrappedValue) }
+                if phoneMotion.wrappedValue {
+                    if phoneAim.wrappedValue {
+                        HStack(spacing: 6) {
+                            menuToggle(.phoneAim, "Aim with iPhone", isOn: phoneAim)
+                            menuRow(.recenterAim, "Recenter", "scope")
+                        }
+                        .pauseTile(2)
+                        Text("Hold your phone flat with its top edge pointing toward the TV. To line up the pointer, point at the middle of the TV and choose Recenter.")
+                            .font(.caption)
+                    } else {
+                        menuToggle(.phoneAim, "Aim with iPhone", isOn: phoneAim)
+                        Text("Hold your phone flat with its top edge pointing toward the TV.").font(.caption)
+                    }
+                }
                 menuToggle(.stickSwing, "Stick gestures", isOn: stickSwing)
                     .onChange(of: stickSwing.wrappedValue) { session.setSwing(stickSwing.wrappedValue) }
                 if stickSwing.wrappedValue {
@@ -962,6 +991,17 @@ struct PlayerView: View {
 
     private var phoneMotion: Binding<Bool> { wiiSetting(\.wiiPhoneMotion, fallback: defaultPhoneMotion) }
 
+    /// On whenever iPhone motion is, unless the player turned it off for this game (tilt and shake only).
+    private var phoneAim: Binding<Bool> { wiiSetting(\.wiiPhoneAim, fallback: true) }
+
+    /// The phone aims the Wii pointer: Recenter is offered in the menu and on screen.
+    private var phoneAiming: Bool { game.system == .wii && phoneMotion.wrappedValue && phoneAim.wrappedValue }
+
+    private func recenterPhoneAim() {
+        session.recenterPhoneAim()
+        show("Pointer centered")
+    }
+
     private var stickSwing: Binding<Bool> { wiiSetting(\.wiiStickSwing, fallback: defaultStickSwing) }
 
     private var translationEnabled: Binding<Bool> {
@@ -978,6 +1018,7 @@ struct PlayerView: View {
         case .translate: "character.bubble"
         case .motionPlus: "gyroscope"
         case .phoneMotion: "iphone.radiowaves.left.and.right"
+        case .phoneAim: "scope"
         case .stickSwing: "hand.wave"
         case .ambientGlow: "light.max"
         default: "switch.2"
@@ -1078,6 +1119,8 @@ struct PlayerView: View {
         case .skinChoice: PauseLookPicker.step(1, system: game.system, skins: skins, supportsImports: true)
         case .motionPlus: motionPlus.wrappedValue.toggle()
         case .phoneMotion: phoneMotion.wrappedValue.toggle()
+        case .phoneAim: phoneAim.wrappedValue.toggle()
+        case .recenterAim: recenterPhoneAim()
         case .stickSwing: stickSwing.wrappedValue.toggle()
         case .ambientGlow: ambientGlow.toggle()
         case .brightness: break
@@ -1417,7 +1460,7 @@ struct PlayerView: View {
         // Quick rewind keeps the last half minute in memory while playing.
         session.setRewindEnabled(game.system.rewindAvailable)
         applyControllerPreference()
-        session.setPhoneMotion(phoneMotion.wrappedValue && game.system == .wii)
+        session.setPhoneMotion(phoneMotion.wrappedValue && game.system == .wii, aim: phoneAim.wrappedValue)
         session.setSwing(stickSwing.wrappedValue && game.system == .wii)
         ExternalGameDisplay.shared.session = session
         // The Picture in Picture window's play and pause buttons.
