@@ -96,6 +96,16 @@ struct SyncExtras: Codable, Equatable {
     var textures: [String: SyncBlob] = [:]
     var manuals: [String: SyncBlob] = [:]
 
+    init() {}
+
+    /// A kind another device leaves out (Kestrel Lab on Windows lists only BIOS) reads as empty, never as an unreadable catalog.
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        bios = try container.decodeIfPresent([String: SyncBlob].self, forKey: .bios) ?? [:]
+        textures = try container.decodeIfPresent([String: SyncBlob].self, forKey: .textures) ?? [:]
+        manuals = try container.decodeIfPresent([String: SyncBlob].self, forKey: .manuals) ?? [:]
+    }
+
     subscript(kind: SyncExtraKind) -> [String: SyncBlob] {
         get {
             switch kind {

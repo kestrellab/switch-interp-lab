@@ -98,7 +98,14 @@ final class SyncEngine {
                 catalogObjects.append((kind, id, object.name))
                 let file = temp()
                 try await storage.download(object, to: file)
-                let catalog = try JSONDecoder().decode(SyncCatalog.self, from: Data(contentsOf: file))
+                let catalog: SyncCatalog
+                do { catalog = try JSONDecoder().decode(SyncCatalog.self, from: Data(contentsOf: file)) }
+                catch let error as DecodingError {
+                    // Never skipped: files it names could be cleaned away. Name the device so the player knows which to update.
+                    SyncLog.write("unreadable catalog \(object.name): \(error)")
+                    let device = object.name.split(separator: "/").dropFirst().first.map(String.init) ?? object.name
+                    throw SyncProblem(String(format: "Kestrel Lab couldn’t read the sync list from “%@”. Update Kestrel Lab on that device, then sync again.".localized, device))
+                }
                 try catalog.validate(kind: kind, id: id)
                 // A retried Drive creation, or a renamed device's earlier folder, can leave two copies.
                 // The latest generation wins; equal generations must be identical.
