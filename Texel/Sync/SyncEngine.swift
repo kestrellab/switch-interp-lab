@@ -12,6 +12,8 @@ final class SyncEngine {
     private var objects: [String: CloudObject] = [:]
     /// Games in the cloud library that aren't on this device, found by the last run (for choosing which to download).
     private(set) var cloudOnly: [CloudGame] = []
+    /// Problems that didn't stop the sync (a BIOS, pack or manual file that couldn't be sent), for the player.
+    private(set) var warnings: [String] = []
     /// Games and bytes sent or fetched in this pass, for the progress shown while syncing.
     let progress = SyncProgress()
     /// Blob paths by the SHA-256 their name carries (format 2 `… [hash].ext`, or format 1 `rom-<hash>` …).
@@ -320,15 +322,48 @@ final class SyncEngine {
 
     /// BIOS, texture packs and manuals (SyncExtras): lists this device's files of each kind that is on and uploads those
     /// the folder doesn't have yet (the same bytes are stored once). A kind that is off lists nothing.
+    /// Sends each kind's files one by one. A file that can't be sent is left out of the list (with its earlier entry,
+    /// if it had one) and named in `warnings` and the log; the others are still sent and listed.
     private func publishExtras(status: @MainActor (String) -> Void) async throws {
         var extras = SyncExtras()
+        let earlier = own.extras
         for kind in SyncExtraKind.allCases where kind.isOn {
-            let files = try disk.extras(kind)
-            if files.blobs.values.contains(where: { missing($0) }) { await status(String(format: "Uploading %@".localized, kind.title.localized)) }
-            try await upload(files.blobs, urls: files.urls) { path, blob in SyncLayout.extra(kind, path: path, hash: blob.hash) }
-            extras[kind] = files.blobs
+            let files: SyncFiles
+            do { files = try disk.extras(kind) }
+            catch is CancellationError { throw CancellationError() }
+            catch {
+                warn(String(format: "%@ weren't synced: %@".localized, kind.title.localized, error.localizedDescription))
+                if let kept = earlier?[kind] { extras[kind] = kept }
+                continue
+            }
+            let waiting = files.blobs.filter { missing($0.value) }
+            let switchFiles = files.blobs.keys.filter { $0.hasPrefix(SyncExtraKind.switchPrefix) }.count
+            KestrelLog.write("sync extras: \(kind.rawValue) \(files.blobs.count) files (\(switchFiles) Switch), \(waiting.count) to send")
+            if !waiting.isEmpty { await status(String(format: "Uploading %@".localized, kind.title.localized)) }
+            var listed = files.blobs
+            var failed: [String] = []
+            for (path, blob) in files.blobs.sorted(by: { $0.key < $1.key }) {
+                do {
+                    try await upload([path: blob], urls: files.urls) { path, blob in SyncLayout.extra(kind, path: path, hash: blob.hash) }
+                } catch {
+                    try Task.checkCancellation()
+                    KestrelLog.write("sync extras: couldn't send \(path): \(error.localizedDescription)")
+                    failed.append((path as NSString).lastPathComponent + " (" + error.localizedDescription + ")")
+                    listed[path] = earlier?[kind][path]
+                }
+            }
+            if !failed.isEmpty {
+                let shown = failed.prefix(3).joined(separator: ", ") + (failed.count > 3 ? String(format: " and %d more".localized, failed.count - 3) : "")
+                warn(String(format: "Some %@ files weren't synced: %@".localized, kind.title.localized, shown))
+            }
+            extras[kind] = listed
         }
         own.extras = extras.isEmpty ? nil : extras
+    }
+
+    private func warn(_ text: String) {
+        warnings.append(text)
+        KestrelLog.write("sync: " + text)
     }
 
     /// Gets each file of the kinds that are on that another device lists and this one doesn't have. Never replaces a
@@ -574,7 +609,11 @@ final class SyncEngine {
             try disk.saveJournal()
         }
         // BIOS, texture packs and manuals never hold back saves: on a failure the catalog keeps its earlier list.
-        do { try await publishExtras(status: status) } catch { try Task.checkCancellation(); own.extras = original.extras }
+        do { try await publishExtras(status: status) } catch {
+            try Task.checkCancellation()
+            own.extras = original.extras
+            warn(String(format: "BIOS, texture packs and manuals weren't synced: %@".localized, error.localizedDescription))
+        }
         // Format 1 left this device's saves under flat names: into the readable folders before publishing.
         for (key, slots) in own.saves {
             for (slot, revision) in slots where revision.writer == writer {

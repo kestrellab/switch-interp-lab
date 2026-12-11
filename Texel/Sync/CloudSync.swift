@@ -390,6 +390,7 @@ final class CloudSync {
         engine.progress.report = progress
         let conflicts = try await engine.run(store: store, games: games, skip: skip, allowDownload: allow,
                                              restoreRemoved: restore, choice: choice, status: status)
-        return (conflicts, (storage as? ICloudSyncStorage)?.warning, engine.cloudOnly)
+        let warning = ([(storage as? ICloudSyncStorage)?.warning].compactMap { $0 } + engine.warnings).joined(separator: "\n")
+        return (conflicts, warning.isEmpty ? nil : warning, engine.cloudOnly)
     }
 }
