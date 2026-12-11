@@ -2,6 +2,7 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 struct CloudSyncView: View {
+    @State private var extrasRevision = 0
     @Environment(CloudSync.self) private var sync
     @State private var pickFolder = false
     @State private var confirmDisconnect = false
@@ -50,6 +51,19 @@ struct CloudSyncView: View {
                     }
                 } footer: {
                     Text("Automatic sync runs when you open Kestrel Lab, import a game, or finish playing.")
+                }
+                Section {
+                    ForEach(SyncExtraKind.allCases, id: \.self) { kind in
+                        Toggle(kind.title.localized, isOn: Binding(get: { kind.isOn }, set: { on in
+                            UserDefaults.standard.set(on, forKey: kind.settingKey)
+                            extrasRevision += 1
+                        }))
+                    }
+                    .id(extrasRevision)
+                } header: {
+                    Text("Also sync")
+                } footer: {
+                    Text("Your own BIOS and system files, texture packs and manuals, so another device can play straight away. A device gets the files it doesn't have; nothing is replaced or removed. Texture packs can be large.")
                 }
                 if !sync.conflicts.isEmpty {
                     Section("Choose a save version") {

@@ -128,6 +128,8 @@ struct SyncCatalog: Codable, Equatable {
     let writer: UUID
     var games: [String: SyncedGame] = [:]
     var saves: [String: [String: SaveRevision]] = [:]
+    /// BIOS, texture packs and manuals this device has (SyncExtras); nil in older catalogs, which readers skip.
+    var extras: SyncExtras?
     var name: String { "device-\(writer.uuidString).json" }
     var miiCatalogName: String { "wii-miis-\(writer.uuidString).json" }
     var miis: SaveRevision? { saves[SyncSlot.consoleKey]?[SyncSlot.wiiMiis] }
@@ -183,6 +185,7 @@ struct SyncCatalog: Codable, Equatable {
         let games: [String: SyncedGame]
         let saves: [String: [String: SaveRevision]]
         let wiiMiis: SaveRevision?
+        var extras: SyncExtras?
     }
 
     init(writer: UUID) { self.writer = writer }
@@ -194,6 +197,7 @@ struct SyncCatalog: Codable, Equatable {
         writer = wire.writer
         games = wire.games
         saves = wire.saves
+        extras = wire.extras
         if let miis = wire.wiiMiis {
             guard saves[SyncSlot.consoleKey]?[SyncSlot.wiiMiis] == nil else {
                 throw SyncProblem("The cloud library contains duplicate Wii Mii data.")
@@ -206,7 +210,7 @@ struct SyncCatalog: Codable, Equatable {
         var legacySaves = saves
         let miis = legacySaves[SyncSlot.consoleKey]?.removeValue(forKey: SyncSlot.wiiMiis)
         try Wire(format: format, generation: generation, writer: writer, games: games, saves: legacySaves,
-                 wiiMiis: miis).encode(to: encoder)
+                 wiiMiis: miis, extras: extras?.isEmpty == false ? extras : nil).encode(to: encoder)
     }
 
     /// `kind` and `id` come from where the catalog was found (SyncLayout.parseCatalog).
@@ -227,6 +231,7 @@ struct SyncCatalog: Codable, Equatable {
             }
         case .main:
             guard extdata.isEmpty else { throw SyncProblem("The cloud catalog has the wrong device name.") }
+            guard extras?.valid ?? true else { throw SyncProblem("The cloud library lists an invalid BIOS, texture pack or manual.") }
         }
         for (key, game) in games { try game.validate(key: key) }
         for (key, slots) in saves {

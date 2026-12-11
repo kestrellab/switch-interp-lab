@@ -173,15 +173,31 @@ enum SyncLayout {
             + " [" + hash + "]" + ext
     }
 
+    /// A BIOS, texture pack or manual file: `<kind folder>/<its folders>/<name> [<hash>].<ext>`, the folders being the
+    /// same as on the device (console and game folders for packs and manuals).
+    static func extra(_ kind: SyncExtraKind, path: String, hash: String) -> String {
+        let parts = path.split(separator: "/").map { clean(String($0), fallback: "File") }
+        let (stem, ext) = split(String(path.split(separator: "/").last ?? "file"))
+        return ([kind.syncFolder] + parts.dropLast()).joined(separator: "/") + "/" + clean(stem, fallback: "File") + " [" + hash + "]" + ext
+    }
+
+    /// Whether a path is in one of the extras' folders (a device may remove a file there once no catalog names it).
+    static func isExtra(_ basePath: String) -> Bool {
+        SyncExtraKind.allCases.contains { basePath.hasPrefix($0.syncFolder + "/") }
+    }
+
     static let readMeText = """
     Kestrel Lab sync folder
     =======================
 
     Kestrel Lab on your iPhone and PC keeps your games and saves here, so every device can play them.
 
-    Games/    your games, one folder per console
-    Saves/    battery saves and save states, one folder per game
-    Devices/  what each device has (its catalog); each device only writes its own
+    Games/          your games, one folder per console
+    Saves/          battery saves and save states, one folder per game
+    BIOS/           BIOS, firmware and keys you added (Settings › System files)
+    Texture packs/  HD texture packs, when that switch is on in Cloud Sync settings
+    Manuals/        game manuals
+    Devices/        what each device has (its catalog); each device only writes its own
 
     The code in [brackets] at the end of each name is the file's fingerprint (SHA-256): Kestrel Lab finds files by it,
     so you can rename folders or titles, but keep the [code]. Files ending in .part-0, .part-1 … are pieces of a big

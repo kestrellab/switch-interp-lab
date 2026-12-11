@@ -310,6 +310,40 @@ final class SyncEngine {
         return folder
     }
 
+    /// BIOS, texture packs and manuals (SyncExtras): lists this device's files of each kind that is on and uploads those
+    /// the folder doesn't have yet (the same bytes are stored once). A kind that is off lists nothing.
+    private func publishExtras(status: @MainActor (String) -> Void) async throws {
+        var extras = SyncExtras()
+        for kind in SyncExtraKind.allCases where kind.isOn {
+            let files = try disk.extras(kind)
+            if files.blobs.values.contains(where: { missing($0) }) { await status(String(format: "Uploading %@".localized, kind.title.localized)) }
+            try await upload(files.blobs, urls: files.urls) { path, blob in SyncLayout.extra(kind, path: path, hash: blob.hash) }
+            extras[kind] = files.blobs
+        }
+        own.extras = extras.isEmpty ? nil : extras
+    }
+
+    /// Gets each file of the kinds that are on that another device lists and this one doesn't have. Never replaces a
+    /// local file; a file that hasn't arrived in the folder yet waits for the next sync.
+    private func installExtras(status: @MainActor (String) -> Void) async throws {
+        for kind in SyncExtraKind.allCases where kind.isOn {
+            let have = own.extras?[kind] ?? [:]
+            var wanted: [String: SyncBlob] = [:]
+            for catalog in catalogs.values.sorted(by: { $0.writer.uuidString < $1.writer.uuidString }) where catalog.writer != writer {
+                for (path, blob) in catalog.extras?[kind] ?? [:] where have[path] == nil && wanted[path] == nil { wanted[path] = blob }
+            }
+            for (path, blob) in wanted.sorted(by: { $0.key < $1.key }) {
+                try Task.checkCancellation()
+                guard kind.includes(path), locate(blob) != nil,
+                      !fm.fileExists(atPath: kind.localRoot.resolvingSymlinksInPath().appendingPathComponent(path).path) else { continue }
+                await status(String(format: "Downloading %@".localized, (path as NSString).lastPathComponent))
+                let folder = try await download(["file": blob])
+                defer { try? fm.removeItem(at: folder) }
+                try disk.installExtra(kind, path: path, staged: folder.appendingPathComponent("file"))
+            }
+        }
+    }
+
     private func heads(_ key: String, _ slot: String) -> [SaveRevision] {
         let others = catalogs.values.filter { $0.writer != writer }.compactMap { $0.saves[key]?[slot] }
         return SaveRevision.heads(others + [own.saves[key]?[slot]].compactMap { $0 })
@@ -469,6 +503,8 @@ final class SyncEngine {
             disk.journal.extdataGenerations?[writer] = catalog.generation
             try disk.saveJournal()
         }
+        // BIOS, texture packs and manuals never hold back saves: on a failure the catalog keeps its earlier list.
+        do { try await publishExtras(status: status) } catch { try Task.checkCancellation(); own.extras = original.extras }
         // Format 1 left this device's saves under flat names: into the readable folders before publishing.
         for (key, slots) in own.saves {
             for (slot, revision) in slots where revision.writer == writer {
@@ -534,6 +570,7 @@ final class SyncEngine {
                 } else { disk.journal.seen[key, default: [:]][name] = winner }
             }
         }
+        do { try await installExtras(status: status) } catch { try Task.checkCancellation() }
         // Games that arrived in this pass get their play history too.
         do { try await applyPlay(to: store, ids: ids.filter { !installedBefore.contains($0.key) }) } catch { try Task.checkCancellation() }
         disk.finishScan()
@@ -543,11 +580,12 @@ final class SyncEngine {
         func hashes(_ catalog: SyncCatalog) -> Set<String> {
             Set(catalog.saves.values.flatMap { slots in slots.values.flatMap { $0.files.values.map(\.hash) } })
         }
-        var previous = hashes(original)
+        var previous = hashes(original).union(original.extras?.hashes ?? [])
         if let inline = ownInlineMiis { previous.formUnion(inline.files.values.map(\.hash)) }
-        var used = hashes(own)
+        var used = hashes(own).union(own.extras?.hashes ?? [])
         for (id, catalog) in catalogs where id != writer {
             used.formUnion(hashes(catalog))
+            used.formUnion(catalog.extras?.hashes ?? [])
             used.formUnion(catalog.games.values.flatMap { $0.files.values.map(\.hash) })
         }
         for catalog in sidecars.values.map({ $0 }) + extdataCatalogs.values.map({ $0 }) { used.formUnion(hashes(catalog)) }
@@ -555,7 +593,7 @@ final class SyncEngine {
         for object in Array(objects.values) {
             try Task.checkCancellation()
             let base = SyncLayout.base(object.name).base
-            guard let hash = SyncLayout.hash(in: base), retired.contains(hash), SyncLayout.isSave(base),
+            guard let hash = SyncLayout.hash(in: base), retired.contains(hash), SyncLayout.isSave(base) || SyncLayout.isExtra(base),
                   // Format 1 names carry their writer: only this device's own.
                   !SyncLayout.isLegacy(base) || base.contains(writer.uuidString) else { continue }
             try await storage.remove(object)

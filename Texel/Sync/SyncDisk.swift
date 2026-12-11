@@ -53,7 +53,9 @@ final class SyncDisk {
         guard props.isRegularFile == true, props.isSymbolicLink != true, let date = props.contentModificationDate,
               let size = props.fileSize else { throw SyncProblem(String(format: "Cannot sync the file “%@”.".localized, url.lastPathComponent)) }
         // App containers may move between launches. Cache only against a local relative path.
+        let documents = URL.documentsDirectory.path
         let key = url.path.hasPrefix(games.path + "/") ? "G/" + url.path.dropFirst(games.path.count + 1)
+            : url.path.hasPrefix(documents + "/") ? "D/" + url.path.dropFirst(documents.count + 1)
             : "S/" + url.path.dropFirst(support.path.count + 1)
         inspected.insert(key)
         let inode = (try fm.attributesOfItem(atPath: url.path)[.systemFileNumber] as? NSNumber)?.uint64Value ?? 0
@@ -96,6 +98,37 @@ final class SyncDisk {
         }
         try walk(folder, prefix: "")
         return files
+    }
+
+    /// This device's files of one extras kind (SyncExtras), by path relative to the kind's folder. Links are followed
+    /// for the top folder only (the texture-pack folders are links into Documents); anything unreadable is skipped.
+    func extras(_ kind: SyncExtraKind) throws -> SyncFiles {
+        var files = SyncFiles()
+        let root = kind.localRoot.resolvingSymlinksInPath()
+        guard fm.fileExists(atPath: root.path) else { return files }
+        let installed = kind == .bios ? SyncExtraKind.installedBIOSNames() : nil
+        func walk(_ directory: URL, prefix: String, depth: Int) throws {
+            try Task.checkCancellation()
+            guard depth < 8, let items = try? fm.contentsOfDirectory(at: directory, includingPropertiesForKeys: [.isSymbolicLinkKey, .isDirectoryKey],
+                                                                     options: [.skipsHiddenFiles]) else { return }
+            for url in items {
+                let name = prefix + url.lastPathComponent
+                guard let values = try? url.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey]), values.isSymbolicLink != true else { continue }
+                if values.isDirectory == true { try walk(url, prefix: name + "/", depth: depth + 1) }
+                else if kind.includes(name, installed: installed) { try? include(url, as: name, into: &files) }
+            }
+        }
+        try walk(root, prefix: "", depth: 0)
+        return files
+    }
+
+    /// Puts a downloaded extras file in place if this device doesn't have one at that path. Never replaces a file.
+    func installExtra(_ kind: SyncExtraKind, path: String, staged: URL) throws {
+        guard kind.includes(path) else { return }
+        let target = kind.localRoot.resolvingSymlinksInPath().appendingPathComponent(path)
+        guard !fm.fileExists(atPath: target.path) else { return }
+        try fm.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try fm.moveItem(at: staged, to: target)
     }
 
     func rom(_ game: Game) throws -> (SyncedGame, SyncFiles) {

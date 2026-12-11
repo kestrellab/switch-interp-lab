@@ -70,7 +70,7 @@ final class FolderSyncStorage: SyncStorage {
                     guard values.isSymbolicLink != true else { continue }
                     var name = file.lastPathComponent
                     if values.isDirectory == true {
-                        let inside = prefix.isEmpty ? [SyncLayout.devices, SyncLayout.games, SyncLayout.saves].contains(name) : !name.hasPrefix(".")
+                        let inside = prefix.isEmpty ? ([SyncLayout.devices, SyncLayout.games, SyncLayout.saves] + SyncExtraKind.allCases.map(\.syncFolder)).contains(name) : !name.hasPrefix(".")
                         if inside, depth < 8 { try walk(file, prefix: prefix + name + "/", depth: depth + 1) }
                         continue
                     }
