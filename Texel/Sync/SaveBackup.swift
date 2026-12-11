@@ -27,6 +27,8 @@ enum SaveBackup {
         var created: Date
         var includesStates: Bool
         var games: [Entry]
+        /// "Windows" for a backup made by Kestrel Lab on a PC: only its games' battery saves fit this device.
+        var madeOn: String? = nil
     }
 
     struct RestoreResult {
@@ -154,6 +156,9 @@ enum SaveBackup {
                 guard SyncedGame.safePath(relative) else { continue }
                 // Switch saves are matched by owner below, not by folder number.
                 if relative.hasPrefix(switchSaves + "/") { continue }
+                // A PC's backup: its console folders and save states are the PC's own layout; only battery saves fit.
+                if manifest.madeOn == "Windows" && !(relative.hasPrefix("Saves/") && relative.hasSuffix(".sav")
+                                                     && relative.dropFirst(6).contains("/") == false) { continue }
                 var components = relative.split(separator: "/").map(String.init)
                 var unmatched = false
                 for (index, component) in components.enumerated() {
