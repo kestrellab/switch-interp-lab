@@ -122,9 +122,12 @@ targets:
           artwork = {}
           if source.is_file():
               with source.open("rb") as config:
-                  key = plistlib.load(config).get("SteamGridDBKey")
-              if isinstance(key, str) and key:
-                  artwork["SteamGridDBKey"] = key
+                  values = plistlib.load(config)
+              # The artwork key and ScreenScraper's developer login (manual search for everyone); nothing else.
+              for name in ("SteamGridDBKey", "ScreenScraperDevID", "ScreenScraperDevPassword"):
+                  value = values.get(name)
+                  if isinstance(value, str) and value:
+                      artwork[name] = value
           output.write_bytes(plistlib.dumps(artwork))
           PY
     dependencies:
