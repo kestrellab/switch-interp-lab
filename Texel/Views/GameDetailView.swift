@@ -66,9 +66,18 @@ struct GameDetailView: View {
 
     private var game: Game? { library.games.first { $0.id == gameID } }
 
-    /// Which artwork leads the game screen: the wide art, the console's box scan, or tall (portrait) art.
-    @AppStorage("detail.coverStyle") private var coverStyle = ArtKind.wide.rawValue
+    /// Which artwork leads the game screen: Automatic, the wide art, the console's box scan, or tall (portrait) art.
+    /// A choice made before Automatic existed is kept.
+    @AppStorage("detail.coverStyle") private var coverStyle = GameDetailView.automaticCover
+    static let automaticCover = "auto"
     private var coverKind: ArtKind {
+        if coverStyle == Self.automaticCover {
+            // The wide art when the game has a real landscape picture; its box art when it doesn't (as on the PC).
+            guard let game else { return .wide }
+            if let wide = CoverFiles.image(for: game, exactly: .wide), wide.size.height > 0,
+               wide.size.width / wide.size.height >= 1.5 { return .wide }
+            return .box
+        }
         let kind = ArtKind(rawValue: coverStyle) ?? .wide
         return [.wide, .box, .portrait].contains(kind) ? kind : .wide
     }
@@ -774,6 +783,7 @@ struct GameDetailView: View {
             Button { findCover(game) } label: { Label("Find artwork automatically", systemImage: "wand.and.stars") }
             Button { showCoverPicker = true } label: { Label("Choose artwork", systemImage: "square.grid.2x2") }
             Picker(selection: $coverStyle) {
+                Label("Automatic", systemImage: "wand.and.stars").tag(Self.automaticCover)
                 Label("Wide art", systemImage: "rectangle").tag(ArtKind.wide.rawValue)
                 Label("Box art", systemImage: "shippingbox").tag(ArtKind.box.rawValue)
                 Label("Tall art", systemImage: "rectangle.portrait").tag(ArtKind.portrait.rawValue)
@@ -811,11 +821,13 @@ struct GameDetailView: View {
             PadMenuItem(title: "Find artwork automatically".localized, systemImage: "wand.and.stars") { findCover(game) },
             PadMenuItem(title: "Choose artwork".localized, systemImage: "square.grid.2x2") { showCoverPicker = true },
         ]
-        let styles: [(ArtKind, String, String)] = [(.wide, "Wide art", "rectangle"), (.box, "Box art", "shippingbox"),
-                                                   (.portrait, "Tall art", "rectangle.portrait")]
-        for (kind, title, symbol) in styles {
-            items.append(PadMenuItem(title: title.localized, systemImage: symbol, checked: coverKind == kind) {
-                coverStyle = kind.rawValue
+        let styles: [(String, String, String)] = [(Self.automaticCover, "Automatic", "wand.and.stars"),
+                                                  (ArtKind.wide.rawValue, "Wide art", "rectangle"),
+                                                  (ArtKind.box.rawValue, "Box art", "shippingbox"),
+                                                  (ArtKind.portrait.rawValue, "Tall art", "rectangle.portrait")]
+        for (value, title, symbol) in styles {
+            items.append(PadMenuItem(title: title.localized, systemImage: symbol, checked: coverStyle == value) {
+                coverStyle = value
             })
         }
         if game.coverUpdatedAt != nil {
