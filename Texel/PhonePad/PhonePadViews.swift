@@ -87,7 +87,7 @@ struct PhonePadSetupView: View {
         .onChange(of: client.state) { _, state in
             if state == .connecting || state == .connected { showPad = true }
         }
-        .fullScreenCover(isPresented: $showPad) { PhonePadView() }
+        .fullScreenCover(isPresented: $showPad) { Group { PhonePadView() }.texelEnvironment() }
     }
 }
 
@@ -129,13 +129,17 @@ private struct QRScanner: UIViewControllerRepresentable {
 /// shoulders, triggers, Select, Start and the Kestrel button (the PC's pause menu). Made for the phone held sideways.
 struct PhonePadView: View {
     @Environment(\.dismiss) private var dismiss
+    @Environment(SkinStore.self) private var skins
+    @Environment(TouchLayoutStore.self) private var touchLayouts
     private var client: PhonePadClient { PhonePadClient.shared }
 
     var body: some View {
         GeometryReader { geo in
             ZStack {
                 AuroraBackground(intensity: 0.55)
-                if geo.size.width < geo.size.height {
+                if let system = client.system, client.state == .connected {
+                    consoleControls(system, size: geo.size)
+                } else if geo.size.width < geo.size.height {
                     turnSideways
                 } else {
                     pad(geo.size)
@@ -149,6 +153,32 @@ struct PhonePadView: View {
             if case .failed = state { dismiss() }
             if state == .idle { dismiss() }
         }
+    }
+
+    /// The PC is playing a game: the same touch controls that console gets when its game plays on this phone (the
+    /// chosen skin, overlay and button layout), with a card about the PC where the game picture would be.
+    private func consoleControls(_ system: GameSystem, size: CGSize) -> some View {
+        let overlay = skins.display(for: system) == .overlay
+        return BuiltInPlayArea(size: size, system: system, style: skins.builtIn(for: system), input: client.touchInput,
+                               showsPad: true, overlayOpacity: overlay ? skins.opacity(for: system) : nil,
+                               layout: touchLayouts.layout(for: system, overlay: overlay),
+                               menu: { client.tapGuide() }) { screen in
+            pcScreen(system).frame(width: screen.width, height: screen.height)
+        }
+        .id(system)
+    }
+
+    /// Where the game picture would be: which PC, which player, the console, Motion and Disconnect.
+    private func pcScreen(_ system: GameSystem) -> some View {
+        VStack(spacing: 10) {
+            TexelMark().frame(width: 40, height: 40)
+            Text("Playing on \(client.pcName)").font(Theme.display(17)).lineLimit(1)
+            Text(system.name).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+            header
+        }
+        .padding(18)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(.black.opacity(0.25))
     }
 
     private var connecting: some View {

@@ -48,6 +48,13 @@ final class PhonePadClient {
     private var sticks = (lx: 0, ly: 0, rx: 0, ry: 0)
     private var triggers = (lt: 0, rt: 0)
 
+    /// While the PC plays a game, the phone shows that console's own touch controls (the same skin and layout as when
+    /// the game plays on the phone). They press buttons on this, as they would for a game here; 60 times a second
+    /// it is read and sent on, mapped by position.
+    let touchInput = GameInput()
+    private var touchTimer: Timer?
+    private var touchButtons: UInt32 = 0
+
     private var browser: NWBrowser?
     private var task: URLSessionWebSocketTask?
     private let session = URLSession(configuration: .ephemeral)
@@ -146,6 +153,10 @@ final class PhonePadClient {
     private func close() {
         keepAlive?.invalidate()
         keepAlive = nil
+        touchTimer?.invalidate()
+        touchTimer = nil
+        touchInput.touchBits = 0
+        touchButtons = 0
         task?.cancel(with: .goingAway, reason: nil)
         task = nil
         motion.stopDeviceMotionUpdates()
@@ -181,11 +192,24 @@ final class PhonePadClient {
         switch kind {
         case "welcome":
             player = message["player"] as? Int ?? player
-            system = (message["system"] as? String).flatMap(GameSystem.init(rawValue:))
+            let next = (message["system"] as? String).flatMap(GameSystem.init(rawValue:))
+            if next != system {
+                system = next
+                // A different console: nothing stays held from the last one's controls.
+                touchInput.touchBits = 0
+                touchInput.setTouchStick(0, x: 0, y: 0)
+                touchInput.setTouchStick(1, x: 0, y: 0)
+                if let next { touchInput.system = next }
+                buttons = 0
+                sticks = (0, 0, 0, 0)
+                triggers = (0, 0)
+                sendPad()
+            }
             if state != .connected {
                 state = .connected
                 UIApplication.shared.isIdleTimerDisabled = true
                 startKeepAlive()
+                startTouchReading()
                 updateMotion()
                 sendPad()
             }
@@ -210,6 +234,45 @@ final class PhonePadClient {
     }
 
     // MARK: Input
+
+    /// The Kestrel button: a short press of Guide, which opens the PC's pause menu.
+    func tapGuide() {
+        set(.guide, true)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) { self.set(.guide, false) }
+    }
+
+    /// Libretro's joypad buttons from the console touch controls, to the PC's positional buttons: libretro B is the
+    /// bottom face button, A the right, Y the left and X the top, as on an SNES.
+    private static let touchMap: [(RetroPad, Bit)] = [
+        (.b, .a), (.a, .b), (.y, .x), (.x, .y), (.select, .back), (.start, .start), (.l3, .l3), (.r3, .r3),
+        (.l, .lb), (.r, .rb), (.up, .up), (.down, .down), (.left, .left), (.right, .right),
+    ]
+
+    private func startTouchReading() {
+        touchTimer?.invalidate()
+        touchTimer = Timer.scheduledTimer(withTimeInterval: 1 / 60, repeats: true) { _ in
+            Task { @MainActor in PhonePadClient.shared.readTouchControls() }
+        }
+    }
+
+    private func readTouchControls() {
+        guard state == .connected, system != nil else { return }
+        let held = touchInput.touchBits
+        var next: UInt32 = 0
+        for (pad, bit) in Self.touchMap where held & pad.bit != 0 { next |= UInt32(1) << UInt32(bit.rawValue) }
+        let stick = touchInput.touchStickValues
+        let lt = held & RetroPad.l2.bit != 0 ? 32767 : 0, rt = held & RetroPad.r2.bit != 0 ? 32767 : 0
+        let axes = (Self.axis(Double(stick[0])), Self.axis(Double(stick[1])), Self.axis(Double(stick[2])), Self.axis(Double(stick[3])))
+        // The Kestrel button's Guide press is kept apart from the touch controls.
+        let combined = next | (buttons & (UInt32(1) << UInt32(Bit.guide.rawValue)))
+        let moved = axes.0 != sticks.lx || axes.1 != sticks.ly || axes.2 != sticks.rx || axes.3 != sticks.ry
+        guard combined != buttons || moved || lt != triggers.lt || rt != triggers.rt else { return }
+        touchButtons = next
+        buttons = combined
+        sticks = axes
+        triggers = (lt, rt)
+        sendPad()
+    }
 
     func set(_ bit: Bit, _ down: Bool) {
         let mask = UInt32(1) << UInt32(bit.rawValue)
