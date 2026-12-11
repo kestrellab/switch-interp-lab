@@ -210,11 +210,27 @@ struct CloudSyncView: View {
 private struct ChooseSyncGamesView: View {
     @Environment(CloudSync.self) private var sync
     @Environment(LibraryStore.self) private var library
+    @State private var query = ""
+
+    /// Whether a game's title or console name has the search text (everything, with no search).
+    private func matches(_ title: String, _ system: String) -> Bool {
+        let text = query.trimmingCharacters(in: .whitespaces)
+        return text.isEmpty || title.localizedCaseInsensitiveContains(text) || system.localizedCaseInsensitiveContains(text)
+    }
+
+    private var localGames: [Game] {
+        library.games.filter { !$0.isDemo && matches($0.title, $0.system.name) }
+            .sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
+    }
+
+    private var cloudGames: [CloudGame] {
+        sync.cloudGames.filter { matches($0.title, GameSystem(rawValue: $0.system)?.name ?? $0.system) }
+    }
 
     var body: some View {
         Form {
             Section {
-                ForEach(library.games.filter { !$0.isDemo }.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }) { game in
+                ForEach(localGames) { game in
                     Toggle(isOn: Binding(get: { sync.chosenGames.contains(game.id) }, set: { sync.setChosen(game.id, $0) })) {
                         VStack(alignment: .leading) {
                             Text(game.title)
@@ -227,9 +243,9 @@ private struct ChooseSyncGamesView: View {
             } footer: {
                 Text("Picked games are sent to your other devices, and their saves sync.")
             }
-            if !sync.cloudGames.isEmpty {
+            if !cloudGames.isEmpty {
                 Section {
-                    ForEach(sync.cloudGames) { game in
+                    ForEach(cloudGames) { game in
                         Toggle(isOn: Binding(get: { sync.chosenCloud.contains(game.key) }, set: { sync.setChosenCloud(game.key, $0) })) {
                             VStack(alignment: .leading) {
                                 Text(game.title)
@@ -245,16 +261,18 @@ private struct ChooseSyncGamesView: View {
                 }
             }
             Section {
-                Button("Pick all") {
-                    library.games.forEach { sync.setChosen($0.id, true) }
-                    sync.cloudGames.forEach { sync.setChosenCloud($0.key, true) }
+                // With a search, only the games it shows.
+                Button(query.isEmpty ? "Pick all" : "Pick these") {
+                    localGames.forEach { sync.setChosen($0.id, true) }
+                    cloudGames.forEach { sync.setChosenCloud($0.key, true) }
                 }
-                Button("Pick none") {
-                    library.games.forEach { sync.setChosen($0.id, false) }
-                    sync.cloudGames.forEach { sync.setChosenCloud($0.key, false) }
+                Button(query.isEmpty ? "Pick none" : "Unpick these") {
+                    localGames.forEach { sync.setChosen($0.id, false) }
+                    cloudGames.forEach { sync.setChosenCloud($0.key, false) }
                 }
             }
         }
+        .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search games")
         .navigationTitle("Games to sync")
         .onDisappear { sync.syncNow() }
     }
