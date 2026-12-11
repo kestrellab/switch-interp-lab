@@ -29,10 +29,23 @@ struct HomeView: View {
 
     /// The game in the spotlight: the one last tapped on the shelf, or else the last one played.
     @State private var focusedID: UUID?
+    /// The page the spotlight carousel shows (follows swipes; set with the shelf).
+    @State private var carouselID: UUID?
+
+    /// The carousel's games: the recent ones, with a game picked on the shelf added in front when it isn't one of them.
+    private var spotlightGames: [Game] {
+        var recent = library.quickPlayGames(in: system, limit: 10)
+        if recent.isEmpty, let first = games.first ?? library.games.first { recent = [first] }
+        if let focusedID, !recent.contains(where: { $0.id == focusedID }),
+           let picked = library.games.first(where: { $0.id == focusedID }) {
+            recent.insert(picked, at: 0)
+        }
+        return recent
+    }
 
     private var focusedGame: Game? {
         if let focusedID, let game = library.games.first(where: { $0.id == focusedID }) { return game }
-        return library.quickPlayGames(in: system).first ?? games.first ?? library.games.first
+        return spotlightGames.first
     }
 
     private var sort: LibrarySort { LibrarySort(rawValue: sortRaw) ?? .title }
@@ -177,60 +190,127 @@ struct HomeView: View {
 
     // MARK: Spotlight
 
-    /// The top (or, in landscape, the left): the spotlit game and the console dock.
+    /// The top (or, in landscape, the left): the spotlight carousel and the console dock.
+    @ViewBuilder
     private func stagePanel(wide: Bool) -> some View {
-        VStack(alignment: .leading, spacing: wide ? 14 : 16) {
-            if let game = focusedGame {
-                stage(game, wide: wide)
-                    .id(game.id)
-                    .transition(.asymmetric(insertion: .opacity.combined(with: .scale(scale: 0.97)), removal: .opacity))
-            }
+        let content = VStack(alignment: .leading, spacing: wide ? 10 : 12) {
+            spotlightCarousel(wide: wide)
             consoleDock
-            if wide { Spacer(minLength: 0) }
         }
-        .padding(.top, wide ? 4 : 6)
-        .padding(.bottom, wide ? 12 : 10)
-        .animation(.spring(response: 0.38, dampingFraction: 0.86), value: focusedGame?.id)
+        .padding(.top, wide ? 2 : 4)
+        .padding(.bottom, wide ? 12 : 6)
+        if wide {
+            // Short landscape screens: the panel scrolls rather than squeezing the spotlight.
+            ScrollView { content }.scrollIndicators(.hidden).scrollBounceBehavior(.basedOnSize)
+        } else {
+            content
+        }
+    }
+
+    /// Recent games, one per page: swipe sideways for the next. The page in front is the spotlit game, and the whole
+    /// screen (backdrop and Play) follows it.
+    private func spotlightCarousel(wide: Bool) -> some View {
+        let picks = spotlightGames
+        let current = carouselID ?? focusedGame?.id
+        let played = focusedGame?.lastPlayedAt != nil
+        let recentIDs = Set(library.quickPlayGames(in: system, limit: 10).map(\.id))
+        let pickedOffShelf = focusedGame.map { !recentIDs.contains($0.id) } ?? false
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .center, spacing: 10) {
+                Text((pickedOffShelf ? "Selected" : played ? "Jump back in" : "Quick play").localized.uppercased())
+                    .font(.system(size: 12, weight: .heavy, design: .rounded)).tracking(1.6)
+                    .foregroundStyle(.white.opacity(0.72))
+                    .contentTransition(.opacity)
+                Spacer(minLength: 0)
+                if picks.count > 1 { pageDots(picks, current: current) }
+            }
+            .padding(.horizontal, 20)
+            .accessibilityAddTraits(.isHeader)
+
+            ScrollView(.horizontal) {
+                LazyHStack(alignment: .bottom, spacing: 0) {
+                    ForEach(picks) { game in
+                        stage(game, wide: wide)
+                            .containerRelativeFrame(.horizontal)
+                            .scrollTransition(.interactive, axis: .horizontal) { content, phase in
+                                content
+                                    .opacity(phase.isIdentity ? 1 : 0.25)
+                                    .scaleEffect(phase.isIdentity || reduceMotion ? 1 : 0.94)
+                                    .offset(x: reduceMotion ? 0 : phase.value * -36)
+                            }
+                    }
+                }
+                .scrollTargetLayout()
+            }
+            .scrollTargetBehavior(.paging)
+            .scrollPosition(id: $carouselID)
+            .scrollIndicators(.hidden)
+            .scrollClipDisabled()
+            .accessibilityIdentifier("quickPlayShelf")
+            .onChange(of: carouselID) { _, id in
+                guard let id, id != focusedID else { return }
+                withAnimation(.easeInOut(duration: 0.35)) { focusedID = id }
+            }
+            .onChange(of: system) {
+                focusedID = nil
+                carouselID = nil
+            }
+            .sensoryFeedback(.selection, trigger: carouselID)
+        }
+    }
+
+    private func pageDots(_ picks: [Game], current: UUID?) -> some View {
+        HStack(spacing: 5) {
+            ForEach(picks) { game in
+                let on = game.id == current
+                Capsule()
+                    .fill(on ? AnyShapeStyle(Theme.brand) : AnyShapeStyle(.white.opacity(0.28)))
+                    .frame(width: on ? 18 : 6, height: 6)
+                    .onTapGesture { withAnimation(.snappy) { carouselID = game.id } }
+            }
+        }
+        .animation(.spring(response: 0.3, dampingFraction: 0.8), value: current)
+        .accessibilityHidden(true)
     }
 
     private func stage(_ game: Game, wide: Bool) -> some View {
-        let coverWidth: CGFloat = wide ? 112 : 124
+        let coverWidth: CGFloat = wide ? 110 : 122
         let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
-        return HStack(alignment: .bottom, spacing: 16) {
+        return HStack(alignment: .bottom, spacing: 18) {
             Button { app.selectedGame = game } label: {
                 GameArtwork(game: game, showsTitle: false, art: .portrait, isMixedGrid: true)
                     .aspectRatio(ArtKind.portrait.aspectRatio(), contentMode: .fit)
                     .frame(width: coverWidth)
                     .clipShape(shape)
-                    .overlay { shape.strokeBorder(LinearGradient(colors: [.white.opacity(0.5), .white.opacity(0.08)],
+                    // A glossy sheen and a lit edge, like a real case catching the light.
+                    .overlay {
+                        LinearGradient(colors: [.white.opacity(0.22), .clear, .clear], startPoint: .topLeading, endPoint: .center)
+                            .clipShape(shape)
+                            .allowsHitTesting(false)
+                    }
+                    .overlay { shape.strokeBorder(LinearGradient(colors: [.white.opacity(0.55), .white.opacity(0.06)],
                                                                  startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 1) }
-                    .shadow(color: Theme.violet.opacity(0.55), radius: 22, x: -4, y: 10)
-                    .rotation3DEffect(.degrees(9), axis: (x: 0, y: 1, z: 0), anchor: .leading, perspective: 0.7)
+                    .shadow(color: .black.opacity(0.45), radius: 10, y: 8)
+                    .shadow(color: Theme.violet.opacity(0.5), radius: 26, x: -4, y: 12)
+                    .rotation3DEffect(.degrees(reduceMotion ? 0 : 8), axis: (x: 0, y: 1, z: 0), anchor: .leading, perspective: 0.7)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(PressableStyle())
             .accessibilityLabel("Open \(game.displayTitle)")
             .task { library.prepareGridArt(for: game, preferring: .portrait) }
             .task { library.prepareGridArt(for: game, preferring: .wide) }
 
-            VStack(alignment: .leading, spacing: 7) {
+            VStack(alignment: .leading, spacing: 6) {
                 Text(game.system.name.uppercased())
                     .font(.system(size: 11, weight: .heavy, design: .rounded)).tracking(1.4)
                     .foregroundStyle(Theme.v)
                     .lineLimit(1)
                 Text(game.displayTitle)
                     .font(Theme.display(wide ? 21 : 23))
-                    .lineLimit(3)
-                    .minimumScaleFactor(0.75)
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.7)
                     .fixedSize(horizontal: false, vertical: true)
-                Group {
-                    if let played = game.lastPlayedAt {
-                        Text("Played \(played.formatted(.relative(presentation: .named)))")
-                    } else {
-                        Text("Not played yet")
-                    }
-                }
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(.white.opacity(0.65))
+                    .shadow(color: .black.opacity(0.35), radius: 6, y: 2)
+                factsLine(game)
                 HStack(spacing: 10) {
                     Button {
                         PlayRequest.request(game.id)
@@ -242,20 +322,42 @@ struct HomeView: View {
                             .padding(.horizontal, 20)
                             .frame(height: 44)
                             .background(Theme.brand, in: Capsule())
+                            .overlay { Capsule().strokeBorder(.white.opacity(0.35), lineWidth: 0.8) }
                             .shadow(color: Theme.u.opacity(0.6), radius: 12, y: 4)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(PressableStyle())
                     .accessibilityIdentifier("spotlight.play")
                     stageButton("info", label: "Game page") { app.selectedGame = game }
                     stageButton(game.isFavorite ? "star.fill" : "star", label: game.isFavorite ? "Remove favorite" : "Favorite") {
                         library.toggleFavorite(game)
                     }
+                    .sensoryFeedback(.impact(weight: .light), trigger: game.isFavorite)
                 }
-                .padding(.top, 2)
+                .padding(.top, 4)
             }
             Spacer(minLength: 0)
         }
         .padding(.horizontal, 20)
+        .padding(.vertical, 6)
+        .id(game.id)
+    }
+
+    /// One quiet line under the title: when it was last played, then year, genre and play time where known.
+    private func factsLine(_ game: Game) -> some View {
+        var parts: [String] = []
+        if let played = game.lastPlayedAt {
+            parts.append(played.formatted(.relative(presentation: .named)).capitalizedFirst)
+        } else {
+            parts.append("Not played yet".localized)
+        }
+        if let year = game.releaseYear { parts.append(String(year)) }
+        if let genre = game.genre, !genre.isEmpty { parts.append(genre) }
+        let hours = game.totalPlaySeconds / 3600
+        if hours >= 1 { parts.append(String(format: "%.0f h".localized, hours)) }
+        return Text(parts.joined(separator: "  ·  "))
+            .font(.caption.weight(.semibold))
+            .foregroundStyle(.white.opacity(0.66))
+            .lineLimit(1)
     }
 
     private func stageButton(_ symbol: String, label: String, action: @escaping () -> Void) -> some View {
@@ -263,10 +365,11 @@ struct HomeView: View {
             Image(systemName: symbol)
                 .font(.system(size: 16, weight: .bold))
                 .foregroundStyle(.white)
+                .contentTransition(.symbolEffect(.replace))
                 .frame(width: 44, height: 44)
                 .glassCard(cornerRadius: 22)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressableStyle())
         .accessibilityLabel(label.localized)
     }
 
@@ -326,11 +429,21 @@ struct HomeView: View {
             VStack(alignment: .leading, spacing: 12) {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Text((system?.name ?? "All games").localized).font(Theme.display(19))
-                    Text("\(games.count)").font(Theme.mono(13, weight: .semibold)).foregroundStyle(.secondary)
+                        .contentTransition(.opacity)
+                    Text("\(games.count)")
+                        .font(Theme.mono(12, weight: .bold))
+                        .foregroundStyle(.white.opacity(0.8))
+                        .padding(.horizontal, 7).frame(height: 20)
+                        .background(.white.opacity(0.1), in: Capsule())
+                        .contentTransition(.numericText())
                     Spacer(minLength: 0)
+                    Text(sort.label.localized)
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.white.opacity(0.5))
                     organizeMenu
                 }
                 .lineLimit(1)
+                .animation(.snappy, value: system)
                 if !library.collections.isEmpty { collectionChips.padding(.horizontal, -20) }
                 if system == .wii && WiiNAND.canOpenMiiChannel { OpenMiiChannelButton(prominent: true) }
                 if games.isEmpty {
@@ -351,8 +464,12 @@ struct HomeView: View {
             .padding(.top, 6)
             .padding(.bottom, 40)
         }
-        .softScrollEdges()
-        .scrollClipDisabled(false)
+        // The covers dissolve into the spotlight above instead of being cut off at a hard edge.
+        .mask {
+            LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: wide ? 0.04 : 0.05),
+                                   .init(color: .black, location: 1)], startPoint: .top, endPoint: .bottom)
+                .ignoresSafeArea(edges: .bottom)
+        }
     }
 
     private func coverShelf(wide: Bool) -> some View {
@@ -365,16 +482,29 @@ struct HomeView: View {
             ForEach(games) { game in
                 let lit = game.id == spot
                 Button {
-                    if lit { app.selectedGame = game } else { withAnimation(.snappy(duration: 0.3)) { focusedID = game.id } }
+                    if lit {
+                        app.selectedGame = game
+                    } else {
+                        withAnimation(.snappy(duration: 0.35)) {
+                            focusedID = game.id
+                            carouselID = game.id
+                        }
+                    }
                 } label: {
                     GameArtwork(game: game, showsTitle: system != nil && !hideNames, art: kind, isMixedGrid: system == nil)
                         .aspectRatio(aspect, contentMode: .fit)
                         .clipShape(shape)
                         .overlay { shape.strokeBorder(.white.opacity(lit ? 0 : 0.12), lineWidth: 0.5) }
+                        .shadow(color: .black.opacity(0.35), radius: 6, y: 4)
                         .focusRing(lit, cornerRadius: 12, scale: 1.05, lineWidth: 3)
                         .contentShape(Rectangle())
+                        .scrollTransition(.animated(.easeOut(duration: 0.2))) { content, phase in
+                            content
+                                .opacity(phase.isIdentity ? 1 : 0.4)
+                                .scaleEffect(phase.isIdentity || reduceMotion ? 1 : 0.92)
+                        }
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(PressableStyle())
                 .accessibilityLabel("\(game.displayTitle), \(game.system.name)")
                 .accessibilityHint(lit ? "Opens the game" : "Shows the game in the spotlight")
                 .task(id: kind) { if system == nil { library.prepareGridArt(for: game, preferring: kind) } }
@@ -781,4 +911,18 @@ struct SpotlightBackdrop: View {
         .allowsHitTesting(false)
         .accessibilityHidden(true)
     }
+}
+
+/// Buttons that give a little under the finger: a quick press-in and spring back.
+struct PressableStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed ? 0.95 : 1)
+            .brightness(configuration.isPressed ? -0.04 : 0)
+            .animation(.spring(response: 0.25, dampingFraction: 0.7), value: configuration.isPressed)
+    }
+}
+
+private extension String {
+    var capitalizedFirst: String { prefix(1).capitalized + dropFirst() }
 }

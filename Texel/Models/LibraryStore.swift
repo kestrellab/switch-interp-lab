@@ -72,7 +72,7 @@ final class LibraryStore {
     }
 
     /// Play history leads the shelf. Unplayed favorites and recent imports fill any open places.
-    func quickPlayGames(in system: GameSystem? = nil) -> [Game] {
+    func quickPlayGames(in system: GameSystem? = nil, limit: Int = 6) -> [Game] {
         let ranked = games.filter { system == nil || $0.system == system }.sorted { left, right in
             if left.lastPlayedAt != right.lastPlayedAt {
                 return (left.lastPlayedAt ?? .distantPast) > (right.lastPlayedAt ?? .distantPast)
@@ -81,7 +81,7 @@ final class LibraryStore {
             if left.addedAt != right.addedAt { return left.addedAt > right.addedAt }
             return left.displayTitle.localizedStandardCompare(right.displayTitle) == .orderedAscending
         }
-        return Array(ranked.prefix(6))
+        return Array(ranked.prefix(limit))
     }
 
     func games(in system: GameSystem?, matching query: String = "", sort: LibrarySort = .title,
