@@ -44,10 +44,10 @@ enum SwitchGraphics {
         }
     }
 
-    /// Kestrel Lab test switches for Hogwarts Legacy's black blocks (MeloNX patches 0051 and 0053,
+    /// Kestrel Lab test switches for Hogwarts Legacy's black blocks (MeloNX patches 0051, 0053 and 0055,
     /// KESTREL_SWITCH_GFX_TEST): A-H and K are candidate fixes; I, J, L-P switch one kind of GPU work off (or fake its
-    /// result) so the owner can see which one makes the blocks. Per game only, no Settings default. Empty is none,
-    /// today's behaviour.
+    /// result) so the owner can see which one makes the blocks; Q-S give textures the engine can't find a fixed colour
+    /// instead of black. Per game only, no Settings default. Empty is none, today's behaviour.
     static let gfxTests: [(id: String, title: String, detail: String)] = [
         ("A", "A: 3D fog clamp", "Stores into 16-bit 3D images: infinity becomes the largest value."),
         ("B", "B: 3D fog NaN to 0", "Stores into 16-bit 3D images: NaN becomes 0."),
@@ -66,6 +66,9 @@ enum SwitchGraphics {
         ("N", "N: skip missing-texture shaders", "Skips work whose shaders read a texture the engine can't find. Look for: blocks gone or changed; parts of the scene may vanish."),
         ("O", "O: no 3D fog", "Every 3D texture reads as empty (no fog). Look for: blocks gone. Colours may go wrong or black."),
         ("P", "P: white 3D textures", "Every 3D texture reads as white. Look for: blocks turn white or vanish. The picture may wash out."),
+        ("Q", "Q: missing textures white", "Textures the engine can't find read as white, not black. Look for: blocks gone or turned light; lighting may look flat or too bright."),
+        ("R", "R: missing 3D textures white", "Only 3D textures the engine can't find (fog, light volumes) read as white. Look for: blocks gone or turned light."),
+        ("S", "S: missing textures clear", "Textures the engine can't find read as empty but opaque (black, alpha 1). Look for: blocks gone or changed."),
         ("A,B", "A+B", "Both 3D fog fixes."),
         ("A,B,D,E,F", "A+B+D+E+F", "Every test except C and G."),
     ]

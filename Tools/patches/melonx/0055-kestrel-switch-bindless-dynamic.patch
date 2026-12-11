@@ -1,0 +1,396 @@
+Kestrel: run-time bindless handles read the whole texture pool, and bisection letters Q, R, S (test 11)
+
+Test 10's log shows that the bindless sampled reads still read as 0 (36 texture3D, 12 texture2D and 24 textureCube,
+"Failed to find handle source for bindless access") get their handle at run time: a texture id loaded from a storage
+buffer, joined by OR with a sampler word from a constant buffer, e.g.
+  Or(Load.StorageBuffer(0x3, 0x0, ShiftRightU32(ShiftLeft(Load.StorageBuffer(0x2, 0x0, ..), 0x3), 0x2)), cb2[0x568])
+  Or(Load.StorageBuffer(0x5, 0x0, ShiftRightU32(ShiftLeft(And(TextureSample(..), 0xffff), 0x3), 0x2)), cb2[0x578])
+and phis mixing such values. No constant buffer word holds the texture id, so no fixed texture can be bound.
+
+Upstream (Ryubing, December 2026; BindlessElimination is the same as MeloNX's) handles run-time handles with
+GenerateBindlessAccess (Ryujinx #6721, #6853): the texture and sampler pools are bound as descriptor arrays and indexed
+in the shader by (handle & 0xFFFFF) and (handle >> 20). IsBindlessAccessAllowed only takes a handle that is itself a
+constant buffer word or a shader input or storage buffer load, or a phi whose inputs are; these handles are an OR of a
+load and a constant buffer word (the shifts are inside the load's address and do not matter), so they are refused.
+
+New (BindlessElimination.Kestrel0055.cs), run only where TryConvertBindless, GenerateBindlessAccess and 0054 all failed
+(the read would be removed and read 0), for sampled reads and queries only (no images): a handle made of storage
+buffer or input loads, constant buffer words and constants, joined by OR, XOR or IADD, masked or shifted by constants,
+through copies, phis (loop back edges allowed) and selects, with at least one load, goes to GenerateBindlessAccess
+unchanged. This is the same whole-pool access test G (0051) forced on every unresolved sampled read, so its GPU-thread
+cost (the pool array is rebuilt when the pool changes) now applies to these shaders only. On by default; letters N, Q,
+R and S turn it off so they act on the same reads as in test 10. Log, first 20 distinct: "Kestrel (0055): bindless
+<type> read with a run-time handle reads the whole texture pool: <expression>".
+
+Graphics test letters (KESTREL_SWITCH_GFX_TEST), for sampled reads with no handle source (queries keep 0):
+  Q  each returns (1, 1, 1, 1)
+  R  each texture3D one returns (1, 1, 1, 1); 2D and cube stay 0
+  S  each returns (0, 0, 0, 1) (with R: 3D white, the others (0, 0, 0, 1))
+CodeGenVersion 7360 -> 7361. Core label "hogwarts-sky test 11".
+diff --git a/src/Ryujinx.Common/KestrelGfxTest.cs b/src/Ryujinx.Common/KestrelGfxTest.cs
+index f629fb0..9338f32 100644
+--- a/src/Ryujinx.Common/KestrelGfxTest.cs
++++ b/src/Ryujinx.Common/KestrelGfxTest.cs
+@@ -25,13 +25,19 @@ namespace Ryujinx.Common
+     ///   N  draws and dispatches whose shaders had a bindless sampled read with no handle source are skipped
+     ///   O  every 3D texture sample returns (0, 0, 0, 1)
+     ///   P  every 3D texture sample returns (1, 1, 1, 1)
++    /// Kestrel Lab (0055), test 11: what the reads with no handle source should return. These are the bindless sampled
++    /// reads the translator gives up on (as of 0054, before 0055's dynamic pool path); they read 0 today.
++    ///   Q  each such read returns (1, 1, 1, 1)
++    ///   R  each such texture3D read returns (1, 1, 1, 1) (2D and cube reads stay 0)
++    ///   S  each such read returns (0, 0, 0, 1)
++    /// N, Q, R and S also turn 0055's dynamic pool path off, so they act on the same reads as in test 10.
+     /// Skips are decided when a program is made (a flag on it), so a draw or dispatch costs one bool check.
+     /// Shaders built with any letter on go to their own disk shader cache and pipeline cache folders
+     /// (<see cref="CacheSuffix"/>), so variants never mix with each other or with normal play.
+     /// </summary>
+     public static class KestrelGfxTest
+     {
+-        public const string Letters = "ABCDEFGHIJKLMNOP";
++        public const string Letters = "ABCDEFGHIJKLMNOPQRS";
+ 
+         private static volatile int _mask;
+ 
+@@ -53,6 +59,16 @@ namespace Ryujinx.Common
+         public static bool N { get; private set; }
+         public static bool O { get; private set; }
+         public static bool P { get; private set; }
++        public static bool Q { get; private set; }
++        public static bool R { get; private set; }
++        public static bool S { get; private set; }
++
++        /// <summary>
++        /// Kestrel Lab (0055): 0055's dynamic pool path (bindless reads whose handle is a storage buffer value joined
++        /// with a constant buffer sampler word read the whole texture pool) is on: no letter that acts on the reads
++        /// with no handle source (N, Q, R, S) is on.
++        /// </summary>
++        public static bool DynamicPool { get; private set; } = true;
+ 
+         /// <summary>Kestrel Lab (0053): a letter that skips programs by their flags (J, L, M, N) is on.</summary>
+         public static bool SkipPrograms { get; private set; }
+@@ -160,6 +176,10 @@ namespace Ryujinx.Common
+             N = Has('N');
+             O = Has('O');
+             P = Has('P');
++            Q = Has('Q');
++            R = Has('R');
++            S = Has('S');
++            DynamicPool = !(N || Q || R || S);
+             SkipPrograms = J || L || M || N;
+             ShaderScan = J || L || O || P;
+ 
+diff --git a/src/Ryujinx.Graphics.Gpu/Shader/DiskCache/DiskCacheHostStorage.cs b/src/Ryujinx.Graphics.Gpu/Shader/DiskCache/DiskCacheHostStorage.cs
+index 51dcccb..e852692 100644
+--- a/src/Ryujinx.Graphics.Gpu/Shader/DiskCache/DiskCacheHostStorage.cs
++++ b/src/Ryujinx.Graphics.Gpu/Shader/DiskCache/DiskCacheHostStorage.cs
+@@ -22,7 +22,7 @@ namespace Ryujinx.Graphics.Gpu.Shader.DiskCache
+         private const ushort FileFormatVersionMajor = 1;
+         private const ushort FileFormatVersionMinor = 2;
+         private const uint FileFormatVersionPacked = ((uint)FileFormatVersionMajor << 16) | FileFormatVersionMinor;
+-        private const uint CodeGenVersion = 7360; // Kestrel Lab: FMZ multiplies, narrow float target clamp v2, formatted image store clamp (bindless clamp off), 0054 bindless handle resolution (old cached shaders lack them)
++        private const uint CodeGenVersion = 7361; // Kestrel Lab: FMZ multiplies, narrow float target clamp v2, formatted image store clamp (bindless clamp off), 0054 bindless handle resolution, 0055 run-time bindless handles (old cached shaders lack them)
+ 
+         private const string SharedTocFileName = "shared.toc";
+         private const string SharedDataFileName = "shared.data";
+diff --git a/src/Ryujinx.Graphics.Shader/Translation/Optimizations/BindlessElimination.Kestrel0055.cs b/src/Ryujinx.Graphics.Shader/Translation/Optimizations/BindlessElimination.Kestrel0055.cs
+new file mode 100644
+index 0000000..aef7141
+--- /dev/null
++++ b/src/Ryujinx.Graphics.Shader/Translation/Optimizations/BindlessElimination.Kestrel0055.cs
+@@ -0,0 +1,202 @@
++using Ryujinx.Common;
++using Ryujinx.Graphics.Shader.IntermediateRepresentation;
++using System.Collections.Generic;
++
++namespace Ryujinx.Graphics.Shader.Translation.Optimizations
++{
++    // Kestrel Lab (0055), test 11: bindless sampled reads whose handle is built at run time.
++    //
++    // Hogwarts Legacy's lighting and fog passes read textures through handles like
++    //   Or(Load.StorageBuffer(3, 0, (i << 3) >> 2), cb2[0x568])
++    //   Or(Load.StorageBuffer(5, 0, ((TextureSample(..) & 0xffff) << 3) >> 2), cb2[0x578])
++    // (a texture id from a storage buffer joined with a sampler word from a constant buffer), sometimes through phis that
++    // mix several such values. No constant buffer word holds the texture id, so TryConvertBindless and 0054 cannot bind
++    // a texture to them. Upstream's own answer for run-time handles is GenerateBindlessAccess (Ryujinx #6721, #6853):
++    // the whole texture pool and sampler pool are bound as descriptor arrays and indexed by (handle & 0xFFFFF) and
++    // (handle >> 20). It only takes a handle that is itself a constant buffer word or a shader input or storage buffer
++    // load (or a phi of those), so these, a load joined by OR with a sampler word, are refused and read 0.
++    //
++    // KestrelDynamicPoolAccess runs only where TryConvertBindless, GenerateBindlessAccess and 0054 all failed (the read
++    // would be removed and read 0), and only for sampled reads and queries, never images. It takes a handle that is
++    // made of storage buffer or shader input loads, constant buffer words and constants, joined by OR, XOR or IADD,
++    // masked or shifted by constants, through copies, phis and selects, with at least one load in it, and hands it to
++    // GenerateBindlessAccess unchanged. Every shader that translates today is translated exactly as before.
++    //
++    // Graphics tests N, Q, R and S turn it off (KestrelGfxTest.DynamicPool), so they act on the reads test 10 had.
++    partial class BindlessElimination
++    {
++        private const int KestrelDynamicBudget = 256; // Expression nodes visited per handle.
++
++        private static int _kestrelDynamicLogs;
++        private static int _kestrelConstantLogs;
++
++        private static bool KestrelDynamicPoolAccess(
++            BasicBlock block,
++            ResourceManager resourceManager,
++            IGpuAccessor gpuAccessor,
++            TextureOperation texOp,
++            LinkedListNode<INode> node)
++        {
++            if (!KestrelGfxTest.DynamicPool ||
++                texOp.Inst.IsImage() ||
++                (texOp.Inst != Instruction.TextureSample && !texOp.Inst.IsTextureQuery()))
++            {
++                return false;
++            }
++
++            Operand bindlessHandle = texOp.GetSource(0);
++
++            int budget = KestrelDynamicBudget;
++            bool hasLoad = false;
++
++            if (!IsDynamicHandle(bindlessHandle, new HashSet<PhiNode>(), ref budget, ref hasLoad) || !hasLoad)
++            {
++                return false;
++            }
++
++            string expression = Describe(bindlessHandle, 0);
++
++            if (!GenerateBindlessAccess(block, resourceManager, gpuAccessor, texOp, node, kestrelDynamic: true))
++            {
++                return false;
++            }
++
++            KestrelLog0055(
++                gpuAccessor,
++                ref _kestrelDynamicLogs,
++                $"bindless {texOp.Type.GlslTextureTypeName} read with a run-time handle reads the whole texture pool: {expression}");
++
++            return true;
++        }
++
++        // A handle made only of loads GenerateBindlessAccess allows, constant buffer words and constants.
++        private static bool IsDynamicHandle(Operand operand, HashSet<PhiNode> visiting, ref int budget, ref bool hasLoad)
++        {
++            if (operand == null || --budget < 0)
++            {
++                return false;
++            }
++
++            switch (operand.Type)
++            {
++                case OperandType.Constant:
++                case OperandType.ConstantBuffer:
++                case OperandType.Undefined:
++                    return true;
++                case OperandType.LocalVariable:
++                    break;
++                default:
++                    return false;
++            }
++
++            if (operand.AsgOp is PhiNode phi)
++            {
++                if (!visiting.Add(phi))
++                {
++                    // A loop back edge: the phi's inputs are being checked already.
++                    return true;
++                }
++
++                for (int index = 0; index < phi.SourcesCount; index++)
++                {
++                    if (!IsDynamicHandle(phi.GetSource(index), visiting, ref budget, ref hasLoad))
++                    {
++                        return false;
++                    }
++                }
++
++                return true;
++            }
++
++            if (operand.AsgOp is not Operation operation || operation is TextureOperation)
++            {
++                return false;
++            }
++
++            switch (operation.Inst)
++            {
++                case Instruction.Load:
++                    // The address may be anything (here it comes from another texture sample): the loaded value is
++                    // the handle, as upstream allows.
++                    if (operation.StorageKind == StorageKind.StorageBuffer || operation.StorageKind == StorageKind.Input)
++                    {
++                        hasLoad = true;
++
++                        return true;
++                    }
++
++                    return false;
++
++                case Instruction.Copy:
++                    return IsDynamicHandle(operation.GetSource(0), visiting, ref budget, ref hasLoad);
++
++                case Instruction.BitwiseOr:
++                case Instruction.BitwiseExclusiveOr:
++                case Instruction.Add:
++                    return IsDynamicHandle(operation.GetSource(0), visiting, ref budget, ref hasLoad) &&
++                        IsDynamicHandle(operation.GetSource(1), visiting, ref budget, ref hasLoad);
++
++                case Instruction.BitwiseAnd:
++                case Instruction.ShiftLeft:
++                case Instruction.ShiftRightU32:
++                    return operation.GetSource(1).Type == OperandType.Constant &&
++                        IsDynamicHandle(operation.GetSource(0), visiting, ref budget, ref hasLoad);
++
++                case Instruction.ConditionalSelect:
++                    return IsDynamicHandle(operation.GetSource(1), visiting, ref budget, ref hasLoad) &&
++                        IsDynamicHandle(operation.GetSource(2), visiting, ref budget, ref hasLoad);
++            }
++
++            return false;
++        }
++
++        // Kestrel Lab (0055): graphics tests Q, R and S. A sampled read with no handle source (it would read 0) gets
++        // (1, 1, 1, 1) with Q, or with R when it is a texture3D read, else (0, 0, 0, 1) with S. Queries keep 0.
++        private static bool KestrelUnresolvedConstant(
++            BasicBlock block,
++            IGpuAccessor gpuAccessor,
++            TextureOperation texOp,
++            LinkedListNode<INode> node,
++            string typeName)
++        {
++            if (texOp.Inst != Instruction.TextureSample)
++            {
++                return false;
++            }
++
++            bool is3D = (texOp.Type & SamplerType.Mask) == SamplerType.Texture3D;
++            bool white = KestrelGfxTest.Q || (KestrelGfxTest.R && is3D);
++
++            if (!white && !KestrelGfxTest.S)
++            {
++                return false;
++            }
++
++            string letter = KestrelGfxTest.Q ? "Q" : white ? "R" : "S";
++
++            KestrelLog0055(
++                gpuAccessor,
++                ref _kestrelConstantLogs,
++                $"test {letter}: unresolved bindless {typeName} read returns {(white ? "(1, 1, 1, 1)" : "(0, 0, 0, 1)")}");
++
++            KestrelBisect.ReplaceWithConstant(block, node, texOp, white);
++
++            return true;
++        }
++
++        private static void KestrelLog0055(IGpuAccessor gpuAccessor, ref int count, string message)
++        {
++            lock (_kestrelLogLock)
++            {
++                if (count >= KestrelMaxLogs || !_kestrelLogged.Add(message))
++                {
++                    return;
++                }
++
++                count++;
++            }
++
++            gpuAccessor.Log($"Kestrel (0055): {message}");
++        }
++    }
++}
+diff --git a/src/Ryujinx.Graphics.Shader/Translation/Optimizations/BindlessElimination.cs b/src/Ryujinx.Graphics.Shader/Translation/Optimizations/BindlessElimination.cs
+index 0b58482..45c568c 100644
+--- a/src/Ryujinx.Graphics.Shader/Translation/Optimizations/BindlessElimination.cs
++++ b/src/Ryujinx.Graphics.Shader/Translation/Optimizations/BindlessElimination.cs
+@@ -34,9 +34,11 @@ namespace Ryujinx.Graphics.Shader.Translation.Optimizations
+ 
+                 // Kestrel Lab (0054): KestrelResolveHandle only runs where both upstream conversions failed (the access
+                 // would read 0), so every shader they handle is translated exactly as before.
++                // Kestrel Lab (0055): KestrelDynamicPoolAccess only runs where 0054 failed too, the same way.
+                 if (!TryConvertBindless(block, resourceManager, gpuAccessor, texOp, node) &&
+                     !GenerateBindlessAccess(block, resourceManager, gpuAccessor, texOp, node) &&
+-                    !KestrelResolveHandle(blocks, block, resourceManager, gpuAccessor, texOp, node))
++                    !KestrelResolveHandle(blocks, block, resourceManager, gpuAccessor, texOp, node) &&
++                    !KestrelDynamicPoolAccess(block, resourceManager, gpuAccessor, texOp, node))
+                 {
+                     // If we can't do bindless elimination, remove the texture operation.
+                     // Set any destination variables to zero.
+@@ -53,6 +55,12 @@ namespace Ryujinx.Graphics.Shader.Translation.Optimizations
+                         resourceManager.KestrelFlags |= Ryujinx.Common.KestrelGfxTest.FlagUnresolvedSample;
+                     }
+ 
++                    // Kestrel Lab (0055): graphics tests Q, R and S give these reads a constant instead of 0.
++                    if (KestrelUnresolvedConstant(block, gpuAccessor, texOp, node, typeName))
++                    {
++                        continue;
++                    }
++
+                     for (int destIndex = 0; destIndex < texOp.DestsCount; destIndex++)
+                     {
+                         block.Operations.AddBefore(node, new Operation(Instruction.Copy, texOp.GetDest(destIndex), OperandHelper.Const(0)));
+@@ -68,7 +76,8 @@ namespace Ryujinx.Graphics.Shader.Translation.Optimizations
+             ResourceManager resourceManager,
+             IGpuAccessor gpuAccessor,
+             TextureOperation texOp,
+-            LinkedListNode<INode> node)
++            LinkedListNode<INode> node,
++            bool kestrelDynamic = false)
+         {
+             if (!gpuAccessor.QueryHostSupportsSeparateSampler())
+             {
+@@ -84,7 +93,11 @@ namespace Ryujinx.Graphics.Shader.Translation.Optimizations
+             // and 38 did this for some of them (0031); it costs a lot of GPU-thread time (the pool is rebound per draw).
+             bool poolHandle = Ryujinx.Common.KestrelGfxTest.G && !texOp.Inst.IsImage();
+ 
+-            if (poolHandle)
++            if (kestrelDynamic)
++            {
++                // Kestrel Lab (0055): the handle was checked by KestrelDynamicPoolAccess.
++            }
++            else if (poolHandle)
+             {
+                 gpuAccessor.Log($"Kestrel test G: bindless {texOp.Type.GlslTextureTypeName} read bound to the whole texture pool");
+             }
+diff --git a/src/Ryujinx.Graphics.Shader/Translation/Optimizations/KestrelBisect.cs b/src/Ryujinx.Graphics.Shader/Translation/Optimizations/KestrelBisect.cs
+index 6442f15..3c9afcc 100644
+--- a/src/Ryujinx.Graphics.Shader/Translation/Optimizations/KestrelBisect.cs
++++ b/src/Ryujinx.Graphics.Shader/Translation/Optimizations/KestrelBisect.cs
+@@ -49,7 +49,8 @@ namespace Ryujinx.Graphics.Shader.Translation.Optimizations
+         }
+ 
+         // The dests of a sample are the components in its mask (Index), in order: each gets 0 (alpha 1), or 1 with white.
+-        private static void ReplaceWithConstant(BasicBlock block, LinkedListNode<INode> node, TextureOperation texOp, bool white)
++        // Kestrel Lab (0055): also used by graphics tests Q, R and S (BindlessElimination.KestrelUnresolvedConstant).
++        internal static void ReplaceWithConstant(BasicBlock block, LinkedListNode<INode> node, TextureOperation texOp, bool white)
+         {
+             int destIndex = 0;
+ 
+diff --git a/src/Ryujinx.Graphics.Vulkan/VulkanRenderer.cs b/src/Ryujinx.Graphics.Vulkan/VulkanRenderer.cs
+index c7e98b8..3296a74 100644
+--- a/src/Ryujinx.Graphics.Vulkan/VulkanRenderer.cs
++++ b/src/Ryujinx.Graphics.Vulkan/VulkanRenderer.cs
+@@ -1032,7 +1032,7 @@ namespace Ryujinx.Graphics.Vulkan
+ 
+         private unsafe void PrintStorageFormatSupport()
+         {
+-            Logger.Notice.Print(LogClass.Gpu, $"Kestrel core: hogwarts-sky test 10 (patches 0033-0038, 0049 texel buffer align, 0050 small blits below 1x, 0051 graphics tests, 0052 below-1x array fix, 0053 bisect, 0054 bindless handles; tests: {(Ryujinx.Common.KestrelGfxTest.Any ? Ryujinx.Common.KestrelGfxTest.Active : "none")})");
++            Logger.Notice.Print(LogClass.Gpu, $"Kestrel core: hogwarts-sky test 11 (patches 0033-0038, 0049 texel buffer align, 0050 small blits below 1x, 0051 graphics tests, 0052 below-1x array fix, 0053 bisect, 0054 bindless handles, 0055 run-time bindless handles; tests: {(Ryujinx.Common.KestrelGfxTest.Any ? Ryujinx.Common.KestrelGfxTest.Active : "none")})");
+ 
+             try
+             {
+diff --git a/src/Texel.Switch/KestrelLogFile.cs b/src/Texel.Switch/KestrelLogFile.cs
+index c8c4315..c3aea95 100644
+--- a/src/Texel.Switch/KestrelLogFile.cs
++++ b/src/Texel.Switch/KestrelLogFile.cs
+@@ -83,7 +83,7 @@ namespace Texel.SwitchCore
+             _dirty = false;
+ 
+             var sb = new StringBuilder();
+-            sb.Append("# Kestrel Lab engine log (core: hogwarts-sky test 10, 0049-0051, 0052 below-1x array fix, 0053 bisect, 0054 bindless handles): each message once, first time since start, times seen\n");
++            sb.Append("# Kestrel Lab engine log (core: hogwarts-sky test 11, 0049-0051, 0052 below-1x array fix, 0053 bisect, 0054 bindless handles, 0055 run-time bindless handles): each message once, first time since start, times seen\n");
+             foreach (var (text, first, count) in _messages)
+             {
+                 sb.Append($"{first:hh\\:mm\\:ss} x{count} {text}\n");
