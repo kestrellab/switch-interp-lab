@@ -12,7 +12,7 @@ extension Color {
 /// The app's colour themes (Settings › Appearance › Colour theme). Neon, the violet-blue-mint look, is the default.
 /// Each theme names the same roles, so every screen recolours without knowing which theme is on.
 enum ThemePalette: String, CaseIterable, Identifiable {
-    case neon, dusk, sakura, emerald, arctic, graphite
+    case neon, dusk, sakura, emerald, arctic, onyx
 
     static let key = "appearance.palette"
     var id: String { rawValue }
@@ -24,7 +24,7 @@ enum ThemePalette: String, CaseIterable, Identifiable {
         case .sakura: "Sakura"
         case .emerald: "Emerald"
         case .arctic: "Arctic"
-        case .graphite: "Graphite"
+        case .onyx: "Onyx"
         }
     }
 
@@ -56,7 +56,7 @@ enum ThemePalette: String, CaseIterable, Identifiable {
         case .arctic:
             Colors(violet: 0x5B7CFF, u: 0x45BFFF, v: 0xD8F3FF, rose: 0xFF6FA0, graphite: 0x060A12, substrate: 0x121B28,
                    middle: (0x14285C, 0x10406E, 0x285670), bottom: (0x0C1C44, 0x0A2C50, 0x183E54))
-        case .graphite:
+        case .onyx:
             Colors(violet: 0x7C8396, u: 0xB9C0D0, v: 0xFFFFFF, rose: 0xFF6F8A, graphite: 0x09090B, substrate: 0x17181C,
                    middle: (0x202228, 0x26282F, 0x2C2E35), bottom: (0x18191D, 0x1C1D22, 0x202127))
         }

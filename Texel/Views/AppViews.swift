@@ -465,24 +465,29 @@ struct DirectLaunchSheet: View {
     }
 }
 
-/// The home screen icon: the original kestrel (Classic) or the kestrel recoloured for a colour theme.
-enum AppIconChoice {
+/// The home screen icon: the original kestrel (Classic), the kestrel recoloured for each colour theme, or Daybreak
+/// (the kestrel on a light ground).
+enum AppIconChoice: String, CaseIterable, Identifiable {
+    case classic, neon, dusk, sakura, emerald, arctic, onyx, daybreak
+
     static let matchKey = "appearance.iconMatchesTheme"
+    var id: String { rawValue }
 
-    /// nil is Classic, the main icon.
-    static func iconName(for palette: ThemePalette?) -> String? {
-        guard let palette else { return nil }
-        return "KestrelLab" + palette.label
+    var label: String { self == .classic ? "Classic" : rawValue.prefix(1).uppercased() + rawValue.dropFirst() }
+    /// The alternate icon's name; nil is the main icon.
+    var iconName: String? { self == .classic ? nil : "KestrelLab" + label }
+    var preview: String { "IconPreview" + label }
+
+    init(theme: ThemePalette) { self = AppIconChoice(rawValue: theme.rawValue) ?? .classic }
+
+    static var current: AppIconChoice {
+        let name = UIApplication.shared.alternateIconName
+        return allCases.first { $0.iconName == name } ?? .classic
     }
 
-    static var current: ThemePalette? {
-        guard let name = UIApplication.shared.alternateIconName else { return nil }
-        return ThemePalette.allCases.first { iconName(for: $0) == name }
-    }
-
-    @MainActor static func set(_ palette: ThemePalette?) {
-        guard UIApplication.shared.supportsAlternateIcons, iconName(for: palette) != UIApplication.shared.alternateIconName else { return }
-        UIApplication.shared.setAlternateIconName(iconName(for: palette)) { _ in }
+    @MainActor func apply() {
+        guard UIApplication.shared.supportsAlternateIcons, iconName != UIApplication.shared.alternateIconName else { return }
+        UIApplication.shared.setAlternateIconName(iconName) { _ in }
     }
 }
 
@@ -491,7 +496,7 @@ enum AppIconChoice {
 struct ColourThemePicker: View {
     private var store: ThemeStore { ThemeStore.shared }
     @AppStorage(AppIconChoice.matchKey) private var iconMatchesTheme = true
-    @State private var icon: ThemePalette? = AppIconChoice.current
+    @State private var icon = AppIconChoice.current
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -502,7 +507,7 @@ struct ColourThemePicker: View {
                         let selected = store.palette == palette
                         Button {
                             withAnimation(.easeInOut(duration: 0.3)) { store.palette = palette }
-                            if iconMatchesTheme { setIcon(palette) }
+                            if iconMatchesTheme { setIcon(AppIconChoice(theme: palette)) }
                         } label: {
                             VStack(spacing: 6) {
                                 let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
@@ -537,49 +542,64 @@ struct ColourThemePicker: View {
             if UIApplication.shared.supportsAlternateIcons {
                 Divider().padding(.vertical, 2)
                 Text("App icon")
-                ScrollView(.horizontal) {
-                    HStack(spacing: 12) {
-                        iconTile(nil)
-                        ForEach(ThemePalette.allCases) { iconTile($0) }
-                    }
-                    .padding(.vertical, 4)
+                // Four to a row, every icon in view at once.
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 4), spacing: 14) {
+                    ForEach(AppIconChoice.allCases) { iconTile($0) }
                 }
-                .scrollIndicators(.hidden)
+                .padding(.vertical, 4)
                 Toggle("Icon follows the colour theme", isOn: $iconMatchesTheme)
-                    .onChange(of: iconMatchesTheme) { _, on in if on { setIcon(store.palette) } }
+                    .onChange(of: iconMatchesTheme) { _, on in if on { setIcon(AppIconChoice(theme: store.palette)) } }
             }
         }
         .padding(.vertical, 4)
         .accessibilityIdentifier("settings.colourTheme")
     }
 
-    private func setIcon(_ palette: ThemePalette?) {
-        icon = palette
-        AppIconChoice.set(palette)
+    private func setIcon(_ choice: AppIconChoice) {
+        withAnimation(.snappy(duration: 0.25)) { icon = choice }
+        choice.apply()
     }
 
-    private func iconTile(_ palette: ThemePalette?) -> some View {
-        let selected = icon == palette
-        let shape = RoundedRectangle(cornerRadius: 13, style: .continuous)
+    private func iconTile(_ choice: AppIconChoice) -> some View {
+        let selected = icon == choice
+        let shape = RoundedRectangle(cornerRadius: 15, style: .continuous)
         return Button {
             // Picking an icon by hand stops it following the theme.
             iconMatchesTheme = false
-            setIcon(palette)
+            setIcon(choice)
         } label: {
             VStack(spacing: 6) {
-                Image("IconPreview" + (palette?.label ?? "Classic"))
+                Image(choice.preview)
                     .resizable()
-                    .frame(width: 56, height: 56)
+                    .aspectRatio(1, contentMode: .fit)
                     .clipShape(shape)
-                    .overlay { shape.strokeBorder(selected ? Color.white : .white.opacity(0.15), lineWidth: selected ? 2.5 : 1) }
+                    .overlay { shape.strokeBorder(.white.opacity(0.14), lineWidth: 0.5) }
+                    .padding(selected ? 4 : 0)
+                    // The chosen icon sits inside a ring in the current theme's gradient, with a check on its corner.
+                    .overlay {
+                        if selected {
+                            RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Theme.brand, lineWidth: 2.5)
+                        }
+                    }
+                    .overlay(alignment: .bottomTrailing) {
+                        if selected {
+                            Image(systemName: "checkmark.circle.fill")
+                                .font(.system(size: 17, weight: .bold))
+                                .foregroundStyle(.white, Theme.u)
+                                .offset(x: 5, y: 5)
+                                .transition(.scale.combined(with: .opacity))
+                        }
+                    }
                     .shadow(color: .black.opacity(0.35), radius: 4, y: 2)
-                Text((palette?.label ?? "Classic").localized)
-                    .font(.caption.weight(selected ? .bold : .medium))
+                Text(choice.label.localized)
+                    .font(.caption2.weight(selected ? .bold : .medium))
                     .foregroundStyle(selected ? .primary : .secondary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
             }
         }
         .buttonStyle(PressableStyle())
-        .accessibilityLabel(String(format: "%@ icon".localized, (palette?.label ?? "Classic").localized))
+        .accessibilityLabel(String(format: "%@ icon".localized, choice.label.localized))
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
