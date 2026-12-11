@@ -496,8 +496,10 @@ struct GameDetailView: View {
                 .foregroundStyle(.white)
                 .frame(maxWidth: .infinity, minHeight: 56)
                 .background(Theme.brand, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                .overlay { RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(.white.opacity(0.35), lineWidth: 0.8) }
+                .shadow(color: Theme.u.opacity(0.55), radius: 16, y: 6)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressableStyle())
         .padFocusable("play", cornerRadius: 18, action: play)
         .accessibilityIdentifier("detail.play")
     }
@@ -510,9 +512,9 @@ struct GameDetailView: View {
                 Label("Play online with a friend", systemImage: "person.2.fill")
                     .font(.callout.weight(.semibold))
                     .frame(maxWidth: .infinity, minHeight: 44)
-                    .background(.white.opacity(0.1), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .glassCard(cornerRadius: 14)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(PressableStyle())
             .padFocusable("netplay", cornerRadius: 14) { showNetplay = true }
             .accessibilityIdentifier("detail.netplay")
         }
