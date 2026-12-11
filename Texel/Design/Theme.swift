@@ -28,12 +28,15 @@ enum Theme {
     /// Cream text.
     static let wafer = Color(hex: 0xF6EFE5)
 
-    /// The signature band: rufous into amber, like a kestrel's back in low sun.
+    /// Pale gold: the light end of the signature sweep.
+    static let gold = Color(hex: 0xFFD993)
+
+    /// The signature sweep: rufous through amber into pale gold, like a kestrel's back in low sun.
     static let brand = LinearGradient(
-        colors: [violet, v], startPoint: .leading, endPoint: .trailing)
+        colors: [violet, v, gold], startPoint: .topLeading, endPoint: .bottomTrailing)
 
     static let brandAngular = AngularGradient(
-        colors: [violet, v, u, v, violet], center: .center)
+        colors: [violet, v, gold, u, violet], center: .center)
 
     /// Headings: a serif at sizes that read as titles, the plain system face below that, for a field-guide feel.
     static func display(_ size: CGFloat, weight: Font.Weight = .bold) -> Font {
@@ -46,34 +49,49 @@ enum Theme {
     }
 }
 
-/// The app's ground: a still dusk sky. Warm charcoal, a low amber glow at the horizon, a rufous haze high up and
-/// faint diagonal lines like the barring on a kestrel's feathers. Drawn once (no animation), so it costs nothing
-/// while the library is open. (Named for the old moving background, so every screen uses this one.)
+/// The app's ground: a dusk sky that drifts slowly. Rufous and amber light high up, slate blue to one side, falling
+/// into warm charcoal, with faint diagonal barring like a kestrel's feathers. Same cost as the old moving mesh
+/// (one mesh at 20 frames a second); named for it, so every screen uses this one.
 struct AuroraBackground: View {
     var intensity: Double = 1
 
     var body: some View {
-        ZStack {
-            LinearGradient(colors: [Color(hex: 0x24170F), Theme.graphite, Color(hex: 0x0C0B0A)],
-                           startPoint: .top, endPoint: .bottom)
-            RadialGradient(colors: [Theme.violet.opacity(0.30 * intensity), .clear],
-                           center: UnitPoint(x: 0.88, y: 0.02), startRadius: 0, endRadius: 520)
-            RadialGradient(colors: [Theme.v.opacity(0.16 * intensity), .clear],
-                           center: UnitPoint(x: 0.1, y: 1.05), startRadius: 0, endRadius: 560)
+        TimelineView(.animation(minimumInterval: 1 / 20)) { context in
+            let t = Float(context.date.timeIntervalSinceReferenceDate)
+            let a = sin(t * 0.19) * 0.08
+            let b = cos(t * 0.15) * 0.08
+            MeshGradient(
+                width: 3, height: 3,
+                points: [
+                    [0, 0], [0.5 + a, 0], [1, 0],
+                    [0, 0.44 + b], [0.5 - b, 0.38 + a], [1, 0.48 - a],
+                    [0, 1], [0.5 + b, 1], [1, 1],
+                ],
+                colors: [
+                    Theme.violet.opacity(0.95 * intensity), Theme.v.opacity(0.85 * intensity), Theme.u.opacity(0.75 * intensity),
+                    Color(hex: 0x3A1A10).opacity(0.92), Color(hex: 0x2B1D12).opacity(0.92), Color(hex: 0x1A2230).opacity(0.92),
+                    // The bottom keeps some colour so the lower part of a screen never reads as a black band.
+                    Color(hex: 0x1C120C), Color(hex: 0x17120E), Color(hex: 0x10151E),
+                ])
+        }
+        .background(Theme.graphite)
+        .overlay(
+            // A scrim keeps cream text and icons readable at the bright top edge.
+            LinearGradient(
+                colors: [Theme.graphite.opacity(0.36), Theme.graphite.opacity(0.6), Theme.graphite.opacity(0.52)],
+                startPoint: .top, endPoint: .bottom))
+        .overlay(
             Canvas { context, size in
                 var lines = Path()
-                let gap: CGFloat = 22
                 var x = -size.height
                 while x < size.width {
                     lines.move(to: CGPoint(x: x, y: size.height))
                     lines.addLine(to: CGPoint(x: x + size.height * 0.55, y: 0))
-                    x += gap
+                    x += 22
                 }
-                context.stroke(lines, with: .color(Theme.wafer.opacity(0.018 * intensity)), lineWidth: 1)
+                context.stroke(lines, with: .color(Theme.wafer.opacity(0.02 * intensity)), lineWidth: 1)
             }
-            .drawingGroup()
-        }
-        .background(Theme.graphite)
+            .allowsHitTesting(false))
         .ignoresSafeArea()
     }
 }
@@ -90,30 +108,29 @@ extension View {
         }
     }
 
-    /// A matte card: a warm raised surface with a fine cream edge and a squarer corner than the system's glass.
+    /// Liquid Glass with a faint warm tint on iOS 26 and later; a material card with a gold-edged rim before that.
+    @ViewBuilder
     func glassCard(cornerRadius: CGFloat = 24) -> some View {
-        let shape = RoundedRectangle(cornerRadius: max(8, cornerRadius * 0.6), style: .continuous)
-        return self.background(Theme.substrate.opacity(0.94), in: shape)
-            .overlay(shape.strokeBorder(Theme.wafer.opacity(0.10), lineWidth: 1))
-            .shadow(color: .black.opacity(0.35), radius: 10, y: 4)
+        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+        if #available(iOS 26.0, *) {
+            self.glassEffect(.regular.tint(Theme.violet.opacity(0.10)), in: shape)
+        } else {
+            self.background(.ultraThinMaterial, in: shape)
+                .overlay(shape.strokeBorder(LinearGradient(colors: [Theme.gold.opacity(0.28), .white.opacity(0.06)],
+                                                           startPoint: .top, endPoint: .bottom)))
+        }
     }
 
     /// The gradient ring and lift that mark the focused tile in controller mode.
     /// `scale` is the lift: wide controls (PadFocus) use a smaller one so they don't cover their neighbours.
     func focusRing(_ focused: Bool, cornerRadius: CGFloat, scale: CGFloat = 1.07, lineWidth: CGFloat = 4) -> some View {
-        // Dusk: a solid amber ring with a thin dark gap inside it, and a gentler lift than before.
         self
             .overlay(
                 RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                    .strokeBorder(Theme.graphite, lineWidth: focused ? lineWidth + 2 : 0)
-                    .padding(-1))
-            .overlay(
-                RoundedRectangle(cornerRadius: cornerRadius + 3, style: .continuous)
-                    .strokeBorder(Theme.v, lineWidth: focused ? max(2, lineWidth - 1) : 0)
-                    .padding(-4))
-            .shadow(color: Theme.v.opacity(focused ? 0.35 : 0), radius: 14, y: 4)
-            .scaleEffect(focused ? 1 + (scale - 1) * 0.6 : 1)
-            .animation(.spring(response: 0.26, dampingFraction: 0.8), value: focused)
+                    .strokeBorder(Theme.brand, lineWidth: focused ? lineWidth : 0))
+            .shadow(color: Theme.v.opacity(focused ? 0.55 : 0), radius: 22, y: 8)
+            .scaleEffect(focused ? scale : 1)
+            .animation(.spring(response: 0.28, dampingFraction: 0.72), value: focused)
     }
 }
 
