@@ -679,7 +679,7 @@ private struct SettingsCategoryChips: View {
             .padding(.vertical, -10)
             .onChange(of: selection) { _, item in withAnimation(.smooth) { proxy.scrollTo(item, anchor: .center) } }
         }
-        .background(.bar)
+        .background(Color(.systemGroupedBackground))
         .sensoryFeedback(.selection, trigger: selection)
     }
 
