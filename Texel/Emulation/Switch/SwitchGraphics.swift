@@ -44,10 +44,11 @@ enum SwitchGraphics {
         }
     }
 
-    /// Kestrel Lab test switches for Hogwarts Legacy's black blocks (MeloNX patches 0051, 0053 and 0055,
+    /// Kestrel Lab test switches for Hogwarts Legacy's black blocks (MeloNX patches 0051, 0053, 0055 and 0056,
     /// KESTREL_SWITCH_GFX_TEST): A-H and K are candidate fixes; I, J, L-P switch one kind of GPU work off (or fake its
     /// result) so the owner can see which one makes the blocks; Q-S give textures the engine can't find a fixed colour
-    /// instead of black. Per game only, no Settings default. Empty is none, today's behaviour.
+    /// instead of black; T-X (test 12) look at black meshes: compressed textures, their small mip levels, shadow
+    /// compares and the last unresolved textures. Per game only, no Settings default. Empty is none, today's behaviour.
     static let gfxTests: [(id: String, title: String, detail: String)] = [
         ("A", "A: 3D fog clamp", "Stores into 16-bit 3D images: infinity becomes the largest value."),
         ("B", "B: 3D fog NaN to 0", "Stores into 16-bit 3D images: NaN becomes 0."),
@@ -69,6 +70,11 @@ enum SwitchGraphics {
         ("Q", "Q: missing textures white", "Textures the engine can't find read as white, not black. Look for: blocks gone or turned light; lighting may look flat or too bright."),
         ("R", "R: missing 3D textures white", "Only 3D textures the engine can't find (fog, light volumes) read as white. Look for: blocks gone or turned light."),
         ("S", "S: missing textures clear", "Textures the engine can't find read as empty but opaque (black, alpha 1). Look for: blocks gone or changed."),
+        ("T", "T: BC textures decoded", "Compressed BC textures (lightmaps, rocks, terrain) are decoded on the CPU instead of the GPU. Look for: black rocks textured. Loading may be slower."),
+        ("U", "U: top mip only", "Compressed textures are read at full size only, never their small versions. Look for: distant black rocks textured. Distant surfaces may shimmer."),
+        ("V", "V: no shadows", "Every shadow test reads as lit. Look for: black blocks gone or lit. Shadows vanish everywhere."),
+        ("W", "W: shadow depth clamp", "Shadow tests clamp the depth they compare, as the Switch does. Look for: black blocks gone, with shadows still there."),
+        ("X", "X: shuffled textures", "Textures the engine picks per group of pixels (cube maps, light volumes) are found instead of reading black. Look for: blocks gone or reflections changed."),
         ("A,B", "A+B", "Both 3D fog fixes."),
         ("A,B,D,E,F", "A+B+D+E+F", "Every test except C and G."),
     ]
