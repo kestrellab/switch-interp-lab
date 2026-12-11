@@ -465,9 +465,33 @@ struct DirectLaunchSheet: View {
     }
 }
 
-/// Settings › Colour theme: the app's colours, as a row of swatch tiles. Applies at once.
+/// The home screen icon: the original kestrel (Classic) or the kestrel recoloured for a colour theme.
+enum AppIconChoice {
+    static let matchKey = "appearance.iconMatchesTheme"
+
+    /// nil is Classic, the main icon.
+    static func iconName(for palette: ThemePalette?) -> String? {
+        guard let palette else { return nil }
+        return "KestrelLab" + palette.label
+    }
+
+    static var current: ThemePalette? {
+        guard let name = UIApplication.shared.alternateIconName else { return nil }
+        return ThemePalette.allCases.first { iconName(for: $0) == name }
+    }
+
+    @MainActor static func set(_ palette: ThemePalette?) {
+        guard UIApplication.shared.supportsAlternateIcons, iconName(for: palette) != UIApplication.shared.alternateIconName else { return }
+        UIApplication.shared.setAlternateIconName(iconName(for: palette)) { _ in }
+    }
+}
+
+/// Settings › Colour theme: the app's colours, as a row of swatch tiles. Applies at once. Under it, the app icon:
+/// Classic or a theme's kestrel, and whether the icon follows the colour theme.
 struct ColourThemePicker: View {
     private var store: ThemeStore { ThemeStore.shared }
+    @AppStorage(AppIconChoice.matchKey) private var iconMatchesTheme = true
+    @State private var icon: ThemePalette? = AppIconChoice.current
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -478,6 +502,7 @@ struct ColourThemePicker: View {
                         let selected = store.palette == palette
                         Button {
                             withAnimation(.easeInOut(duration: 0.3)) { store.palette = palette }
+                            if iconMatchesTheme { setIcon(palette) }
                         } label: {
                             VStack(spacing: 6) {
                                 let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
@@ -508,8 +533,53 @@ struct ColourThemePicker: View {
             }
             .scrollIndicators(.hidden)
             .sensoryFeedback(.selection, trigger: store.palette)
+
+            if UIApplication.shared.supportsAlternateIcons {
+                Divider().padding(.vertical, 2)
+                Text("App icon")
+                ScrollView(.horizontal) {
+                    HStack(spacing: 12) {
+                        iconTile(nil)
+                        ForEach(ThemePalette.allCases) { iconTile($0) }
+                    }
+                    .padding(.vertical, 4)
+                }
+                .scrollIndicators(.hidden)
+                Toggle("Icon follows the colour theme", isOn: $iconMatchesTheme)
+                    .onChange(of: iconMatchesTheme) { _, on in if on { setIcon(store.palette) } }
+            }
         }
         .padding(.vertical, 4)
         .accessibilityIdentifier("settings.colourTheme")
+    }
+
+    private func setIcon(_ palette: ThemePalette?) {
+        icon = palette
+        AppIconChoice.set(palette)
+    }
+
+    private func iconTile(_ palette: ThemePalette?) -> some View {
+        let selected = icon == palette
+        let shape = RoundedRectangle(cornerRadius: 13, style: .continuous)
+        return Button {
+            // Picking an icon by hand stops it following the theme.
+            iconMatchesTheme = false
+            setIcon(palette)
+        } label: {
+            VStack(spacing: 6) {
+                Image("IconPreview" + (palette?.label ?? "Classic"))
+                    .resizable()
+                    .frame(width: 56, height: 56)
+                    .clipShape(shape)
+                    .overlay { shape.strokeBorder(selected ? Color.white : .white.opacity(0.15), lineWidth: selected ? 2.5 : 1) }
+                    .shadow(color: .black.opacity(0.35), radius: 4, y: 2)
+                Text((palette?.label ?? "Classic").localized)
+                    .font(.caption.weight(selected ? .bold : .medium))
+                    .foregroundStyle(selected ? .primary : .secondary)
+            }
+        }
+        .buttonStyle(PressableStyle())
+        .accessibilityLabel(String(format: "%@ icon".localized, (palette?.label ?? "Classic").localized))
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
