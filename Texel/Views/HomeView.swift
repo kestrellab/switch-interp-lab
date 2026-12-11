@@ -36,6 +36,13 @@ struct HomeView: View {
     /// How far the carousel has scrolled, in cards (1.5 is halfway from the second to the third), so the backdrop
     /// blends from one game's colours to the next as the finger moves rather than switching when a card settles.
     @State private var carouselScroll = CarouselScroll()
+    /// The landscape layout of the top row (Settings › Display, or the menu on its label).
+    @AppStorage(SpotlightDeck.Style.key) private var landscapeStyleRaw = SpotlightDeck.Style.spotlight.rawValue
+    /// Where the stacks, cinema or spines deck is, in games, and where a drag on it began.
+    @State private var deckPosition: Double = 0
+    @State private var deckDragStart: Double?
+
+    private var landscapeStyle: SpotlightDeck.Style { SpotlightDeck.Style(rawValue: landscapeStyleRaw) ?? .spotlight }
 
     /// The carousel's games: the recent ones, with a game picked on the shelf added in front when it isn't one of them.
     private var spotlightGames: [Game] {
@@ -223,16 +230,36 @@ struct HomeView: View {
         let pickedOffShelf = focusedGame.map { !recentIDs.contains($0.id) } ?? false
         return VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .center, spacing: 10) {
-                Text((pickedOffShelf ? "Selected" : played ? "Jump back in" : "Quick play").localized.uppercased())
+                let heading = Text((pickedOffShelf ? "Selected" : played ? "Jump back in" : "Quick play").localized.uppercased())
                     .font(.system(size: 12, weight: .heavy, design: .rounded)).tracking(1.6)
                     .foregroundStyle(.white.opacity(0.72))
                     .contentTransition(.opacity)
+                if wide {
+                    // The layout can be changed right here, to try each one with its animation.
+                    Menu {
+                        Picker("Layout", selection: $landscapeStyleRaw) {
+                            ForEach(SpotlightDeck.Style.allCases) { Text($0.title.localized).tag($0.rawValue) }
+                        }
+                    } label: {
+                        HStack(spacing: 5) {
+                            heading
+                            Image(systemName: "chevron.down").font(.system(size: 9, weight: .heavy))
+                                .foregroundStyle(.white.opacity(0.5))
+                        }
+                    }
+                    .accessibilityLabel("Layout")
+                } else {
+                    heading
+                }
                 Spacer(minLength: 0)
                 if picks.count > 1 { pageDots(picks, current: current) }
             }
             .padding(.horizontal, 20)
             .accessibilityAddTraits(.isHeader)
 
+            if wide && landscapeStyle != .spotlight {
+                deck(picks)
+            } else {
             ScrollView(.horizontal) {
                 // Not lazy: a lazy stack doesn't keep zIndex between its cells, so a neighbour could be drawn over
                 // the front card. The row holds at most eleven games.
@@ -286,15 +313,98 @@ struct HomeView: View {
             .scrollIndicators(.hidden)
             .scrollClipDisabled()
             .accessibilityIdentifier("quickPlayShelf")
-            .onChange(of: carouselID) { _, id in
+            }
+        }
+        .onChange(of: carouselID) { _, id in
                 guard let id, id != focusedID else { return }
                 withAnimation(.easeInOut(duration: 0.35)) { focusedID = id }
             }
-            .onChange(of: system) {
-                focusedID = nil
-                carouselID = nil
+        .onChange(of: system) {
+            focusedID = nil
+            carouselID = nil
+        }
+        .onChange(of: focusedID) { syncDeck(picks) }
+        .onChange(of: landscapeStyleRaw) { syncDeck(picks, animated: false) }
+        .sensoryFeedback(.selection, trigger: carouselID)
+    }
+
+    // MARK: Stacks, cinema and spines
+
+    private func deck(_ picks: [Game]) -> some View {
+        let style = landscapeStyle
+        let height: CGFloat = style == .cinema ? 250 : 236
+        return SpotlightDeck(position: deckPosition, style: style, games: picks, width: max(carouselWidth, 300),
+                             height: height,
+                             info: { game, size in AnyView(deckInfo(game, titleSize: size)) },
+                             open: { app.selectedGame = $0 },
+                             select: { settleDeck(Double($0), picks) })
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(height: height)
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { carouselWidth = $0 }
+            .contentShape(Rectangle())
+            .gesture(
+                DragGesture(minimumDistance: 10)
+                    .onChanged { value in
+                        let start = deckDragStart ?? deckPosition
+                        if deckDragStart == nil { deckDragStart = deckPosition }
+                        let last = Double(max(picks.count - 1, 0))
+                        deckPosition = min(max(start - Double(value.translation.width / style.step), -0.35), last + 0.35)
+                        let blend = (min(max(deckPosition, 0), last) * 50).rounded() / 50
+                        if blend != carouselScroll.progress { carouselScroll.progress = blend }
+                    }
+                    .onEnded { value in
+                        let start = deckDragStart ?? deckPosition
+                        deckDragStart = nil
+                        let target = (start - Double(value.predictedEndTranslation.width / style.step)).rounded()
+                        settleDeck(min(max(target, 0), Double(max(picks.count - 1, 0))), picks)
+                    }
+            )
+            .onAppear { syncDeck(picks, animated: false) }
+            .accessibilityIdentifier("quickPlayShelf")
+    }
+
+    /// Springs the deck to a game, which becomes the spotlit one.
+    private func settleDeck(_ target: Double, _ picks: [Game]) {
+        guard !picks.isEmpty else { return }
+        withAnimation(reduceMotion ? .easeInOut(duration: 0.2) : .spring(response: 0.5, dampingFraction: 0.84)) {
+            deckPosition = target
+        }
+        carouselScroll.progress = target
+        carouselID = picks[Int(target)].id
+    }
+
+    /// Moves the deck to the spotlit game when it was chosen elsewhere (the shelf, the page dots).
+    private func syncDeck(_ picks: [Game], animated: Bool = true) {
+        guard deckDragStart == nil, let id = carouselID ?? focusedID ?? picks.first?.id,
+              let index = picks.firstIndex(where: { $0.id == id }), Double(index) != deckPosition else { return }
+        if animated {
+            withAnimation(.spring(response: 0.5, dampingFraction: 0.84)) { deckPosition = Double(index) }
+        } else {
+            deckPosition = Double(index)
+        }
+        carouselScroll.progress = Double(index)
+    }
+
+    /// The console, title, facts and buttons, beside the art rather than on it.
+    private func deckInfo(_ game: Game, titleSize: CGFloat) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Text(game.system.name.uppercased())
+                .font(.system(size: 11, weight: .heavy, design: .rounded)).tracking(1.4)
+                .foregroundStyle(Theme.v)
+            Text(game.displayTitle)
+                .font(Theme.display(titleSize))
+                .lineLimit(2)
+                .minimumScaleFactor(0.7)
+                .shadow(color: .black.opacity(0.5), radius: 6, y: 2)
+            factsLine(game)
+            HStack(spacing: 10) {
+                playButton(game)
+                stageButton("info", label: "Game page") { app.selectedGame = game }
+                stageButton(game.isFavorite ? "star.fill" : "star", label: game.isFavorite ? "Remove favorite" : "Favorite") {
+                    library.toggleFavorite(game)
+                }
             }
-            .sensoryFeedback(.selection, trigger: carouselID)
+            .padding(.top, 10)
         }
     }
 

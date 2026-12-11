@@ -108,6 +108,7 @@ struct SettingsView: View {
     @AppStorage(GameAudioSession.silentModeKey) private var soundInSilentMode = false
     @AppStorage(TouchPicture.preferenceKey) private var touchPicture = TouchPicture.fit
     @AppStorage(LibraryDisplay.hideNamesKey) private var hideGameNames = false
+    @AppStorage(SpotlightDeck.Style.key) private var landscapeStyle = SpotlightDeck.Style.spotlight.rawValue
     /// The group of settings on show, as in Settings on the PC: chips along the top pick it.
     @AppStorage("settings.category") private var category = SettingsCategory.display
     @State private var showOnboarding = false
@@ -124,6 +125,10 @@ struct SettingsView: View {
                         }
                         Toggle("Hide game names in the grid", isOn: $hideGameNames)
                             .accessibilityIdentifier("settings.hideGameNames")
+                        Picker("Jump back in, sideways", selection: $landscapeStyle) {
+                            ForEach(SpotlightDeck.Style.allCases) { Text($0.title.localized).tag($0.rawValue) }
+                        }
+                        .accessibilityIdentifier("settings.landscapeStyle")
                     } footer: {
                         Text("Automatic switches to the grid when a controller connects and back to touch when it disconnects. Hiding names shows covers only. Rename a game from its page or by pressing and holding it.")
                     }
