@@ -300,7 +300,7 @@ struct HomeView: View {
                 Capsule()
                     .fill(on ? AnyShapeStyle(Theme.brand) : AnyShapeStyle(.white.opacity(0.28)))
                     .frame(width: on ? 18 : 6, height: 6)
-                    .onTapGesture { withAnimation(.snappy) { carouselID = game.id } }
+                    .onTapGesture { withAnimation(.smooth(duration: 0.45)) { carouselID = game.id } }
             }
         }
         .animation(.spring(response: 0.3, dampingFraction: 0.8), value: current)
@@ -320,7 +320,10 @@ struct HomeView: View {
     private func wideStage(_ game: Game, front: Bool) -> some View {
         let shape = RoundedRectangle(cornerRadius: 22, style: .continuous)
         return ZStack(alignment: .bottomLeading) {
-            Button { app.selectedGame = game } label: {
+            Button {
+                // A card beside the front one slides to the front (the colours blend across as it moves).
+                if front { app.selectedGame = game } else { withAnimation(.smooth(duration: 0.45)) { carouselID = game.id } }
+            } label: {
                 GameArtwork(game: game, showsTitle: false, art: .wide, isMixedGrid: true)
                     .aspectRatio(ArtKind.wide.aspectRatio(), contentMode: .fill)
                     .frame(maxWidth: .infinity)
@@ -328,7 +331,7 @@ struct HomeView: View {
                     .clipped()
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("Open \(game.displayTitle)")
+            .accessibilityLabel(front ? "Open \(game.displayTitle)" : "Show \(game.displayTitle)")
             LinearGradient(stops: [.init(color: .clear, location: 0.25), .init(color: .black.opacity(0.55), location: 0.6),
                                    .init(color: .black.opacity(0.9), location: 1)], startPoint: .top, endPoint: .bottom)
                 .allowsHitTesting(false)
@@ -1044,7 +1047,8 @@ struct SpotlightBackdrop: View {
         .clipped()
         .ignoresSafeArea()
         // Only jumps (a console picked, a game chosen off the shelf) animate; scrolling sets the blend directly.
-        .animation(.easeInOut(duration: 0.8), value: first?.id)
+        // Quick enough that several picks in a row don't pile up into a long wash of colour.
+        .animation(.smooth(duration: 0.45), value: first?.id)
         .allowsHitTesting(false)
         .accessibilityHidden(true)
     }
