@@ -12,7 +12,7 @@ extension Color {
 /// The app's colour themes (Settings › Appearance › Colour theme). Neon, the violet-blue-mint look, is the default.
 /// Each theme names the same roles, so every screen recolours without knowing which theme is on.
 enum ThemePalette: String, CaseIterable, Identifiable {
-    case neon, dusk, sakura, emerald, arctic, onyx
+    case neon, dusk, crimson, sakura, emerald, arctic, onyx
 
     static let key = "appearance.palette"
     var id: String { rawValue }
@@ -21,6 +21,7 @@ enum ThemePalette: String, CaseIterable, Identifiable {
         switch self {
         case .neon: "Neon"
         case .dusk: "Dusk"
+        case .crimson: "Crimson"
         case .sakura: "Sakura"
         case .emerald: "Emerald"
         case .arctic: "Arctic"
@@ -47,6 +48,9 @@ enum ThemePalette: String, CaseIterable, Identifiable {
         case .dusk:
             Colors(violet: 0xC4552B, u: 0xE8832E, v: 0xFFC86B, rose: 0xE8504A, graphite: 0x100D0A, substrate: 0x1E1A15,
                    middle: (0x3A1A12, 0x48260F, 0x4A3614), bottom: (0x2C130D, 0x341E0C, 0x3A2A10))
+        case .crimson:
+            Colors(violet: 0x9E1030, u: 0xE8283C, v: 0xFF8A5C, rose: 0xFF5C7A, graphite: 0x10070A, substrate: 0x201014,
+                   middle: (0x3E0E18, 0x4E1018, 0x4A1A14), bottom: (0x2E0A12, 0x380C14, 0x36140F))
         case .sakura:
             Colors(violet: 0xB04BFF, u: 0xFF4FA3, v: 0xFFB0CF, rose: 0xFF5C7A, graphite: 0x110A12, substrate: 0x201421,
                    middle: (0x34124A, 0x4A1240, 0x4A1F3A), bottom: (0x280C38, 0x340C2E, 0x3A162C))

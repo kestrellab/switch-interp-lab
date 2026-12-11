@@ -474,7 +474,7 @@ struct DirectLaunchSheet: View {
 /// The home screen icon: the original kestrel (Classic), the kestrel recoloured for each colour theme, or Daybreak
 /// (the kestrel on a light ground).
 enum AppIconChoice: String, CaseIterable, Identifiable {
-    case classic, neon, dusk, sakura, emerald, arctic, onyx, daybreak
+    case classic, neon, dusk, crimson, sakura, emerald, arctic, onyx, daybreak
 
     static let matchKey = "appearance.iconMatchesTheme"
     var id: String { rawValue }

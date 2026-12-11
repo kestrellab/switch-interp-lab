@@ -491,8 +491,10 @@ struct GameDetailView: View {
 
     private var playButton: some View {
         Button(action: play) {
-            Label("Play", systemImage: "play.fill")
-                .font(Theme.display(18))
+            HStack(alignment: .center, spacing: 8) {
+                Image(systemName: "play.fill").font(.system(size: 16, weight: .black))
+                Text("Play").font(Theme.display(18))
+            }
                 .foregroundStyle(.white)
                 .frame(maxWidth: .infinity, minHeight: 56)
                 .background(Theme.brand, in: RoundedRectangle(cornerRadius: 18, style: .continuous))

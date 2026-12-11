@@ -321,8 +321,10 @@ struct HomeView: View {
                         PlayRequest.request(game.id)
                         app.selectedGame = game
                     } label: {
-                        Label("Play", systemImage: "play.fill")
-                            .font(Theme.display(16))
+                        HStack(alignment: .center, spacing: 7) {
+                            Image(systemName: "play.fill").font(.system(size: 14, weight: .black))
+                            Text("Play").font(Theme.display(16))
+                        }
                             .foregroundStyle(.white)
                             .fixedSize()
                             .padding(.horizontal, 20)
