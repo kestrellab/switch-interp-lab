@@ -322,7 +322,7 @@ struct HomeView: View {
                         app.selectedGame = game
                     } label: {
                         HStack(alignment: .center, spacing: 7) {
-                            Image(systemName: "play.fill").font(.system(size: 14, weight: .black))
+                            Image(systemName: "play.fill").font(.system(size: 14, weight: .black)).offset(x: 1)
                             Text("Play").font(Theme.display(16))
                         }
                             .foregroundStyle(.white)
@@ -467,7 +467,9 @@ struct HomeView: View {
 
     private func shelfContent(wide: Bool) -> some View {
             VStack(alignment: .leading, spacing: 12) {
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                // Centred on one line: the title, its count pill, the sort and the filter button share a middle, so
+                // the round button and the pill don't ride on the text's baseline.
+                HStack(alignment: .center, spacing: 8) {
                     Text((system?.name ?? "All games").localized).font(Theme.display(19))
                         .contentTransition(.opacity)
                     Text("\(games.count)")
