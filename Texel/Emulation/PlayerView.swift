@@ -214,7 +214,7 @@ struct PlayerView: View {
         // Controller focus follows this order, which matches the menu: settings, restart and exit come right after the
         // game column.
         case resume, musicSource, track, playback, brightness, sound, preferences, restart, exit, quickRewind, save, load, rewind, disc, lynxRotation, tvSwap
-        case translate, ambientGlow, fastForward, sourceLanguage, targetLanguage, rearTouch, wiiController, motionPlus, phoneMotion, phoneAim, recenterAim, stickSwing
+        case translate, ambientGlow, fastForward, sourceLanguage, targetLanguage, playerOne, rearTouch, wiiController, motionPlus, phoneMotion, phoneAim, recenterAim, stickSwing
         case cheats, manual, controllerLook, skinChoice, touchControls, adjustPicture, resetPicture, screenshot, pictureInPicture, netplay
     }
 
@@ -233,6 +233,7 @@ struct PlayerView: View {
             case .tvSwap: splitsForTV
             case .translate: game.system.supportsTextTranslation
             case .sourceLanguage, .targetLanguage: game.system.supportsTextTranslation && translateGame
+            case .playerOne: pad.seats.count > 1
             case .rearTouch: game.system == .vita
             case .wiiController, .motionPlus, .phoneMotion, .stickSwing: game.system == .wii
             case .phoneAim: game.system == .wii && phoneMotion.wrappedValue
@@ -777,7 +778,7 @@ struct PlayerView: View {
         let up = command == .up, down = command == .down, left = command == .left, right = command == .right
         guard up || down || left || right else { return false }
         if left || right {
-            let changesValue: Set<MenuItem> = [.rearTouch, .controllerLook, .skinChoice, .wiiController, .sourceLanguage,
+            let changesValue: Set<MenuItem> = [.playerOne, .rearTouch, .controllerLook, .skinChoice, .wiiController, .sourceLanguage,
                                                .targetLanguage, .brightness, .playback]
             guard !changesValue.contains(menuSelection) else { return false }
         } else {
@@ -876,6 +877,9 @@ struct PlayerView: View {
                     languagePicker(.targetLanguage, "Translate to", selection: $targetLanguage)
                     if sourceLanguage == targetLanguage { Text("Choose two different languages.").font(.caption) }
                 }
+            }
+            if pad.seats.count > 1 {
+                menuRow(.playerOne, "Player 1", "person.crop.circle", value: pad.seats.first?.name)
             }
             if game.system == .vita {
                 menuRow(.rearTouch, "Vita touch input", "hand.tap", value: vitaTouchMode.title)
@@ -1112,6 +1116,7 @@ struct PlayerView: View {
             else { showMusicProviders = true }
         case .translate: translationEnabled.wrappedValue.toggle()
         case .sourceLanguage, .targetLanguage: changeLanguage(item, by: 1)
+        case .playerOne: pad.passPlayerOne()
         case .rearTouch: changeVitaTouchMode(by: 1)
         case .wiiController: changeWiiController(by: 1)
         case .controllerLook:
@@ -1519,6 +1524,7 @@ struct PlayerView: View {
             case .right:
                 switch focusedMenuItem {
                 case .musicSource, .track, .save, .preferences, .restart, .translate, .ambientGlow: moveMenuSelection(1)
+                case .playerOne: pad.passPlayerOne()
                 case .rearTouch: changeVitaTouchMode(by: 1)
                 case .controllerLook: PauseLookPicker.setDisplay(.overlay, system: game.system, skins: skins)
                 case .skinChoice: PauseLookPicker.step(1, system: game.system, skins: skins, supportsImports: true)
@@ -1533,6 +1539,7 @@ struct PlayerView: View {
                 case .load, .track, .restart, .exit: moveMenuSelection(-1)
                 case .ambientGlow where game.system.supportsTextTranslation: moveMenuSelection(-1)
                 case .fastForward where game.system.supportsTextTranslation || game.system.supportsAmbientGlow: moveMenuSelection(-1)
+                case .playerOne: pad.passPlayerOne()
                 case .rearTouch: changeVitaTouchMode(by: -1)
                 case .controllerLook: PauseLookPicker.setDisplay(.skin, system: game.system, skins: skins)
                 case .skinChoice: PauseLookPicker.step(-1, system: game.system, skins: skins, supportsImports: true)

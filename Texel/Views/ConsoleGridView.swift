@@ -214,18 +214,7 @@ struct ConsoleGridView: View {
             TexelMark().frame(width: 30, height: 30)
             if !narrow { Text("kestrel lab").font(Theme.display(22)) }
             Spacer(minLength: 4)
-            if pad.isConnected {
-                HStack(spacing: 6) {
-                    Image(systemName: "gamecontroller.fill")
-                    if !narrow { Text(pad.name.isEmpty ? "Controller".localized : pad.name).lineLimit(1) }
-                    if let battery = pad.battery { Text("\(Int(battery * 100))%").font(Theme.mono(11)) }
-                }
-                .font(.caption.weight(.semibold))
-                .padding(.horizontal, 10).frame(height: 30)
-                .background(.white.opacity(0.1), in: Capsule())
-                .accessibilityElement(children: .ignore)
-                .accessibilityLabel("Controller connected")
-            }
+            ControllerSeatsBadge(narrow: narrow)
             Button { app.showPanel = true } label: {
                 StatusCluster()
                     .fixedSize()

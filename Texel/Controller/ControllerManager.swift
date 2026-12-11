@@ -26,6 +26,55 @@ final class ControllerManager {
         return [nil] + playerControllers.dropLast()
     }
 
+    /// One connected controller and the player it plays as, for the controller badges.
+    struct Seat: Identifiable {
+        let player: Int
+        let id: ObjectIdentifier
+        let name: String
+        /// 0...1, nil where the controller doesn't report it.
+        let battery: Float?
+        let charging: Bool
+    }
+
+    /// The connected controllers in player order. Battery is read when this is read.
+    var seats: [Seat] {
+        _ = portRevision
+        return playerControllers.enumerated().compactMap { player, pad in
+            guard let pad else { return nil }
+            let level = pad.battery.map(\.batteryLevel).flatMap { $0 >= 0 ? $0 : nil }
+            return Seat(player: player + 1, id: ObjectIdentifier(pad),
+                        name: pad.vendorName ?? "Controller".localized, battery: level,
+                        charging: pad.battery?.batteryState == .charging)
+        }
+    }
+
+    /// Makes the controller `id` Player 1: it trades seats with the current Player 1, and it drives the menus from now on.
+    func makePlayerOne(_ id: ObjectIdentifier) {
+        guard let from = playerControllers.firstIndex(where: { $0.map(ObjectIdentifier.init) == id }), from != 0 else { return }
+        var seats = playerControllers
+        seats.swapAt(0, from)
+        assign(seats)
+        refresh()
+    }
+
+    /// Hands Player 1 to the next connected controller (the pause menu's Player 1 row): everyone moves up one
+    /// player and Player 1 goes last, so pressing it again keeps going around all of them.
+    func passPlayerOne() {
+        let connected = playerControllers.compactMap { $0 }
+        guard connected.count > 1 else { return }
+        let rotated = Array(connected.dropFirst()) + [connected[0]]
+        assign(rotated.map { Optional($0) } + Array(repeating: nil, count: playerControllers.count - rotated.count))
+        refresh()
+    }
+
+    private func assign(_ seats: [GCController?]) {
+        playerControllers = seats
+        for (seat, pad) in seats.enumerated() {
+            pad?.playerIndex = GCControllerPlayerIndex(rawValue: seat) ?? .indexUnset
+        }
+        portRevision &+= 1
+    }
+
     /// Keep seats stable when another player presses a button or a middle seat disconnects.
     func refreshPlayers(_ connected: [GCController]) {
         let pads = connected.filter { $0.extendedGamepad != nil }
@@ -35,11 +84,7 @@ final class ControllerManager {
             seats[seat] = pad
         }
         guard !zip(seats, playerControllers).allSatisfy({ $0 === $1 }) else { return }
-        playerControllers = seats
-        for (seat, pad) in seats.enumerated() {
-            pad?.playerIndex = GCControllerPlayerIndex(rawValue: seat) ?? .indexUnset
-        }
-        portRevision &+= 1
+        assign(seats)
     }
 
     private(set) var isConnected = false

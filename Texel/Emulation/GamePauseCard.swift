@@ -50,9 +50,7 @@ struct GamePauseCard<Actions: View>: View {
                         TexelMark().frame(width: 22, height: 22).accessibilityHidden(true)
                         Text("Paused").font(Theme.display(16, weight: .semibold))
                         Spacer(minLength: 4)
-                        if let charge = pad.battery, pad.isConnected, charge >= 0 {
-                            Label("\(Int(charge * 100))%", systemImage: "gamecontroller.fill").font(Theme.mono(11))
-                        }
+                        ControllerSeatsBadge(narrow: true, capsules: false)
                         StatusCluster()
                     }
                     Rectangle().fill(.white.opacity(0.09)).frame(height: 1)
