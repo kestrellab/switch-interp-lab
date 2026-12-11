@@ -98,8 +98,10 @@ Ideas to add over time, in the order agreed. Checked items are done; the rest ar
 - [x] Settings icons sometimes turned system blue instead of teal (build 95)
 - [x] CPS3 asked to install every launch (build 134)
 
-## Builds 263-268
+## Builds 263-272
 - [x] Wii: aim the pointer by pointing the iPhone (Aim with iPhone + Recenter) (build 265)
+- **Build 272: up to four controllers on screen.** A badge per player on the home bar and pause card (shrinks as more connect), tap to make any controller Player 1, and a Player 1 row in the pause menu that rotates it. Untested on device; may not reach Switch games (the engine reads controllers itself).
+- **Sync of Switch keys and firmware** with BIOS, both ways, and Windows emulators built into Kestrel Lab: prompt given to the Windows chat. `sync/format-2` is not in a phone build yet.
 - [x] Save import (build 263); main-thread freeze fixes (build 263)
 - [ ] Windows: Wii motion/aim prompt given to the Windows chat (SDL gyro + DSU)
 
