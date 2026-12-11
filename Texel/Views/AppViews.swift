@@ -121,9 +121,15 @@ struct SettingsView: View {
                     }
                     Toggle("Hide game names in the grid", isOn: $hideGameNames)
                         .accessibilityIdentifier("settings.hideGameNames")
-                    ColourThemePicker()
                 } footer: {
                     Text("Automatic switches to the grid when a controller connects and back to touch when it disconnects. Hiding names shows covers only. Rename a game from its page or by pressing and holding it.")
+                }
+                Section {
+                    ColourThemePicker()
+                } header: {
+                    Text("Appearance")
+                } footer: {
+                    Text("Colours apply everywhere at once. The icon can follow the theme or be chosen on its own.")
                 }
                 Section {
                     if let progress = library.artProgress {
@@ -501,8 +507,7 @@ struct ColourThemePicker: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("Colour theme")
-            ScrollView(.horizontal) {
-                HStack(spacing: 12) {
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: 3), spacing: 14) {
                     ForEach(ThemePalette.allCases) { palette in
                         let selected = store.palette == palette
                         Button {
@@ -512,7 +517,7 @@ struct ColourThemePicker: View {
                             VStack(spacing: 6) {
                                 let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
                                 LinearGradient(colors: palette.swatches, startPoint: .topLeading, endPoint: .bottomTrailing)
-                                    .frame(width: 64, height: 44)
+                                    .frame(height: 44)
                                     .clipShape(shape)
                                     .overlay { shape.strokeBorder(selected ? Color.white : .white.opacity(0.15), lineWidth: selected ? 2.5 : 1) }
                                     .overlay(alignment: .bottomTrailing) {
@@ -533,10 +538,8 @@ struct ColourThemePicker: View {
                         .accessibilityLabel(palette.label.localized)
                         .accessibilityAddTraits(selected ? .isSelected : [])
                     }
-                }
-                .padding(.vertical, 4)
             }
-            .scrollIndicators(.hidden)
+            .padding(.vertical, 4)
             .sensoryFeedback(.selection, trigger: store.palette)
 
             if UIApplication.shared.supportsAlternateIcons {

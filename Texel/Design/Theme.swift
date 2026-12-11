@@ -54,10 +54,10 @@ enum ThemePalette: String, CaseIterable, Identifiable {
             Colors(violet: 0x138A6A, u: 0x2FD38A, v: 0xC4F56A, rose: 0xFF6B6B, graphite: 0x07100C, substrate: 0x112019,
                    middle: (0x0C3A2C, 0x0E4A30, 0x284A16), bottom: (0x082A20, 0x0A3322, 0x1C3812))
         case .arctic:
-            Colors(violet: 0x5B7CFF, u: 0x45BFFF, v: 0xD8F3FF, rose: 0xFF6FA0, graphite: 0x060A12, substrate: 0x121B28,
+            Colors(violet: 0x3D5BD9, u: 0x2A8BDB, v: 0x9FDCFF, rose: 0xFF6FA0, graphite: 0x060A12, substrate: 0x121B28,
                    middle: (0x14285C, 0x10406E, 0x285670), bottom: (0x0C1C44, 0x0A2C50, 0x183E54))
         case .onyx:
-            Colors(violet: 0x7C8396, u: 0xB9C0D0, v: 0xFFFFFF, rose: 0xFF6F8A, graphite: 0x09090B, substrate: 0x17181C,
+            Colors(violet: 0x3A3F4C, u: 0x6B7385, v: 0xB9C0D0, rose: 0xFF6F8A, graphite: 0x09090B, substrate: 0x17181C,
                    middle: (0x202228, 0x26282F, 0x2C2E35), bottom: (0x18191D, 0x1C1D22, 0x202127))
         }
     }

@@ -59,12 +59,18 @@ struct HomeView: View {
                 if library.games.isEmpty {
                     ScrollView { emptyLibrary.padding(.top, 8) }
                 } else if wide {
-                    // Landscape: the spotlight on the left, the shelf scrolling on the right.
-                    HStack(alignment: .top, spacing: 0) {
-                        stagePanel(wide: true)
-                            .frame(width: max(300, geometry.size.width * 0.42))
-                        shelf(wide: true)
+                    // Landscape: the consoles ride in the bar (inline on an iPad), the recent games stay big across
+                    // the top, and the rest of the library runs underneath; the whole page scrolls together.
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 16) {
+                            if !compact { consoleDock(compact: false) }
+                            spotlightCarousel(wide: true)
+                            shelfContent(wide: true)
+                        }
+                        .padding(.top, 2)
                     }
+                    .scrollIndicators(.hidden)
+                    .softScrollEdges()
                 } else {
                     // Upright: the spotlight stays put at the top and the shelf scrolls under it, as on a console.
                     VStack(spacing: 0) {
@@ -166,6 +172,8 @@ struct HomeView: View {
                 .frame(maxWidth: 420, minHeight: 36)
                 .background(.white.opacity(0.14), in: Capsule())
                 .onAppear { barSearchFocused = true }
+            } else {
+                consoleDock(compact: true).frame(maxWidth: 460)
             }
         }
     }
@@ -191,20 +199,13 @@ struct HomeView: View {
     // MARK: Spotlight
 
     /// The top (or, in landscape, the left): the spotlight carousel and the console dock.
-    @ViewBuilder
     private func stagePanel(wide: Bool) -> some View {
-        let content = VStack(alignment: .leading, spacing: wide ? 10 : 12) {
+        VStack(alignment: .leading, spacing: 12) {
             spotlightCarousel(wide: wide)
-            consoleDock
+            consoleDock(compact: false)
         }
-        .padding(.top, wide ? 2 : 4)
-        .padding(.bottom, wide ? 12 : 6)
-        if wide {
-            // Short landscape screens: the panel scrolls rather than squeezing the spotlight.
-            ScrollView { content }.scrollIndicators(.hidden).scrollBounceBehavior(.basedOnSize)
-        } else {
-            content
-        }
+        .padding(.top, 4)
+        .padding(.bottom, 6)
     }
 
     /// Recent games, one per page: swipe sideways for the next. The page in front is the spotlit game, and the whole
@@ -231,10 +232,12 @@ struct HomeView: View {
                 LazyHStack(alignment: .bottom, spacing: 0) {
                     ForEach(picks) { game in
                         stage(game, wide: wide)
-                            .containerRelativeFrame(.horizontal)
+                            // Upright: one game per page. Landscape: the front game takes three fifths of the row and
+                            // the next one waits beside it.
+                            .containerRelativeFrame(.horizontal, count: wide ? 5 : 1, span: wide ? 3 : 1, spacing: 0)
                             .scrollTransition(.interactive, axis: .horizontal) { content, phase in
                                 content
-                                    .opacity(phase.isIdentity ? 1 : 0.25)
+                                    .opacity(phase.isIdentity ? 1 : (wide ? 0.5 : 0.25))
                                     .scaleEffect(phase.isIdentity || reduceMotion ? 1 : 0.94)
                                     .offset(x: reduceMotion ? 0 : phase.value * -36)
                             }
@@ -242,8 +245,10 @@ struct HomeView: View {
                 }
                 .scrollTargetLayout()
             }
-            .scrollTargetBehavior(.paging)
+            .scrollTargetBehavior(.viewAligned(limitBehavior: .alwaysByOne))
             .scrollPosition(id: $carouselID)
+            // Only as tall as a page: otherwise it shares the screen's height with the shelf and leaves a gap above.
+            .fixedSize(horizontal: false, vertical: true)
             .scrollIndicators(.hidden)
             .scrollClipDisabled()
             .accessibilityIdentifier("quickPlayShelf")
@@ -292,7 +297,7 @@ struct HomeView: View {
                                                                  startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 1) }
                     .shadow(color: .black.opacity(0.45), radius: 10, y: 8)
                     .shadow(color: Theme.violet.opacity(0.5), radius: 26, x: -4, y: 12)
-                    .rotation3DEffect(.degrees(reduceMotion ? 0 : 8), axis: (x: 0, y: 1, z: 0), anchor: .leading, perspective: 0.7)
+                    .rotation3DEffect(.degrees(reduceMotion ? 0 : 6), axis: (x: 0, y: 1, z: 0), anchor: .leading, perspective: 0.7)
             }
             .buttonStyle(PressableStyle())
             .accessibilityLabel("Open \(game.displayTitle)")
@@ -319,6 +324,7 @@ struct HomeView: View {
                         Label("Play", systemImage: "play.fill")
                             .font(Theme.display(16))
                             .foregroundStyle(.white)
+                            .fixedSize()
                             .padding(.horizontal, 20)
                             .frame(height: 44)
                             .background(Theme.brand, in: Capsule())
@@ -373,59 +379,91 @@ struct HomeView: View {
         .accessibilityLabel(label.localized)
     }
 
-    /// The consoles as small tiles, like cartridges in a dock: the tag and how many games it holds.
-    private var consoleDock: some View {
+    /// The consoles as small tiles, like cartridges in a dock: the tag and how many games it holds. Compact is the
+    /// landscape bar's version: one line, shorter. The row fades at its edges instead of being cut off.
+    private func consoleDock(compact: Bool) -> some View {
         let counts = Dictionary(grouping: library.games, by: \.system).mapValues(\.count)
+        let inset: CGFloat = compact ? 10 : 20
         return ScrollView(.horizontal) {
-            HStack(spacing: 10) {
-                dockTile("All", count: library.games.count, selected: system == nil) { system = nil }
+            HStack(spacing: compact ? 8 : 10) {
+                dockTile("All", count: library.games.count, selected: system == nil, compact: compact) { system = nil }
                 ForEach(library.systemsInLibrary) { item in
-                    dockTile(item.tag, count: counts[item] ?? 0, selected: system == item) { system = item }
+                    dockTile(item.tag, count: counts[item] ?? 0, selected: system == item, compact: compact) { system = item }
                 }
             }
-            .padding(.horizontal, 20)
-            .padding(.vertical, 6)
+            .padding(.horizontal, inset)
+            .padding(.vertical, compact ? 4 : 8)
         }
         .scrollIndicators(.hidden)
-        .scrollClipDisabled()
+        .mask {
+            HStack(spacing: 0) {
+                LinearGradient(colors: [.clear, .black], startPoint: .leading, endPoint: .trailing).frame(width: inset)
+                Color.black
+                LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing).frame(width: inset * 2)
+            }
+        }
     }
 
-    private func dockTile(_ title: String, count: Int, selected: Bool, action: @escaping () -> Void) -> some View {
-        let shape = RoundedRectangle(cornerRadius: 15, style: .continuous)
+    private func dockTile(_ title: String, count: Int, selected: Bool, compact: Bool,
+                          action: @escaping () -> Void) -> some View {
+        let shape = RoundedRectangle(cornerRadius: compact ? 11 : 15, style: .continuous)
         return Button(action: action) {
-            VStack(spacing: 1) {
-                Text(title.localized)
-                    .font(.system(size: 13, weight: .heavy, design: .rounded))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.7)
-                Text("\(count)")
-                    .font(Theme.mono(10, weight: .bold))
-                    .foregroundStyle(selected ? .white.opacity(0.85) : .white.opacity(0.45))
+            Group {
+                if compact {
+                    HStack(alignment: .firstTextBaseline, spacing: 5) {
+                        Text(title.localized).font(.system(size: 13, weight: .heavy, design: .rounded))
+                        Text("\(count)").font(Theme.mono(10, weight: .bold))
+                            .foregroundStyle(selected ? .white.opacity(0.85) : .white.opacity(0.45))
+                    }
+                    .padding(.horizontal, 11)
+                    .frame(height: 32)
+                } else {
+                    VStack(spacing: 1) {
+                        Text(title.localized)
+                            .font(.system(size: 13, weight: .heavy, design: .rounded))
+                            .minimumScaleFactor(0.7)
+                        Text("\(count)")
+                            .font(Theme.mono(10, weight: .bold))
+                            .foregroundStyle(selected ? .white.opacity(0.85) : .white.opacity(0.45))
+                    }
+                    .frame(minWidth: 56)
+                    .padding(.horizontal, 6)
+                    .frame(height: 52)
+                }
             }
+            .lineLimit(1)
             .foregroundStyle(.white)
-            .frame(minWidth: 56)
-            .padding(.horizontal, 6)
-            .frame(height: 52)
             .background {
                 if selected {
                     shape.fill(Theme.brand)
+                        // A lit top edge, so the chosen tile reads as raised.
+                        .overlay { shape.fill(LinearGradient(colors: [.white.opacity(0.22), .clear], startPoint: .top, endPoint: .center)) }
                 } else {
                     shape.fill(.white.opacity(0.08))
                 }
             }
             .overlay { shape.strokeBorder(.white.opacity(selected ? 0.4 : 0.14), lineWidth: 1) }
-            .shadow(color: Theme.u.opacity(selected ? 0.6 : 0), radius: 12, y: 3)
-            .scaleEffect(selected ? 1.06 : 1)
+            .shadow(color: Theme.u.opacity(selected ? 0.6 : 0), radius: compact ? 8 : 12, y: 3)
+            .scaleEffect(selected && !compact ? 1.06 : 1)
             .animation(.spring(response: 0.3, dampingFraction: 0.7), value: selected)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressableStyle())
         .accessibilityLabel("\(title.localized), \(count)")
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
     /// The covers. A tap puts a game in the spotlight; tapping the spotlit one again opens its page.
     private func shelf(wide: Bool) -> some View {
-        ScrollView {
+        ScrollView { shelfContent(wide: wide) }
+        // The covers dissolve into the spotlight above instead of being cut off at a hard edge.
+        .mask {
+            LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: 0.05),
+                                   .init(color: .black, location: 1)], startPoint: .top, endPoint: .bottom)
+                .ignoresSafeArea(edges: .bottom)
+        }
+    }
+
+    private func shelfContent(wide: Bool) -> some View {
             VStack(alignment: .leading, spacing: 12) {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Text((system?.name ?? "All games").localized).font(Theme.display(19))
@@ -463,13 +501,6 @@ struct HomeView: View {
             .padding(.horizontal, 20)
             .padding(.top, 6)
             .padding(.bottom, 40)
-        }
-        // The covers dissolve into the spotlight above instead of being cut off at a hard edge.
-        .mask {
-            LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: wide ? 0.04 : 0.05),
-                                   .init(color: .black, location: 1)], startPoint: .top, endPoint: .bottom)
-                .ignoresSafeArea(edges: .bottom)
-        }
     }
 
     private func coverShelf(wide: Bool) -> some View {
