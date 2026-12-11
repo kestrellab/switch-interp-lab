@@ -10,6 +10,12 @@ final class SyncEngine {
     private let fm = FileManager.default
     private let scratch = FileManager.default.temporaryDirectory.appendingPathComponent("texel-sync-" + UUID().uuidString)
     private var objects: [String: CloudObject] = [:]
+    /// Blob paths by the SHA-256 their name carries (format 2 `… [hash].ext`, or format 1 `rom-<hash>` …).
+    private var byHash: [String: Set<String>] = [:]
+    /// Every catalog object seen, by kind and device, so this device can drop its own old copies after publishing.
+    private var catalogObjects: [(kind: SyncLayout.CatalogKind, id: UUID, path: String)] = []
+    /// This device's play-history files seen (format 1's flat name, or an earlier device folder).
+    private var ownPlayObjects: [String] = []
     private var catalogs: [UUID: SyncCatalog] = [:]
     private var extdataCatalogs: [UUID: SyncCatalog] = [:]
     private var sidecars: [UUID: SyncCatalog] = [:]
@@ -28,22 +34,38 @@ final class SyncEngine {
     }
 
     private func temp() -> URL { scratch.appendingPathComponent(UUID().uuidString) }
-    private enum SaveSpace: String {
-        case ordinary = "save-", miis = "wii-miis-save-", extdata = "3ds-extdata-save-"
-        init(slot: String) {
-            if slot == SyncSlot.wiiMiis { self = .miis }
-            else if SyncSlot.is3DSExtdata(slot) { self = .extdata }
-            else { self = .ordinary }
+    /// Where a blob's bytes are in the folder, found by its hash wherever it is (all parts present), preferring a
+    /// format-2 path over a format-1 name. Nil when it hasn't been uploaded.
+    private func locate(_ blob: SyncBlob) -> String? {
+        let complete = (byHash[blob.hash] ?? []).filter { base in
+            let parts = SyncParts(name: base, blob: blob)
+            return (0..<parts.count).allSatisfy { objects[parts.name($0)] != nil }
         }
-    }
-    private func blobName(_ blob: SyncBlob, owner: UUID?, space: SaveSpace = .ordinary) -> String {
-        let prefix = space.rawValue
-        return owner.map { prefix + "\($0.uuidString)-\(blob.hash)" } ?? "rom-\(blob.hash)"
+        return complete.sorted { (SyncLayout.isLegacy($0) ? 1 : 0, $0) < (SyncLayout.isLegacy($1) ? 1 : 0, $1) }.first
     }
 
-    private func missing(_ blob: SyncBlob, owner: UUID?, space: SaveSpace = .ordinary) -> Bool {
-        let parts = SyncParts(name: blobName(blob, owner: owner, space: space), blob: blob)
-        return (0..<parts.count).contains { objects[parts.name($0)] == nil }
+    private func register(_ object: CloudObject) {
+        objects[object.name] = object
+        let base = SyncLayout.base(object.name).base
+        if let hash = SyncLayout.hash(in: base) { byHash[hash, default: []].insert(base) }
+    }
+
+    private func missing(_ blob: SyncBlob) -> Bool { locate(blob) == nil }
+
+    /// Names a new file: `key` is the file's key in its game or slot.
+    private typealias Naming = (_ key: String, _ blob: SyncBlob) -> String
+
+    private func gameNaming(_ game: SyncedGame) -> Naming {
+        { key, blob in SyncLayout.game(system: game.system, title: game.title, file: key, multiFile: game.files.count > 1, hash: blob.hash) }
+    }
+
+    private func saveNaming(key: String, slot: String, date: Date) -> Naming {
+        let game = key == SyncSlot.consoleKey ? nil : (own.games[key] ?? catalogs.values.lazy.compactMap { $0.games[key] }.first)
+        let device = deviceName
+        return { file, blob in
+            SyncLayout.save(system: game?.system, title: game?.title ?? "Console storage", slot: slot, file: file,
+                            device: device, date: date, hash: blob.hash)
+        }
     }
 
     private var partials: URL { disk.stateFile.deletingLastPathComponent().appendingPathComponent("Transfers-" + writer.uuidString) }
@@ -53,44 +75,37 @@ final class SyncEngine {
             try Task.checkCancellation()
             // Names from a provider are untrusted. Only generated names become paths or catalog IDs.
             if let device = SyncPlayCatalog.device(fromName: object.name) {
+                if device == playDevice { ownPlayObjects.append(object.name) }
                 // Play history is a convenience: a file that can't be read is skipped, never a reason to stop syncing.
                 let file = temp()
                 if (try? await storage.download(object, to: file)) != nil,
                    let data = try? Data(contentsOf: file),
                    let catalog = try? JSONDecoder().decode(SyncPlayCatalog.self, from: data),
-                   catalog.valid(named: object.name) {
+                   catalog.valid(named: object.name, device: device) {
                     playCatalogs[device] = catalog
                 }
                 try Task.checkCancellation()
                 objects[object.name] = object
                 continue
             }
-            if object.name.hasSuffix(".json") {
-                let prefix = ["device-", "wii-miis-", "3ds-extdata-"].first { object.name.hasPrefix($0) }
-                guard let prefix else { continue }
-                if object.name.hasPrefix(prefix),
-                   let id = UUID(uuidString: String(object.name.dropFirst(prefix.count).dropLast(5))),
-                   object.name == prefix + id.uuidString + ".json" {
-                    let file = temp()
-                    try await storage.download(object, to: file)
-                    let catalog = try JSONDecoder().decode(SyncCatalog.self, from: Data(contentsOf: file))
-                    try catalog.validate(named: object.name)
-                    // A retried Drive creation can leave duplicate names. Keep the matching object
-                    // handle for the latest generation when replacing either type of catalog.
-                    switch prefix {
-                    case "3ds-extdata-":
-                        guard try catalog.isNewer(than: extdataCatalogs[id]) else { continue }
-                        extdataCatalogs[id] = catalog
-                    case "wii-miis-":
-                        guard try catalog.isNewer(than: sidecars[id]) else { continue }
-                        sidecars[id] = catalog
-                    default:
-                        guard try catalog.isNewer(than: catalogs[id]) else { continue }
-                        catalogs[id] = catalog
-                    }
+            if let (kind, id) = SyncLayout.parseCatalog(object.name) {
+                catalogObjects.append((kind, id, object.name))
+                let file = temp()
+                try await storage.download(object, to: file)
+                let catalog = try JSONDecoder().decode(SyncCatalog.self, from: Data(contentsOf: file))
+                try catalog.validate(kind: kind, id: id)
+                // A retried Drive creation, or a renamed device's earlier folder, can leave two copies.
+                // The latest generation wins; equal generations must be identical.
+                switch kind {
+                case .extdata:
+                    if try catalog.isNewer(than: extdataCatalogs[id]) { extdataCatalogs[id] = catalog }
+                case .miis:
+                    if try catalog.isNewer(than: sidecars[id]) { sidecars[id] = catalog }
+                case .main:
+                    if try catalog.isNewer(than: catalogs[id]) { catalogs[id] = catalog }
                 }
             }
-            objects[object.name] = object
+            register(object)
         }
         for (id, generation) in disk.journal.generations where (catalogs[id]?.generation ?? 0) < generation {
             throw SyncProblem("The cloud provider is still catching up with a previous sync. Try again shortly.")
@@ -125,6 +140,38 @@ final class SyncEngine {
         objects[name] = try await storage.upload(file, name: name, replacing: objects[name])
     }
 
+    /// Publishes one of this device's catalogs in its device folder, then removes this device's earlier copies (format
+    /// 1's flat name, or the folder of an earlier device name). Every device writes and removes only its own.
+    private func publish(_ catalog: SyncCatalog, kind: SyncLayout.CatalogKind) async throws {
+        var catalog = catalog
+        catalog.format = SyncCatalog.currentFormat
+        let name = SyncLayout.catalog(kind, deviceName: deviceName, id: writer)
+        try await publish(catalog, named: name)
+        for old in catalogObjects where old.kind == kind && old.id == writer && old.path != name {
+            if let object = objects[old.path] { try await storage.remove(object); objects[old.path] = nil }
+        }
+        catalogObjects.removeAll { $0.kind == kind && $0.id == writer }
+        catalogObjects.append((kind, writer, name))
+    }
+
+    /// Format 1 left files under flat names: this device's own saves and the games it has move into the readable
+    /// folders (a move within the folder: nothing is uploaded). Other devices find them by hash either way.
+    private func moveIntoPlace(_ files: [String: SyncBlob], naming: Naming) async throws {
+        for (key, blob) in files {
+            try Task.checkCancellation()
+            guard let base = locate(blob), SyncLayout.isLegacy(base) else { continue }
+            let parts = SyncParts(name: base, blob: blob), moved = SyncParts(name: naming(key, blob), blob: blob)
+            for i in 0..<parts.count {
+                guard let object = objects[parts.name(i)] else { continue }
+                // A storage that keeps flat names (the account storages) doesn't move anything.
+                guard let result = try await storage.move(object, to: moved.name(i)) else { return }
+                objects[parts.name(i)] = nil
+                register(result)
+            }
+            byHash[blob.hash]?.remove(base)
+        }
+    }
+
     /// Publishes this device's play history for the games it has, then gives each local game the merged history.
     private func syncPlay(store: LibraryStore, games: [Game], ids: [String: UUID]) async throws {
         let byID = Dictionary(games.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
@@ -139,9 +186,14 @@ final class SyncEngine {
             let last = [game.lastPlayedAt, earlier?.lastPlayed].compactMap { $0 }.max()
             if seconds > 0 || last != nil { mine.games[key] = SyncPlayRecord(lastPlayed: last, seconds: seconds) }
         }
-        if mine != previous, !mine.games.isEmpty {
-            try await publish(mine, named: mine.name)
+        let name = SyncLayout.deviceFolder(name: deviceName, id: writer) + "/" + mine.name
+        if mine != previous || ownPlayObjects != [name], !mine.games.isEmpty {
+            try await publish(mine, named: name)
             playCatalogs[playDevice] = mine
+            for old in ownPlayObjects where old != name {
+                if let object = objects[old] { try await storage.remove(object); objects[old] = nil }
+            }
+            ownPlayObjects = [name]
         }
         try await applyPlay(to: store, ids: ids)
     }
@@ -166,18 +218,19 @@ final class SyncEngine {
         }
     }
 
-    private func upload(_ files: [String: SyncBlob], urls: [String: URL], owner: UUID?, space: SaveSpace = .ordinary) async throws {
+    /// Uploads the files not already in the folder (under any name: the same bytes are stored once), named by `naming`.
+    private func upload(_ files: [String: SyncBlob], urls: [String: URL], naming: Naming) async throws {
         for (key, blob) in files {
             try Task.checkCancellation()
-            guard missing(blob, owner: owner, space: space) else { continue }
-            let parts = SyncParts(name: blobName(blob, owner: owner, space: space), blob: blob)
+            guard missing(blob) else { continue }
+            let parts = SyncParts(name: naming(key, blob), blob: blob)
             guard let url = urls[key] else { throw SyncProblem("A local sync file is missing.") }
             let snapshot = temp()
             defer { try? fm.removeItem(at: snapshot) }
             try fm.copyItem(at: url, to: snapshot)
             guard try SyncBlob.read(snapshot) == blob else { throw SyncProblem("A file changed during sync. Try again.") }
             if parts.count == 1 {
-                objects[parts.name] = try await storage.upload(snapshot, name: parts.name, replacing: nil)
+                register(try await storage.upload(snapshot, name: parts.name, replacing: nil))
                 continue
             }
             let input = try FileHandle(forReadingFrom: snapshot)
@@ -191,7 +244,7 @@ final class SyncEngine {
                 try input.seek(toOffset: UInt64(i) * UInt64(SyncParts.size))
                 try SyncParts.copy(parts.length(i), from: input, to: output)
                 try output.close()
-                objects[parts.name(i)] = try await storage.upload(file, name: parts.name(i), replacing: nil)
+                register(try await storage.upload(file, name: parts.name(i), replacing: nil))
             }
         }
     }
@@ -205,7 +258,7 @@ final class SyncEngine {
 
     private func assemble(_ parts: SyncParts, to destination: URL) async throws {
         try fm.createDirectory(at: partials, withIntermediateDirectories: true)
-        let file = partials.appendingPathComponent(parts.name)
+        let file = partials.appendingPathComponent(parts.blob.hash) // the blob's name can have folders
         if !fm.fileExists(atPath: file.path) { try Data().write(to: file) }
         let output = try FileHandle(forWritingTo: file)
         defer { try? output.close() }
@@ -235,7 +288,7 @@ final class SyncEngine {
         try fm.moveItem(at: file, to: destination)
     }
 
-    private func download(_ files: [String: SyncBlob], owner: UUID?, space: SaveSpace = .ordinary) async throws -> URL {
+    private func download(_ files: [String: SyncBlob]) async throws -> URL {
         let folder = temp()
         try fm.createDirectory(at: folder, withIntermediateDirectories: true)
         for (path, blob) in files {
@@ -243,9 +296,11 @@ final class SyncEngine {
             guard SyncedGame.safePath(path) else { throw SyncProblem("Invalid file path in the cloud library.") }
             let url = folder.appendingPathComponent(path)
             try fm.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-            // Inline Mii revisions from earlier builds used the common save namespace.
-            let sourceSpace: SaveSpace = space == .miis && missing(blob, owner: owner, space: .miis) ? .ordinary : space
-            let parts = SyncParts(name: blobName(blob, owner: owner, space: sourceSpace), blob: blob)
+            // Found by hash wherever it is: format 2's folders, or format 1's rom-/save- names (Mii data included).
+            guard let base = locate(blob) else {
+                throw SyncProblem("Some cloud files have not arrived yet. Sync again when the provider has finished transferring them.")
+            }
+            let parts = SyncParts(name: base, blob: blob)
             if parts.count > 1 { try await assemble(parts, to: url) }
             else {
                 try await fetch(parts, index: 0, to: url)
@@ -319,10 +374,11 @@ final class SyncEngine {
                 }
             }
             let key = entry.key
-            if files.blobs.values.contains(where: { missing($0, owner: nil) }) {
+            if files.blobs.values.contains(where: { missing($0) }) {
                 await status(String(format: "Uploading %@".localized, game.title))
-                try await upload(files.blobs, urls: files.urls, owner: nil)
+                try await upload(files.blobs, urls: files.urls, naming: gameNaming(entry))
             }
+            try await moveIntoPlace(files.blobs, naming: gameNaming(entry))
             if library[key] == nil {
                 own.games[key] = entry
                 library[key] = entry
@@ -355,14 +411,13 @@ final class SyncEngine {
             allSlots[key] = names
             for name in names.sorted() {
                 try Task.checkCancellation()
-                let space = SaveSpace(slot: name)
                 let current = slots[name] ?? SyncFiles()
+                let naming = saveNaming(key: key, slot: name, date: current.date)
                 let base = disk.journal.seen[key]?[name]
                 let versions = heads(key, name)
                 let published = own.saves[key]?[name]
-                if published?.files == current.blobs,
-                   current.blobs.values.contains(where: { missing($0, owner: writer, space: space) }) {
-                    try await upload(current.blobs, urls: current.urls, owner: writer, space: space)
+                if published?.files == current.blobs, current.blobs.values.contains(where: { missing($0) }) {
+                    try await upload(current.blobs, urls: current.urls, naming: naming)
                 }
                 let alreadyPublished = published.map { revision in
                     revision.files == current.blobs && !(base?.includes(revision) ?? false)
@@ -373,7 +428,7 @@ final class SyncEngine {
                    !current.blobs.isEmpty || base != nil,
                    !alreadyPublished, !versions.contains(where: { $0.files == current.blobs }) {
                     await status(String(format: "Uploading %@".localized, SyncSlot.title(name)))
-                    try await upload(current.blobs, urls: current.urls, owner: writer, space: space)
+                    try await upload(current.blobs, urls: current.urls, naming: naming)
                     own.games[key] = library[key]
                     own.saves[key, default: [:]][name] = record(current.blobs, date: current.blobs.isEmpty ? Date() : current.date,
                                                               key: key, slot: name, parents: [base].compactMap { $0 })
@@ -382,44 +437,47 @@ final class SyncEngine {
                     let versions = heads(key, name)
                     guard Set(versions.map(\.id)) == choice.conflict.heads,
                           let selected = versions.first(where: { $0.id == choice.versionID }) else { continue }
-                    if selected.writer != writer {
-                        let folder = try await download(selected.files, owner: selected.writer, space: space)
-                        defer { try? fm.removeItem(at: folder) }
-                        let urls = selected.files.keys.reduce(into: [String: URL]()) { $0[$1] = folder.appendingPathComponent($1) }
-                        try await upload(selected.files, urls: urls, owner: writer, space: space)
-                    }
+                    // The chosen version's files stay where they are: this catalog now names their hashes too, and a
+                    // file is removed only once no device's catalog names it.
                     own.games[key] = library[key]
                     own.saves[key, default: [:]][name] = record(selected.files, date: selected.date, key: key, slot: name, parents: versions)
                 }
             }
         }
         // All referenced objects exist before publishing. An interrupted pass can safely retry.
-        if let revision = own.miis, sidecars[writer]?.miis != revision {
+        func legacyCatalog(_ kind: SyncLayout.CatalogKind) -> Bool {
+            catalogObjects.contains { $0.kind == kind && $0.id == writer && $0.path != SyncLayout.catalog(kind, deviceName: deviceName, id: writer) }
+        }
+        if let revision = own.miis, sidecars[writer]?.miis != revision || legacyCatalog(.miis) {
             // A writer upgrading an existing inline backup may have only its old cloud copy.
             // Protect it from an older build retiring an ordinary save with the same digest.
-            if revision.files.values.contains(where: { missing($0, owner: writer, space: .miis) }) {
-                let folder = try await download(revision.files, owner: writer, space: .miis)
-                let urls = revision.files.mapValues { _ in folder.appendingPathComponent("save") }
-                try await upload(revision.files, urls: urls, owner: writer, space: .miis)
+            if revision.files.values.contains(where: { missing($0) }) {
+                throw SyncProblem("Some cloud files have not arrived yet. Sync again when the provider has finished transferring them.")
             }
             let catalog = SyncCatalog(miis: revision)
-            try await publish(catalog, named: catalog.miiCatalogName)
+            try await publish(catalog, kind: .miis)
             if disk.journal.miiGenerations == nil { disk.journal.miiGenerations = [:] }
             disk.journal.miiGenerations?[writer] = catalog.generation
             try disk.saveJournal()
         }
-        if !own.extdata.isEmpty, own.extdata != extdataCatalogs[writer]?.extdata {
+        if !own.extdata.isEmpty, own.extdata != extdataCatalogs[writer]?.extdata || legacyCatalog(.extdata) {
             let previous = extdataCatalogs[writer]?.generation ?? 0
             guard previous < UInt64.max - 1 else { throw SyncProblem("This device's Nintendo 3DS catalog is full.") }
             let catalog = own.extdataCatalog(generation: previous + 1)
-            try await publish(catalog, named: catalog.extdataName)
+            try await publish(catalog, kind: .extdata)
             if disk.journal.extdataGenerations == nil { disk.journal.extdataGenerations = [:] }
             disk.journal.extdataGenerations?[writer] = catalog.generation
             try disk.saveJournal()
         }
-        if own.ordinary != original.ordinary || ownInlineMiis != nil {
+        // Format 1 left this device's saves under flat names: into the readable folders before publishing.
+        for (key, slots) in own.saves {
+            for (slot, revision) in slots where revision.writer == writer {
+                try await moveIntoPlace(revision.files, naming: saveNaming(key: key, slot: slot, date: revision.date))
+            }
+        }
+        if own.ordinary != original.ordinary || ownInlineMiis != nil || (catalogs[writer] != nil && original.format != SyncCatalog.currentFormat) || legacyCatalog(.main) {
             own.generation += 1
-            try await publish(own.ordinary, named: own.name)
+            try await publish(own.ordinary, kind: .main)
             disk.journal.generations[writer] = own.generation
             try disk.saveJournal()
         }
@@ -433,7 +491,7 @@ final class SyncEngine {
         for key in keys {
             if let entry = downloads[key] {
                 await status(String(format: "Downloading %@".localized, entry.title))
-                let staging = try await download(entry.files, owner: nil)
+                let staging = try await download(entry.files)
                 let previous = disk.journal.installed[key]
                 let game = try await MainActor.run {
                     try Task.checkCancellation()
@@ -463,7 +521,7 @@ final class SyncEngine {
                 }
                 if winner.files != current {
                     await status(String(format: "Restoring %@".localized, SyncSlot.title(name)))
-                    let staging = try await download(winner.files, owner: winner.writer, space: SaveSpace(slot: name))
+                    let staging = try await download(winner.files)
                     defer { try? fm.removeItem(at: staging) }
                     let id = ids[key]
                     let version = winner
@@ -480,20 +538,32 @@ final class SyncEngine {
         do { try await applyPlay(to: store, ids: ids.filter { !installedBefore.contains($0.key) }) } catch { try Task.checkCancellation() }
         disk.finishScan()
         try disk.saveJournal()
-        // Only retire this installation's superseded save data, after publishing its replacement.
-        // ROM objects are shared. No other device ever references this writer's private save blobs in its catalog.
-        func references(_ catalog: SyncCatalog) -> Set<String> {
-            Set(catalog.saves.values.flatMap { slots in
-                slots.flatMap { slot, revision in revision.files.values.map { blobName($0, owner: writer, space: SaveSpace(slot: slot)) } }
-            })
+        // Retire save data this device no longer uses, after publishing its replacement: only save files (games are
+        // shared and kept), and only bytes no device's catalog names any more (a file can serve several devices).
+        func hashes(_ catalog: SyncCatalog) -> Set<String> {
+            Set(catalog.saves.values.flatMap { slots in slots.values.flatMap { $0.files.values.map(\.hash) } })
         }
-        var previous = references(original)
-        if let inline = ownInlineMiis { previous.formUnion(inline.files.values.map { blobName($0, owner: writer) }) }
-        let retired = previous.subtracting(references(own))
-        for object in objects.values where retired.contains(String(object.name.prefix { $0 != "." })) {
+        var previous = hashes(original)
+        if let inline = ownInlineMiis { previous.formUnion(inline.files.values.map(\.hash)) }
+        var used = hashes(own)
+        for (id, catalog) in catalogs where id != writer {
+            used.formUnion(hashes(catalog))
+            used.formUnion(catalog.games.values.flatMap { $0.files.values.map(\.hash) })
+        }
+        for catalog in sidecars.values.map({ $0 }) + extdataCatalogs.values.map({ $0 }) { used.formUnion(hashes(catalog)) }
+        let retired = previous.subtracting(used)
+        for object in Array(objects.values) {
             try Task.checkCancellation()
-            let suffix = object.name.drop { $0 != "." }
-            if suffix.isEmpty || (suffix.hasPrefix(".part-") && Int(suffix.dropFirst(6)) != nil) { try await storage.remove(object) }
+            let base = SyncLayout.base(object.name).base
+            guard let hash = SyncLayout.hash(in: base), retired.contains(hash), SyncLayout.isSave(base),
+                  // Format 1 names carry their writer: only this device's own.
+                  !SyncLayout.isLegacy(base) || base.contains(writer.uuidString) else { continue }
+            try await storage.remove(object)
+        }
+        if objects[SyncLayout.readMe] == nil {
+            let file = temp()
+            try Data(SyncLayout.readMeText.utf8).write(to: file)
+            _ = try? await storage.upload(file, name: SyncLayout.readMe, replacing: nil)
         }
         try? fm.removeItem(at: partials)
         return conflicts.sorted { ($0.title, $0.slot) < ($1.title, $1.slot) }

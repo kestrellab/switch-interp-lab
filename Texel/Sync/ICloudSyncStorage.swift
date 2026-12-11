@@ -95,6 +95,10 @@ final class ICloudSyncStorage: SyncStorage {
         do { try await folder.remove(object) } catch { throw ICloudContainer.explain(error) }
     }
 
+    func move(_ object: CloudObject, to name: String) async throws -> CloudObject? {
+        do { return try await folder.move(object, to: name) } catch { throw ICloudContainer.explain(error) }
+    }
+
     /// Asks iCloud for the file and waits until it is on this device. Gives up with a clear message rather than
     /// waiting forever while offline; the next sync picks it up again.
     private func waitForDownload(_ file: URL) async throws {

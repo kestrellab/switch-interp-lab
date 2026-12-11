@@ -121,6 +121,8 @@ struct SaveRevision: Codable, Equatable, Identifiable {
 }
 
 struct SyncCatalog: Codable, Equatable {
+    /// Format 2 keeps the catalog as format 1 but in the readable folder layout (SyncLayout); both are read.
+    static let currentFormat = 2
     var format = 1
     var generation: UInt64 = 0
     let writer: UUID
@@ -162,7 +164,11 @@ struct SyncCatalog: Codable, Equatable {
 
     func isNewer(than other: Self?) throws -> Bool {
         guard let other else { return true }
-        if generation == other.generation, self != other {
+        // A copy left in format 1's place while the format-2 one was written holds the same data: not a conflict.
+        var mine = self, theirs = other
+        mine.format = 1
+        theirs.format = 1
+        if generation == other.generation, mine != theirs {
             throw SyncProblem("The cloud provider returned conflicting catalogs for one device.")
         }
         return generation > other.generation
@@ -203,15 +209,25 @@ struct SyncCatalog: Codable, Equatable {
                  wiiMiis: miis).encode(to: encoder)
     }
 
-    func validate(named name: String) throws {
-        guard format == 1, generation < UInt64.max else { throw SyncProblem("This cloud library needs a different version of Kestrel Lab.") }
-        if name == miiCatalogName {
-            guard let miis, self == Self(miis: miis) else { throw SyncProblem("The cloud library contains an invalid Wii Mii catalog.") }
-        } else if name == extdataName {
-            guard !extdata.isEmpty, generation > 0, self == extdataCatalog(generation: generation) else {
+    /// `kind` and `id` come from where the catalog was found (SyncLayout.parseCatalog).
+    func validate(kind: SyncLayout.CatalogKind, id: UUID) throws {
+        guard (1...Self.currentFormat).contains(format), generation < UInt64.max else {
+            throw SyncProblem("This cloud library needs a different version of Kestrel Lab.")
+        }
+        guard writer == id else { throw SyncProblem("The cloud catalog has the wrong device name.") }
+        // Compared without the format number, which says only where the catalog was stored.
+        var plain = self
+        plain.format = 1
+        switch kind {
+        case .miis:
+            guard let miis, plain == Self(miis: miis) else { throw SyncProblem("The cloud library contains an invalid Wii Mii catalog.") }
+        case .extdata:
+            guard !extdata.isEmpty, generation > 0, plain == extdataCatalog(generation: generation) else {
                 throw SyncProblem("The cloud library contains an invalid Nintendo 3DS extra data catalog.")
             }
-        } else if name != self.name || !extdata.isEmpty { throw SyncProblem("The cloud catalog has the wrong device name.") }
+        case .main:
+            guard extdata.isEmpty else { throw SyncProblem("The cloud catalog has the wrong device name.") }
+        }
         for (key, game) in games { try game.validate(key: key) }
         for (key, slots) in saves {
             guard games[key] != nil || key == SyncSlot.consoleKey else { throw SyncProblem("A cloud save has no game.") }

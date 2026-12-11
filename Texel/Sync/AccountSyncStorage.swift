@@ -51,8 +51,11 @@ final class AccountSyncStorage: SyncStorage {
 
     private struct DriveFile: Decodable { var id: String; var name: String; var version: String? }
     private struct DropboxFile: Decodable { var name: String; var rev: String? }
-    private func object(_ file: DriveFile) -> CloudObject { CloudObject(name: file.name, id: file.id, revision: file.version) }
-    private func object(_ file: DropboxFile) -> CloudObject { CloudObject(name: file.name, id: "/" + file.name, revision: file.rev) }
+    // Both collections are flat: a sync path's "/" is stored as "∕" (U+2215) and read back as "/" (SyncLayout).
+    private static func stored(_ name: String) -> String { name.replacingOccurrences(of: "/", with: "\u{2215}") }
+    private static func path(_ stored: String) -> String { stored.replacingOccurrences(of: "\u{2215}", with: "/") }
+    private func object(_ file: DriveFile) -> CloudObject { CloudObject(name: Self.path(file.name), id: file.id, revision: file.version) }
+    private func object(_ file: DropboxFile) -> CloudObject { CloudObject(name: Self.path(file.name), id: "/" + file.name, revision: file.rev) }
 
     func list() async throws -> [CloudObject] {
         var result: [CloudObject] = []
@@ -114,7 +117,7 @@ final class AccountSyncStorage: SyncStorage {
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
             request.setValue("application/octet-stream", forHTTPHeaderField: "X-Upload-Content-Type")
             request.setValue(String(size), forHTTPHeaderField: "X-Upload-Content-Length")
-            var metadata: [String: Any] = ["name": name]
+            var metadata: [String: Any] = ["name": Self.stored(name)]
             if previous == nil { metadata["parents"] = ["appDataFolder"] }
             request.httpBody = try JSONSerialization.data(withJSONObject: metadata)
             let (_, response) = try await session.data(for: request)
@@ -131,7 +134,7 @@ final class AccountSyncStorage: SyncStorage {
         }
 
         let mode: Any = previous?.revision.map { [".tag": "update", "update": $0] as Any } ?? ("add" as Any)
-        let commit: [String: Any] = ["path": "/" + name, "mode": mode, "autorename": false, "mute": true]
+        let commit: [String: Any] = ["path": "/" + Self.stored(name), "mode": mode, "autorename": false, "mute": true]
         let chunkSize = 8 << 20
         if size <= chunkSize {
             var request = try await dropboxRequest("upload", commit)

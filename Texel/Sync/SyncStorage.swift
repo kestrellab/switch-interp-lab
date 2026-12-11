@@ -11,6 +11,13 @@ protocol SyncStorage {
     func download(_ object: CloudObject, to destination: URL) async throws
     func upload(_ file: URL, name: String, replacing object: CloudObject?) async throws -> CloudObject
     func remove(_ object: CloudObject) async throws
+    /// Renames an object within the storage (format 2 moves format 1's flat files into folders). Nil: this storage keeps
+    /// names as they are, and the object stays where it is.
+    func move(_ object: CloudObject, to name: String) async throws -> CloudObject?
+}
+
+extension SyncStorage {
+    func move(_ object: CloudObject, to name: String) async throws -> CloudObject? { nil }
 }
 
 /// iCloud Drive and Files providers grant access to the directory the player picks on each device.
@@ -55,14 +62,39 @@ final class FolderSyncStorage: SyncStorage {
             guard try url.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink != true else {
                 throw SyncProblem("Choose a sync folder without a symbolic link.")
             }
-            return try fm.contentsOfDirectory(at: url, includingPropertiesForKeys: [.isSymbolicLinkKey], options: []).compactMap { file in
-                guard try file.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink != true else { return nil }
-                var name = file.lastPathComponent
-                // Evicted iCloud Drive documents can be listed as .<name>.icloud.
-                if name.hasPrefix("."), name.hasSuffix(".icloud") { name = String(name.dropFirst().dropLast(7)) }
-                return CloudObject(name: name, id: name, revision: nil)
+            // Files at the top (format 1, Read me.txt), and everything inside format 2's folders, as paths with "/".
+            var objects: [CloudObject] = []
+            func walk(_ folder: URL, prefix: String, depth: Int) throws {
+                for file in try fm.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.isSymbolicLinkKey, .isDirectoryKey], options: []) {
+                    let values = try file.resourceValues(forKeys: [.isSymbolicLinkKey, .isDirectoryKey])
+                    guard values.isSymbolicLink != true else { continue }
+                    var name = file.lastPathComponent
+                    if values.isDirectory == true {
+                        let inside = prefix.isEmpty ? [SyncLayout.devices, SyncLayout.games, SyncLayout.saves].contains(name) : !name.hasPrefix(".")
+                        if inside, depth < 8 { try walk(file, prefix: prefix + name + "/", depth: depth + 1) }
+                        continue
+                    }
+                    // Evicted iCloud Drive documents can be listed as .<name>.icloud.
+                    if name.hasPrefix("."), name.hasSuffix(".icloud") { name = String(name.dropFirst().dropLast(7)) }
+                    guard !name.hasPrefix(".upload-") else { continue }
+                    objects.append(CloudObject(name: prefix + name, id: prefix + name, revision: nil))
+                }
             }
+            try walk(url, prefix: "", depth: 0)
+            return objects
         }
+    }
+
+    func move(_ object: CloudObject, to name: String) async throws -> CloudObject? {
+        let source = root.appendingPathComponent(object.name), target = root.appendingPathComponent(name)
+        try coordinate(target.deletingLastPathComponent(), writing: .forMerging) {
+            try fm.createDirectory(at: $0, withIntermediateDirectories: true)
+        }
+        try coordinate(source, writing: .forMoving) { from in
+            if fm.fileExists(atPath: target.path) { try fm.removeItem(at: from) } // the same bytes are there already
+            else { try fm.moveItem(at: from, to: target) }
+        }
+        return CloudObject(name: name, id: name, revision: nil)
     }
 
     func download(_ object: CloudObject, to destination: URL) async throws {
@@ -79,6 +111,11 @@ final class FolderSyncStorage: SyncStorage {
 
     func upload(_ file: URL, name: String, replacing object: CloudObject?) async throws -> CloudObject {
         let target = root.appendingPathComponent(name)
+        if name.contains("/") {
+            try coordinate(target.deletingLastPathComponent(), writing: .forMerging) {
+                try fm.createDirectory(at: $0, withIntermediateDirectories: true)
+            }
+        }
         try coordinate(target, writing: .forReplacing) { url in
             // Stage beside the destination so a full disk or interruption leaves the published file intact.
             let staging = url.deletingLastPathComponent().appendingPathComponent(".upload-" + UUID().uuidString)

@@ -20,8 +20,13 @@ struct SyncPlayCatalog: Codable, Equatable {
     static let prefix = "play-"
     var name: String { Self.prefix + device.uuidString + ".json" }
 
-    /// The device ID in a play file's name, or nil when the name isn't one.
-    static func device(fromName name: String) -> UUID? {
+    /// The device ID in a play file's name, or nil when the name isn't one. Format 1 keeps it at the top of the folder,
+    /// format 2 in the device's folder (`Devices/<device> [<UUID>]/play-<UUID>.json`).
+    static func device(fromName path: String) -> UUID? {
+        let parts = path.split(separator: "/", omittingEmptySubsequences: false)
+        guard parts.count == 1 || (parts.count == 3 && parts[0] == SyncLayout.devices && SyncLayout.parseCatalog(parts[0] + "/" + parts[1] + "/catalog.json") != nil)
+        else { return nil }
+        let name = String(parts.last!)
         guard name.hasPrefix(prefix), name.hasSuffix(".json"),
               let id = UUID(uuidString: String(name.dropFirst(prefix.count).dropLast(5))),
               name == prefix + id.uuidString + ".json" else { return nil }
@@ -29,8 +34,8 @@ struct SyncPlayCatalog: Codable, Equatable {
     }
 
     /// Whether a downloaded file is one this build understands, with sane values. Others are ignored, not fatal.
-    func valid(named name: String) -> Bool {
-        guard format == 1, name == self.name else { return false }
+    func valid(named path: String, device: UUID) -> Bool {
+        guard format == 1, device == self.device, path.split(separator: "/").last.map(String.init) == name else { return false }
         return games.allSatisfy { key, record in
             key.utf8.count == 64 && key.utf8.allSatisfy { (48...57).contains($0) || (97...102).contains($0) }
                 && record.seconds.isFinite && record.seconds >= 0 && record.seconds < 1e9
