@@ -121,6 +121,7 @@ struct SettingsView: View {
                     }
                     Toggle("Hide game names in the grid", isOn: $hideGameNames)
                         .accessibilityIdentifier("settings.hideGameNames")
+                    ColourThemePicker()
                 } footer: {
                     Text("Automatic switches to the grid when a controller connects and back to touch when it disconnects. Hiding names shows covers only. Rename a game from its page or by pressing and holding it.")
                 }
@@ -461,5 +462,54 @@ struct DirectLaunchSheet: View {
             }
             .onAppear { name = app.shortcutName ?? String(format: "Open %@".localized, app.name) }
         }
+    }
+}
+
+/// Settings › Colour theme: the app's colours, as a row of swatch tiles. Applies at once.
+struct ColourThemePicker: View {
+    private var store: ThemeStore { ThemeStore.shared }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Colour theme")
+            ScrollView(.horizontal) {
+                HStack(spacing: 12) {
+                    ForEach(ThemePalette.allCases) { palette in
+                        let selected = store.palette == palette
+                        Button {
+                            withAnimation(.easeInOut(duration: 0.3)) { store.palette = palette }
+                        } label: {
+                            VStack(spacing: 6) {
+                                let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                LinearGradient(colors: palette.swatches, startPoint: .topLeading, endPoint: .bottomTrailing)
+                                    .frame(width: 64, height: 44)
+                                    .clipShape(shape)
+                                    .overlay { shape.strokeBorder(selected ? Color.white : .white.opacity(0.15), lineWidth: selected ? 2.5 : 1) }
+                                    .overlay(alignment: .bottomTrailing) {
+                                        if selected {
+                                            Image(systemName: "checkmark.circle.fill")
+                                                .font(.system(size: 15, weight: .bold))
+                                                .foregroundStyle(.white, .black.opacity(0.5))
+                                                .padding(4)
+                                        }
+                                    }
+                                    .shadow(color: palette.swatches[1].opacity(selected ? 0.6 : 0), radius: 8, y: 2)
+                                Text(palette.label.localized)
+                                    .font(.caption.weight(selected ? .bold : .medium))
+                                    .foregroundStyle(selected ? .primary : .secondary)
+                            }
+                        }
+                        .buttonStyle(PressableStyle())
+                        .accessibilityLabel(palette.label.localized)
+                        .accessibilityAddTraits(selected ? .isSelected : [])
+                    }
+                }
+                .padding(.vertical, 4)
+            }
+            .scrollIndicators(.hidden)
+            .sensoryFeedback(.selection, trigger: store.palette)
+        }
+        .padding(.vertical, 4)
+        .accessibilityIdentifier("settings.colourTheme")
     }
 }

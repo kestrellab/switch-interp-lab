@@ -36,6 +36,8 @@ struct TexelApp: App {
     var body: some Scene {
         WindowGroup {
             RootView()
+                // The chosen colour theme, so a change in Settings recolours tints everywhere at once.
+                .tint(Theme.v)
                 .environment(cloudSync)
                 .environment(app)
                 .environment(library)

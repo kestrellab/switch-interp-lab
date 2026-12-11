@@ -10,7 +10,7 @@ import UIKit
 /// colour then fell back to system blue. This sets the window's own tint explicitly, and sets it again whenever a window
 /// becomes key or visible, a scene activates or returns to the foreground, or a presented screen's traits change.
 enum WindowTint {
-    static let color = UIColor(Theme.v)
+    static var color: UIColor { UIColor(Theme.v) }
 
     /// Called once at launch.
     @MainActor static func start() {
