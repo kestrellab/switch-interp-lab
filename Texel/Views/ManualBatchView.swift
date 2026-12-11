@@ -46,7 +46,7 @@ struct ManualBatchSheet: View {
         let chosen = games.filter { !excluded.contains($0.system.rawValue) }
         if !ManualLibrary.shared.onlineReady {
             Section {
-                Text("Set up online search in Settings › Manuals first: your ScreenScraper account and the developer login.")
+                Text("Online search needs the ScreenScraper developer login. This copy of Kestrel Lab was built without one: add it in Settings › Manuals.")
                     .foregroundStyle(.secondary)
             }
         } else if games.isEmpty {

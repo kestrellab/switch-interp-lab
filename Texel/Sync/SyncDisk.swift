@@ -119,13 +119,30 @@ final class SyncDisk {
             }
         }
         try walk(root, prefix: "", depth: 0)
+        if kind == .bios {
+            // The Switch's keys and installed firmware, from its own folder.
+            let switchRoot = SwitchCore.dataDirectory.resolvingSymlinksInPath()
+            for path in SyncExtraKind.switchKeys {
+                let url = switchRoot.appendingPathComponent(String(path.dropFirst(SyncExtraKind.switchPrefix.count)))
+                if fm.fileExists(atPath: url.path) { try? include(url, as: path, into: &files) }
+            }
+            let registered = switchRoot.appendingPathComponent(String(SyncExtraKind.firmwarePrefix.dropFirst(SyncExtraKind.switchPrefix.count)))
+            for item in (try? fm.contentsOfDirectory(at: registered, includingPropertiesForKeys: [.isDirectoryKey])) ?? [] {
+                let name = item.lastPathComponent
+                guard name.hasSuffix(".nca"), !name.hasPrefix(".") else { continue }
+                let isFolder = (try? item.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true
+                let path = SyncExtraKind.firmwarePrefix + name + (isFolder ? "/00" : "")
+                let url = isFolder ? item.appendingPathComponent("00") : item
+                if SyncExtraKind.isSwitchFirmware(path), fm.fileExists(atPath: url.path) { try? include(url, as: path, into: &files) }
+            }
+        }
         return files
     }
 
     /// Puts a downloaded extras file in place if this device doesn't have one at that path. Never replaces a file.
     func installExtra(_ kind: SyncExtraKind, path: String, staged: URL) throws {
         guard kind.includes(path) else { return }
-        let target = kind.localRoot.resolvingSymlinksInPath().appendingPathComponent(path)
+        let target = kind.localURL(path)
         guard !fm.fileExists(atPath: target.path) else { return }
         try fm.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
         try fm.moveItem(at: staged, to: target)

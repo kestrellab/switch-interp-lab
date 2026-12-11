@@ -340,16 +340,54 @@ final class SyncEngine {
             for catalog in catalogs.values.sorted(by: { $0.writer.uuidString < $1.writer.uuidString }) where catalog.writer != writer {
                 for (path, blob) in catalog.extras?[kind] ?? [:] where have[path] == nil && wanted[path] == nil { wanted[path] = blob }
             }
+            // Switch firmware is a set: taken whole from one device, and only when this one has none installed (mixing two
+            // versions' files would break both). It's put in place once every file of it is here.
+            let firmware = wanted.keys.filter(SyncExtraKind.isSwitchFirmware)
+            if kind == .bios, !firmware.isEmpty {
+                for path in firmware { wanted[path] = nil }
+                try await installSwitchFirmware(have: have)
+            }
             for (path, blob) in wanted.sorted(by: { $0.key < $1.key }) {
                 try Task.checkCancellation()
                 guard kind.includes(path), locate(blob) != nil,
-                      !fm.fileExists(atPath: kind.localRoot.resolvingSymlinksInPath().appendingPathComponent(path).path) else { continue }
+                      !fm.fileExists(atPath: kind.localURL(path).path) else { continue }
                 await status(String(format: "Downloading %@".localized, (path as NSString).lastPathComponent))
                 let folder = try await download(["file": blob])
                 defer { try? fm.removeItem(at: folder) }
                 try disk.installExtra(kind, path: path, staged: folder.appendingPathComponent("file"))
             }
         }
+    }
+
+    private func installSwitchFirmware(have: [String: SyncBlob]) async throws {
+        guard !have.keys.contains(where: SyncExtraKind.isSwitchFirmware) else { return }
+        let registered = SyncExtraKind.bios.localURL(String(SyncExtraKind.firmwarePrefix.dropLast()))
+        if let installed = try? fm.contentsOfDirectory(atPath: registered.path), installed.contains(where: { $0.hasSuffix(".nca") }) { return }
+        guard let source = catalogs.values.sorted(by: { $0.writer.uuidString < $1.writer.uuidString })
+            .first(where: { $0.writer != writer && ($0.extras?.bios.keys.contains(where: SyncExtraKind.isSwitchFirmware) ?? false) }),
+              let files = source.extras?.bios.filter({ SyncExtraKind.isSwitchFirmware($0.key) }),
+              files.values.allSatisfy({ locate($0) != nil }) else { return }
+        let staging = registered.deletingLastPathComponent().appendingPathComponent("kestrel-sync-firmware", isDirectory: true)
+        try? fm.removeItem(at: staging)
+        defer { try? fm.removeItem(at: staging) }
+        progress.begin("Downloading %@", games: 1, bytes: files.values.reduce(0) { $0 + $1.size })
+        await progress.next("Switch firmware".localized)
+        for (path, blob) in files {
+            try Task.checkCancellation()
+            let folder = try await download(["file": blob])
+            defer { try? fm.removeItem(at: folder) }
+            let target = staging.appendingPathComponent(String(path.dropFirst(SyncExtraKind.firmwarePrefix.count)))
+            try fm.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try fm.moveItem(at: folder.appendingPathComponent("file"), to: target)
+        }
+        await progress.end()
+        try fm.createDirectory(at: registered.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try? fm.removeItem(at: registered)
+        try fm.moveItem(at: staging, to: registered)
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        var folder = registered
+        try? folder.setResourceValues(values)
     }
 
     private func heads(_ key: String, _ slot: String) -> [SaveRevision] {

@@ -386,7 +386,7 @@ struct ManualSettingsView: View {
             } header: {
                 Text("ScreenScraper account")
             } footer: {
-                Text("Your own free account from screenscraper.fr, for finding manuals online. When you look for a manual, Kestrel Lab sends ScreenScraper this login with the game's console, file name, size and checksum, and nothing else. The login stays in this iPhone's keychain.")
+                Text("Optional. Manual search works without an account. Your own free account from screenscraper.fr gives you your own daily allowance, so searches keep working when the shared one runs out. When you look for a manual, Kestrel Lab sends ScreenScraper the game's console, file name, size and checksum (and this login, if you add one), and nothing else. The login stays in this iPhone's keychain.")
             }
 
             if ScreenScraper.bundledDeveloper == nil {

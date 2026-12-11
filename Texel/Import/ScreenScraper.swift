@@ -7,8 +7,9 @@ import Security
 /// - the app's developer login (devid and devpassword), which ScreenScraper gives to a program's developer on request.
 ///   It is read from Secrets.plist (ScreenScraperDevID / ScreenScraperDevPassword, from the build's secrets) or, for a
 ///   personal build, typed in Settings › Manuals. Kestrel Lab ships none.
-/// - the player's own free ScreenScraper account, typed in Settings › Manuals.
-/// Until both are there, online search is off and nothing is sent anywhere. Only the player's choice of manual is kept;
+/// - optionally the player's own free ScreenScraper account, typed in Settings › Manuals, for their own (larger)
+///   allowance. Without one, searches run on the developer login's allowance, so every player gets manuals.
+/// Until the developer login is there, online search is off and nothing is sent anywhere. Only the player's choice of manual is kept;
 /// no manual is bundled with the app.
 enum ScreenScraper {
     /// The name ScreenScraper knows this program by (its `softname`).
@@ -45,8 +46,8 @@ enum ScreenScraper {
     static func saveDeveloper(_ login: Login?) { Keychain.write(login, as: "developer") }
     static func saveAccount(_ login: Login?) { Keychain.write(login, as: "account") }
 
-    /// Both logins are there, so online search can run.
-    static var isReady: Bool { developer != nil && account != nil }
+    /// The developer login is there, so online search can run (the player's account is optional).
+    static var isReady: Bool { developer != nil }
 
     // MARK: Consoles
 
@@ -227,7 +228,7 @@ enum ScreenScraper {
 
     /// One search (`jeuInfos`) for a game file: its manuals, best region first, without downloading any.
     static func lookup(for system: GameSystem, file: URL) async -> Lookup {
-        guard let developer, let account else { return Lookup(result: .failure(.notSetUp), limits: nil) }
+        guard let developer else { return Lookup(result: .failure(.notSetUp), limits: nil) }
         guard let consoleID = systemID(for: system, fileName: file.lastPathComponent) else {
             return Lookup(result: .failure(.unsupportedConsole), limits: nil)
         }
@@ -241,8 +242,6 @@ enum ScreenScraper {
             URLQueryItem(name: "devid", value: developer.user),
             URLQueryItem(name: "devpassword", value: developer.password),
             URLQueryItem(name: "softname", value: softwareName),
-            URLQueryItem(name: "ssid", value: account.user),
-            URLQueryItem(name: "sspassword", value: account.password),
             URLQueryItem(name: "output", value: "json"),
             URLQueryItem(name: "systemeid", value: String(consoleID)),
             URLQueryItem(name: "romtype", value: isFolder(file) ? "dossier" : "rom"),
@@ -250,6 +249,10 @@ enum ScreenScraper {
             URLQueryItem(name: "romtaille", value: String(size)),
         ]
         if let md5 { query.append(URLQueryItem(name: "md5", value: md5)) }
+        if let account {
+            query.append(URLQueryItem(name: "ssid", value: account.user))
+            query.append(URLQueryItem(name: "sspassword", value: account.password))
+        }
         parts.queryItems = query
         // `+` is legal in a query but PHP reads it as a space; passwords may contain one.
         parts.percentEncodedQuery = parts.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")

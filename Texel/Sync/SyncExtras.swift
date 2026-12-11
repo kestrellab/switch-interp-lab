@@ -40,6 +40,28 @@ enum SyncExtraKind: String, Codable, CaseIterable {
         }
     }
 
+    /// Switch files travel with the BIOS under "Switch/", in the layout Ryujinx and MeloNX share, so the PC can put them
+    /// straight into its Ryujinx folder: system/prod.keys, system/title.keys, and the installed firmware's
+    /// bis/system/Contents/registered/<id>.nca/00. Only the player's own installed files; no caches, saves or shaders.
+    static let switchPrefix = "Switch/"
+    static let firmwarePrefix = "Switch/bis/system/Contents/registered/"
+    static let switchKeys = ["Switch/system/prod.keys", "Switch/system/title.keys"]
+
+    static func isSwitchFirmware(_ path: String) -> Bool {
+        guard path.hasPrefix(firmwarePrefix) else { return false }
+        let parts = path.dropFirst(firmwarePrefix.count).split(separator: "/", omittingEmptySubsequences: false)
+        guard let name = parts.first, name.hasSuffix(".nca"), name.count > 4 else { return false }
+        return parts.count == 1 || (parts.count == 2 && parts[1] == "00")
+    }
+
+    /// Where a path of this kind is on this device.
+    func localURL(_ path: String) -> URL {
+        if self == .bios, path.hasPrefix(Self.switchPrefix) {
+            return SwitchCore.dataDirectory.resolvingSymlinksInPath().appendingPathComponent(String(path.dropFirst(Self.switchPrefix.count)))
+        }
+        return localRoot.resolvingSymlinksInPath().appendingPathComponent(path)
+    }
+
     /// Whether a path under `localRoot` belongs to this kind. BIOS: only the files Settings › System files recognises
     /// at the top of the System folder, and the few folders that hold only the player's own files; never what the
     /// cores write there themselves.
@@ -52,6 +74,7 @@ enum SyncExtraKind: String, Codable, CaseIterable {
         switch self {
         case .bios:
             if !path.contains("/") { return installed?.contains(path) ?? true }
+            if Self.switchKeys.contains(path) || Self.isSwitchFirmware(path) { return true }
             return path.hasPrefix("pcsx2/bios/") && !path.dropFirst("pcsx2/bios/".count).contains("/")
                 || ["Azahar/sysdata/aes_keys.txt", "Azahar/sysdata/seeddb.bin", "vita/vita_keys.txt"].contains(path)
         case .textures:
