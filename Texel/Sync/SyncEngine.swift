@@ -338,7 +338,7 @@ final class SyncEngine {
             }
             let waiting = files.blobs.filter { missing($0.value) }
             let switchFiles = files.blobs.keys.filter { $0.hasPrefix(SyncExtraKind.switchPrefix) }.count
-            KestrelLog.write("sync extras: \(kind.rawValue) \(files.blobs.count) files (\(switchFiles) Switch), \(waiting.count) to send")
+            SyncLog.write("extras: \(kind.rawValue) \(files.blobs.count) files (\(switchFiles) Switch), \(waiting.count) to send")
             if !waiting.isEmpty { await status(String(format: "Uploading %@".localized, kind.title.localized)) }
             var listed = files.blobs
             var failed: [String] = []
@@ -347,7 +347,7 @@ final class SyncEngine {
                     try await upload([path: blob], urls: files.urls) { path, blob in SyncLayout.extra(kind, path: path, hash: blob.hash) }
                 } catch {
                     try Task.checkCancellation()
-                    KestrelLog.write("sync extras: couldn't send \(path): \(error.localizedDescription)")
+                    SyncLog.write("extras: couldn't send \(path): \(error.localizedDescription)")
                     failed.append((path as NSString).lastPathComponent + " (" + error.localizedDescription + ")")
                     listed[path] = earlier?[kind][path]
                 }
@@ -363,7 +363,7 @@ final class SyncEngine {
 
     private func warn(_ text: String) {
         warnings.append(text)
-        KestrelLog.write("sync: " + text)
+        SyncLog.write("warning: " + text)
     }
 
     /// Gets each file of the kinds that are on that another device lists and this one doesn't have. Never replaces a
@@ -477,9 +477,14 @@ final class SyncEngine {
         // Every game is checked first, so the sending below knows how many games and bytes it has to go.
         var scans: [(game: Game, entry: SyncedGame, files: SyncFiles)] = []
         var claimed = Set<String>()
+        var checksSaved = ContinuousClock.now
         for game in games where !game.isDemo && !skip.contains(game.id) {
             await status(String(format: "Checking %@".localized, game.title))
             let (scanned, files) = try disk.rom(game)
+            if ContinuousClock.now - checksSaved > .seconds(15) {
+                try? disk.saveFingerprints()
+                checksSaved = ContinuousClock.now
+            }
             var entry = scanned
             // Independent imports match by contents. Preserve a deliberate second library entry
             // and its separate battery/slot namespace when this device has two copies of one ROM.

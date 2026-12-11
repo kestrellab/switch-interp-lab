@@ -41,6 +41,33 @@ final class SyncDisk {
         stateFile = folder.appendingPathComponent(writer.uuidString + ".json")
         journal = fm.fileExists(atPath: stateFile.path)
             ? try JSONDecoder().decode(SyncJournal.self, from: Data(contentsOf: stateFile)) : SyncJournal()
+        if journal.fingerprints.isEmpty {
+            // A new connection (pairing again, another service) starts with this device's file checks from an earlier
+            // one: they describe files on this device (path, date, inode, size), whatever they were synced to, so a
+            // library of hundreds of games isn't read through again before anything is sent.
+            let others = (try? fm.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
+            let earlier = others.filter { $0.pathExtension == "json" && $0 != stateFile && UUID(uuidString: $0.deletingPathExtension().lastPathComponent) != nil }
+                .compactMap { try? JSONDecoder().decode(SyncJournal.self, from: Data(contentsOf: $0)) }
+                .max { $0.fingerprints.count < $1.fingerprints.count }
+            if let earlier, !earlier.fingerprints.isEmpty {
+                journal.fingerprints = earlier.fingerprints
+                SyncLog.write("file checks: reusing \(earlier.fingerprints.count) from an earlier connection")
+            }
+        }
+    }
+
+    /// Saves only the file checks made so far, so a scan that is stopped part way doesn't start again from nothing.
+    func saveFingerprints() throws {
+        var saved = fm.fileExists(atPath: stateFile.path)
+            ? try JSONDecoder().decode(SyncJournal.self, from: Data(contentsOf: stateFile)) : SyncJournal()
+        saved.fingerprints = journal.fingerprints
+        try JSONEncoder().encode(saved).write(to: stateFile, options: .atomic)
+    }
+
+    /// Adds a file the sync may skip if it can't be read; the reason goes to the sync log.
+    private func includeIfReadable(_ url: URL, as name: String, into files: inout SyncFiles) {
+        do { try include(url, as: name, into: &files) }
+        catch { SyncLog.write("skipped \(name): \(SyncLog.describe(error))") }
     }
 
     func saveJournal() throws { try JSONEncoder().encode(journal).write(to: stateFile, options: .atomic) }
@@ -115,7 +142,7 @@ final class SyncDisk {
                 let name = prefix + url.lastPathComponent
                 guard let values = try? url.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey]), values.isSymbolicLink != true else { continue }
                 if values.isDirectory == true { try walk(url, prefix: name + "/", depth: depth + 1) }
-                else if kind.includes(name, installed: installed) { try? include(url, as: name, into: &files) }
+                else if kind.includes(name, installed: installed) { includeIfReadable(url, as: name, into: &files) }
             }
         }
         try walk(root, prefix: "", depth: 0)
@@ -124,7 +151,7 @@ final class SyncDisk {
             let switchRoot = SwitchCore.dataDirectory.resolvingSymlinksInPath()
             for path in SyncExtraKind.switchKeys {
                 let url = switchRoot.appendingPathComponent(String(path.dropFirst(SyncExtraKind.switchPrefix.count)))
-                if fm.fileExists(atPath: url.path) { try? include(url, as: path, into: &files) }
+                if fm.fileExists(atPath: url.path) { includeIfReadable(url, as: path, into: &files) }
             }
             let registered = switchRoot.appendingPathComponent(String(SyncExtraKind.firmwarePrefix.dropFirst(SyncExtraKind.switchPrefix.count)))
             for item in (try? fm.contentsOfDirectory(at: registered, includingPropertiesForKeys: [.isDirectoryKey])) ?? [] {
@@ -133,7 +160,7 @@ final class SyncDisk {
                 let isFolder = (try? item.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true
                 let path = SyncExtraKind.firmwarePrefix + name + (isFolder ? "/00" : "")
                 let url = isFolder ? item.appendingPathComponent("00") : item
-                if SyncExtraKind.isSwitchFirmware(path), fm.fileExists(atPath: url.path) { try? include(url, as: path, into: &files) }
+                if SyncExtraKind.isSwitchFirmware(path), fm.fileExists(atPath: url.path) { includeIfReadable(url, as: path, into: &files) }
             }
         }
         return files

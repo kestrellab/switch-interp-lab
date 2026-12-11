@@ -49,6 +49,7 @@ struct CloudSyncView: View {
                     if let folder = connection.folderName { LabeledContent(connection.service == .wifi ? "PC" : "Folder", value: folder) }
                     Toggle("Sync automatically", isOn: Binding(get: { sync.automatic }, set: { sync.setAutomatic($0) }))
                     if let date = sync.lastSync { LabeledContent("Last sync") { Text(date, format: .dateTime.month().day().hour().minute()) } }
+                    if let result = sync.lastResult, !sync.isWorking { Text(result.localized).font(.callout).foregroundStyle(.secondary) }
                     if sync.isWorking {
                         if let fraction = sync.fraction {
                             VStack(alignment: .leading, spacing: 6) {
@@ -61,6 +62,9 @@ struct CloudSyncView: View {
                         Button("Stop sync") { sync.stop() }
                     } else {
                         Button("Sync now") { sync.syncNow() }
+                    }
+                    if SyncLog.exists {
+                        ShareLink(item: SyncLog.url) { Label("Send sync log", systemImage: "doc.text") }
                     }
                 } footer: {
                     Text("Automatic sync runs when you open Kestrel Lab, import a game, or finish playing.")

@@ -18,6 +18,17 @@ final class CloudSync {
     /// How far the games being sent or fetched are, 0...1, while there are some (nil: no bar)
     private(set) var fraction: Double?
     private(set) var problem: String?
+    /// What the last finished sync sent and received, so a sync that moved nothing doesn't pass for one that did.
+    private(set) var lastResult: String?
+    /// Why the running sync is being stopped, when it isn't the player's own Stop: shown if it ends early.
+    @ObservationIgnored private var stopReason: String?
+    @ObservationIgnored private var loggedStep = ""
+
+    private func note(_ step: String) {
+        guard step != loggedStep else { return }
+        loggedStep = step
+        SyncLog.write("step: " + step)
+    }
     private(set) var conflicts: [SyncConflict] = []
     /// Off: every game syncs. On: only the games the player picks (chosenGames here, chosenCloud to download).
     private(set) var chooseGames = false
@@ -53,6 +64,7 @@ final class CloudSync {
         var chosenGames: Set<UUID>?
         var chosenCloud: Set<String>?
         var cloudGames: [CloudGame]?
+        var lastResult: String?
     }
 
     private static var settingsURL: URL {
@@ -75,6 +87,7 @@ final class CloudSync {
             chosenGames = saved.chosenGames ?? []
             chosenCloud = saved.chosenCloud ?? []
             cloudGames = saved.cloudGames ?? []
+            lastResult = saved.lastResult
         } catch { problem = error.localizedDescription }
     }
 
@@ -85,7 +98,8 @@ final class CloudSync {
         values.isExcludedFromBackup = true
         try directory.setResourceValues(values)
         let settings = Settings(connection: connection, automatic: automatic, lastSync: lastSync, chooseGames: chooseGames,
-                                chosenGames: chosenGames, chosenCloud: chosenCloud, cloudGames: cloudGames)
+                                chosenGames: chosenGames, chosenCloud: chosenCloud, cloudGames: cloudGames,
+                                lastResult: lastResult)
         try JSONEncoder().encode(settings).write(to: Self.settingsURL, options: .atomic)
     }
 
@@ -110,7 +124,7 @@ final class CloudSync {
     }
     func foreground(_ value: Bool) {
         active = value
-        if value { schedule(); Task { await refreshICloud() } } else { scheduled?.cancel(); work?.cancel() }
+        if value { schedule(); Task { await refreshICloud() } } else { scheduled?.cancel() }
     }
 
     /// Whether iCloud (automatic) can be used on this device right now.
@@ -121,12 +135,17 @@ final class CloudSync {
     func beginPlaying(_ id: UUID) {
         players.insert(id)
         scheduled?.cancel()
+        if work != nil { stopReason = "a game was opened".localized; SyncLog.write("stopping: a game was opened") }
         work?.cancel()
     }
     func endPlaying(_ id: UUID) { players.remove(id); schedule() }
     /// Whether a game is open, so nothing else takes over the screen.
     var isPlaying: Bool { !players.isEmpty }
-    func libraryChanged() { work?.cancel(); schedule() }
+    func libraryChanged() {
+        if work != nil { SyncLog.write("restarting: the library changed") }
+        work?.cancel()
+        schedule()
+    }
 
     func setAutomatic(_ value: Bool) {
         automatic = value
@@ -233,6 +252,7 @@ final class CloudSync {
         guard connection == nil, work == nil else { throw SyncProblem("Disconnect the current service before choosing another.") }
         connection = new
         lastSync = nil
+        lastResult = nil
         do { try persist() } catch { connection = nil; throw error }
         problem = nil
         syncNow()
@@ -253,7 +273,13 @@ final class CloudSync {
         status = ""
     }
 
-    func stop() { scheduled?.cancel(); retry = false; work?.cancel() }
+    func stop() {
+        scheduled?.cancel()
+        retry = false
+        if work != nil { SyncLog.write("stopped by the player") }
+        stopReason = nil
+        work?.cancel()
+    }
 
     // MARK: Carrying on in the background
 
@@ -276,7 +302,10 @@ final class CloudSync {
             MainActor.assumeIsolated {
                 guard let self, self.isWorking else { task.setTaskCompleted(success: true); return }
                 task.expirationHandler = { [weak self] in
-                    Task { @MainActor in self?.work?.cancel() }
+                    Task { @MainActor in
+                        self?.stopReason = "iOS ended the time it gave the sync in the background".localized
+                        self?.work?.cancel()
+                    }
                 }
                 self.background = task
                 self.reportBackground()
@@ -318,7 +347,10 @@ final class CloudSync {
         scheduled?.cancel()
         isWorking = true
         problem = nil
+        stopReason = nil
         status = "Checking cloud library"
+        SyncLog.write("sync start: \(connection.service.rawValue), \(library.games.count) games, \(UIDevice.current.systemVersion), build \(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "?")")
+        loggedStep = ""
         let games = library.games, root = library.gamesDirectory, device = UIDevice.current.name
         let skip = chooseGames ? Set(games.map(\.id)).subtracting(chosenGames) : []
         let allow: Set<String>? = chooseGames ? chosenCloud : nil
@@ -328,6 +360,7 @@ final class CloudSync {
         UIApplication.shared.isIdleTimerDisabled = true
         var background = UIBackgroundTaskIdentifier.invalid
         background = UIApplication.shared.beginBackgroundTask(withName: "Cloud Sync") { [weak self] in
+            self?.stopReason = "iOS ended the time it gave the sync in the background".localized
             self?.work?.cancel()
             UIApplication.shared.endBackgroundTask(background)
             background = .invalid
@@ -348,17 +381,29 @@ final class CloudSync {
                 let result = try await Self.synchronize(connection, store: library, games: games, skip: skip, allow: allow,
                                                         root: root, device: device, restore: restoreRemoved, choice: choice,
                                                         progress: { text, fraction in
-                                                            if let text { self.status = text; WifiProgress.shared.text = text }
+                                                            if let text { self.status = text; WifiProgress.shared.text = text; self.note(text) }
                                                             self.fraction = fraction
                                                             self.reportBackground()
-                                                        }) { self.status = $0; WifiProgress.shared.text = $0 }
+                                                        }) { self.status = $0; WifiProgress.shared.text = $0; self.note($0) }
                 conflicts = result.conflicts
                 cloudGames = result.cloudOnly
                 lastSync = Date()
+                lastResult = Self.describe(result.counts)
+                SyncLog.write("sync done: " + (lastResult ?? "") + (result.warning.map { "; warnings: " + $0 } ?? ""))
                 try persist()
                 if let warning = result.warning { problem = warning }
             } catch {
-                if !Task.isCancelled { problem = ICloudContainer.explain(error).localizedDescription }
+                let step = status.localized
+                if Task.isCancelled {
+                    if let reason = stopReason {
+                        problem = String(format: "Sync stopped before it finished, because %@. It carries on from where it stopped next time.".localized, reason)
+                    }
+                    SyncLog.write("sync stopped at \"\(step)\": \(stopReason ?? "by the player or to restart")")
+                } else {
+                    let message = ICloudContainer.explain(error).localizedDescription
+                    problem = step.isEmpty ? message : String(format: "Sync stopped at “%@”: %@".localized, step, message)
+                    SyncLog.write("sync FAILED at \"\(step)\": \(SyncLog.describe(error))")
+                }
             }
         }
     }
@@ -368,7 +413,7 @@ final class CloudSync {
                                                 restore: Bool, choice: SyncChoice?,
                                                 progress: @escaping @MainActor (String?, Double?) -> Void,
                                                 status: @MainActor (String) -> Void) async throws
-        -> (conflicts: [SyncConflict], warning: String?, cloudOnly: [CloudGame]) {
+        -> (conflicts: [SyncConflict], warning: String?, cloudOnly: [CloudGame], counts: (sent: Int, sentBytes: Int64, received: Int, receivedBytes: Int64)) {
         try SaveStateStore.finishWritesForSync()
         WiiUSession.finishWritesForSync()
         try Task.checkCancellation()
@@ -386,11 +431,22 @@ final class CloudSync {
             storage = try await WifiSyncStorage(connection)
         } else { storage = AccountSyncStorage(connection) }
         let disk = try SyncDisk(support: .applicationSupportDirectory, games: root, writer: connection.id)
-        let engine = SyncEngine(storage: storage, disk: disk, writer: connection.id, deviceName: device)
+        let logged = LoggedSyncStorage(storage)
+        let engine = SyncEngine(storage: logged, disk: disk, writer: connection.id, deviceName: device)
         engine.progress.report = progress
         let conflicts = try await engine.run(store: store, games: games, skip: skip, allowDownload: allow,
                                              restoreRemoved: restore, choice: choice, status: status)
         let warning = ([(storage as? ICloudSyncStorage)?.warning].compactMap { $0 } + engine.warnings).joined(separator: "\n")
-        return (conflicts, warning.isEmpty ? nil : warning, engine.cloudOnly)
+        return (conflicts, warning.isEmpty ? nil : warning, engine.cloudOnly, logged.summary)
+    }
+
+    private static func describe(_ counts: (sent: Int, sentBytes: Int64, received: Int, receivedBytes: Int64)) -> String {
+        if counts.sent == 0 && counts.received == 0 { return "Everything was already up to date.".localized }
+        let bytes = ByteCountFormatter()
+        var parts: [String] = []
+        if counts.sent > 0 { parts.append(String(format: "Sent %d files (%@)".localized, counts.sent, bytes.string(fromByteCount: counts.sentBytes))) }
+        if counts.received > 0 { parts.append(String(format: "received %d files (%@)".localized, counts.received, bytes.string(fromByteCount: counts.receivedBytes))) }
+        let text = parts.joined(separator: ", ")
+        return text.prefix(1).uppercased() + text.dropFirst() + "."
     }
 }

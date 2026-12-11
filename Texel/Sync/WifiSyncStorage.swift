@@ -40,7 +40,7 @@ final class WifiSyncStorage: SyncStorage {
     // MARK: SyncStorage
 
     func list() async throws -> [CloudObject] {
-        let (data, _) = try await send("GET", "/list", signedReply: true)
+        let (data, _) = try await explained("listing the synced files") { try await send("GET", "/list", signedReply: true) }
         let names = try JSONDecoder().decode([String].self, from: data)
         return names.filter { !$0.split(separator: "/").contains { $0.hasPrefix(".") } }
             .map { CloudObject(name: $0, id: $0, revision: nil) }
@@ -50,7 +50,9 @@ final class WifiSyncStorage: SyncStorage {
         let target = "/file?name=" + WifiSync.encode(object.name)
         var request = try signed("GET", target, bodyHash: SHA256.hash(data: Data()))
         request.timeoutInterval = 60
-        let (file, response) = try await session.download(for: request)
+        let (file, response) = try await explained(String(format: "receiving %@".localized, (object.name as NSString).lastPathComponent)) {
+            try await session.download(for: request)
+        }
         defer { try? FileManager.default.removeItem(at: file) }
         try check(response)
         let lower = object.name.lowercased()
@@ -65,21 +67,40 @@ final class WifiSyncStorage: SyncStorage {
     func upload(_ file: URL, name: String, replacing object: CloudObject?) async throws -> CloudObject {
         let target = "/file?name=" + WifiSync.encode(name)
         let request = try signed("PUT", target, bodyHash: try Self.hash(file))
-        let (_, response) = try await session.upload(for: request, fromFile: file)
+        let (_, response) = try await explained(String(format: "sending %@".localized, (name as NSString).lastPathComponent)) {
+            try await session.upload(for: request, fromFile: file)
+        }
         try check(response)
         return CloudObject(name: name, id: name, revision: nil)
     }
 
     func remove(_ object: CloudObject) async throws {
-        _ = try await send("DELETE", "/file?name=" + WifiSync.encode(object.name))
+        _ = try await explained("removing an old file") { try await send("DELETE", "/file?name=" + WifiSync.encode(object.name)) }
     }
 
     func move(_ object: CloudObject, to name: String) async throws -> CloudObject? {
-        _ = try await send("POST", "/move?name=" + WifiSync.encode(object.name) + "&to=" + WifiSync.encode(name))
+        _ = try await explained("moving a file") {
+            try await send("POST", "/move?name=" + WifiSync.encode(object.name) + "&to=" + WifiSync.encode(name))
+        }
         return CloudObject(name: name, id: name, revision: nil)
     }
 
     // MARK: Requests
+
+    /// A network failure as something the player can act on, naming what the phone was doing.
+    private func explained<T>(_ doing: String, _ body: () async throws -> T) async throws -> T {
+        do { return try await body() }
+        catch let error as URLError {
+            switch error.code {
+            case .timedOut:
+                throw SyncProblem(String(format: "Your PC didn't answer while %@. Check that Kestrel Lab is open on the PC with Wi-Fi sync on, then sync again.".localized, doing.localized))
+            case .networkConnectionLost, .cannotConnectToHost, .notConnectedToInternet, .cannotFindHost, .dnsLookupFailed:
+                throw SyncProblem(String(format: "The connection to your PC was lost while %@. Check that both are on the same Wi-Fi, then sync again.".localized, doing.localized))
+            default:
+                throw error
+            }
+        }
+    }
 
     private func signed(_ method: String, _ target: String, bodyHash: SHA256.Digest) throws -> URLRequest {
         guard let url = URL(string: base + target) else { throw SyncProblem("The file name can't be sent to your PC.") }
