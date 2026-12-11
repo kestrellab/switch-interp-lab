@@ -9,6 +9,12 @@ struct CloudSyncView: View {
     @State private var folderError: String?
     @State private var folderService: SyncService?
     @State private var confirmSwitch = false
+    @State private var pcs: [WifiSync.Found] = []
+    @State private var searchingPCs = false
+    @State private var pairing: WifiSync.Found?
+    @State private var pairByAddress = false
+    @State private var pcAddress = ""
+    @State private var pcCode = ""
 
     var body: some View {
         Form {
@@ -40,7 +46,7 @@ struct CloudSyncView: View {
             if let connection = sync.connection {
                 Section {
                     if connection.service != .icloud { LabeledContent("Service", value: connection.service.title) }
-                    if let folder = connection.folderName { LabeledContent("Folder", value: folder) }
+                    if let folder = connection.folderName { LabeledContent(connection.service == .wifi ? "PC" : "Folder", value: folder) }
                     Toggle("Sync automatically", isOn: Binding(get: { sync.automatic }, set: { sync.setAutomatic($0) }))
                     if let date = sync.lastSync { LabeledContent("Last sync") { Text(date, format: .dateTime.month().day().hour().minute()) } }
                     if sync.isWorking {
@@ -109,6 +115,27 @@ struct CloudSyncView: View {
                     Text("Connect the same account on each device to sync ROMs, battery saves, and save states with their screenshots.")
                 }
                 .disabled(sync.signingIn)
+                Section {
+                    ForEach(pcs) { pc in
+                        Button { pcCode = ""; pairing = pc } label: { Label(pc.name, systemImage: "desktopcomputer") }
+                    }
+                    Button {
+                        Task {
+                            searchingPCs = true
+                            pcs = await WifiSync.browse()
+                            searchingPCs = false
+                        }
+                    } label: {
+                        if searchingPCs { ProgressView("Looking for your PC") } else { Label("Find my PC", systemImage: "wifi") }
+                    }
+                    .disabled(searchingPCs)
+                    Button { pcCode = ""; pairByAddress = true } label: { Label("Enter the PC's address", systemImage: "number") }
+                } header: {
+                    Text("Your PC (Wi-Fi)")
+                } footer: {
+                    Text("Sync with Kestrel Lab on your Windows PC over your home Wi-Fi, with no cloud account. On the PC, open Settings › Cloud Sync, turn on Wi-Fi sync and press Pair a phone, then type the code it shows here.")
+                }
+                .disabled(sync.signingIn)
             }
             if let error = sync.problem ?? folderError {
                 Section("Sync needs attention") { Text(error.localized).foregroundStyle(.secondary) }
@@ -130,6 +157,18 @@ struct CloudSyncView: View {
             Text("This device uploads its games and saves to iCloud. Your current sync folder stays as it is; delete it yourself once all your devices have switched.")
         }
         .task { await sync.refreshICloud() }
+        .alert(String(format: "Pair with %@".localized, pairing?.name ?? "your PC".localized),
+               isPresented: Binding(get: { pairing != nil || pairByAddress }, set: { if !$0 { pairing = nil; pairByAddress = false } })) {
+            if pairByAddress { TextField("Address, such as 192.168.1.20", text: $pcAddress).keyboardType(.numbersAndPunctuation) }
+            TextField("Code", text: $pcCode).textInputAutocapitalization(.characters).autocorrectionDisabled()
+            Button("Pair") {
+                let pc = pairing, address = pairByAddress ? pcAddress : nil, code = pcCode
+                Task { await sync.connectPC(pc, address: address, code: code) }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Type the code shown on your PC in Settings › Cloud Sync › Wi-Fi sync.")
+        }
         .alert(String(format: "Use %@ in Files".localized, folderService?.title ?? "a provider".localized),
                isPresented: Binding(get: { folderService != nil }, set: { if !$0 { folderService = nil } })) {
             Button("Choose folder") { pickFolder = true }

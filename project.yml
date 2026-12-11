@@ -559,6 +559,9 @@ targets:
         ITSAppUsesNonExemptEncryption: false
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
+        # Wi-Fi sync with Kestrel Lab for Windows (WifiSyncStorage): finds the PC by Bonjour and talks to it on the home network.
+        NSLocalNetworkUsageDescription: Kestrel Lab finds and syncs with Kestrel Lab on your PC over your home network.
+        NSBonjourServices: [_kestrelsync._tcp]
         NSAppleMusicUsageDescription: Show the current song and artist, and control Apple Music playback while you play.
         NSPhotoLibraryAddUsageDescription: Kestrel Lab saves game screenshots to Photos when you choose Save Screenshot.
         NSPhotoLibraryUsageDescription: With Kestrel Labs › Screenshots album on, Kestrel Lab keeps your game screenshots together in a Kestrel Lab album.

@@ -4,16 +4,16 @@ import Security
 import UIKit
 
 enum SyncService: String, Codable, CaseIterable {
-    case folder, google, dropbox, icloud
+    case folder, google, dropbox, icloud, wifi
 
     var title: String {
-        switch self { case .folder: "iCloud Drive / Files".localized; case .icloud: "iCloud"; case .google: "Google Drive"; case .dropbox: "Dropbox" }
+        switch self { case .folder: "iCloud Drive / Files".localized; case .icloud: "iCloud"; case .google: "Google Drive"; case .dropbox: "Dropbox"; case .wifi: "Your PC (Wi-Fi)".localized }
     }
     private var registration: String {
         let key = self == .google ? "TexelGoogleClientPrefix" : "TexelDropboxAppKey"
         return Bundle.main.object(forInfoDictionaryKey: key) as? String ?? ""
     }
-    var configured: Bool { self != .folder && self != .icloud && !registration.isEmpty && registration != "unconfigured" && !registration.contains("$") }
+    var configured: Bool { self != .folder && self != .icloud && self != .wifi && !registration.isEmpty && registration != "unconfigured" && !registration.contains("$") }
     var clientID: String { self == .google ? registration + ".apps.googleusercontent.com" : registration }
     var scheme: String { self == .google ? "com.googleusercontent.apps." + registration : "db-" + registration }
     var redirect: String { self == .google ? scheme + ":/oauthredirect" : scheme + "://2/token" }
@@ -27,6 +27,8 @@ struct SyncConnection: Codable {
     let service: SyncService
     var bookmark: Data?
     var folderName: String?
+    /// Wi-Fi sync: the PC's last address (its name is folderName, for finding it again by Bonjour).
+    var host: String?
 }
 
 private extension Data {

@@ -190,6 +190,24 @@ final class CloudSync {
         } catch { problem = error.localizedDescription }
     }
 
+    /// Wi-Fi sync: pairs with a PC found on the network (or typed in by address) using the code it shows.
+    func connectPC(_ found: WifiSync.Found?, address: String?, code: String) async {
+        guard !signingIn, !isWorking, connection == nil else { return }
+        signingIn = true
+        defer { signingIn = false }
+        let id = UUID()
+        do {
+            let host: String
+            if let found { host = try await WifiSync.resolve(found.endpoint) }
+            else if let address = address?.trimmingCharacters(in: .whitespaces), !address.isEmpty { host = address }
+            else { throw SyncProblem("Choose your PC or type its address.") }
+            let result = try await WifiSync.pair(host: host, code: code, phone: id, name: UIDevice.current.name)
+            try SyncCredentials.save(result.key.base64EncodedString(), id: id)
+            do { try connect(SyncConnection(id: id, service: .wifi, folderName: found?.name ?? result.pc, host: host)) }
+            catch { SyncCredentials.forget(id); throw error }
+        } catch { problem = error.localizedDescription }
+    }
+
     private func connect(_ new: SyncConnection) throws {
         guard connection == nil, work == nil else { throw SyncProblem("Disconnect the current service before choosing another.") }
         connection = new
@@ -259,6 +277,8 @@ final class CloudSync {
             guard ICloudContainer.signedIn else { throw SyncProblem(ICloudContainer.unavailableMessage) }
             guard let documents = ICloudContainer.documents() else { throw SyncProblem(ICloudContainer.notSetUpMessage) }
             storage = ICloudSyncStorage(documents: documents)
+        } else if connection.service == .wifi {
+            storage = try await WifiSyncStorage(connection)
         } else { storage = AccountSyncStorage(connection) }
         let disk = try SyncDisk(support: .applicationSupportDirectory, games: root, writer: connection.id)
         let engine = SyncEngine(storage: storage, disk: disk, writer: connection.id, deviceName: device)
