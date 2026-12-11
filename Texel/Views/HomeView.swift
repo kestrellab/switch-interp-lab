@@ -496,7 +496,8 @@ struct HomeView: View {
                 }
             }
             .padding(.horizontal, inset)
-            .padding(.vertical, compact ? 4 : 8)
+            // Room for the chosen tile's glow to fade out on its own: cut by the row's edge, it showed as a box.
+            .padding(.vertical, (compact ? 4 : 8) + Self.glowRoom)
         }
         .scrollIndicators(.hidden)
         .mask {
@@ -506,7 +507,13 @@ struct HomeView: View {
                 LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing).frame(width: inset * 2)
             }
         }
+        // Touches in the extra room go to what's above and below, not to the row.
+        .contentShape(VerticalInset(amount: Self.glowRoom))
+        // The extra room overlaps what's above and below, so the row takes the same space as before.
+        .padding(.vertical, -Self.glowRoom)
     }
+
+    private static let glowRoom: CGFloat = 18
 
     private func dockTile(_ title: String, count: Int, selected: Bool, compact: Bool,
                           action: @escaping () -> Void) -> some View {
@@ -1070,6 +1077,12 @@ struct SpotlightBackdrop: View {
         .id(game.id)
         .transition(.opacity)
     }
+}
+
+/// A rectangle with its top and bottom pulled in, for hit testing.
+private struct VerticalInset: Shape {
+    let amount: CGFloat
+    func path(in rect: CGRect) -> Path { Path(rect.insetBy(dx: 0, dy: amount)) }
 }
 
 /// Buttons that give a little under the finger: a quick press-in and spring back.
