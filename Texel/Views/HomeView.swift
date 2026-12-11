@@ -3,6 +3,8 @@ import SwiftUI
 /// The touch layout: an iOS-style library with search, carousels and a cover grid.
 /// In landscape (compact height) it drops the large title and packs headers onto one line so covers get the room.
 struct HomeView: View {
+    /// False while the console grid is on screen over it: the controller then drives the grid.
+    var isActive = true
     @Environment(AppModel.self) private var app
     @Environment(LibraryStore.self) private var library
     @Environment(LauncherStore.self) private var launcher
@@ -144,6 +146,55 @@ struct HomeView: View {
                 library.setSystem(system, for: game)
             }
         }.texelEnvironment() }
+        // A controller works here too: the d-pad moves through Jump back in, the consoles and the games; A plays the
+        // game in front or opens a tile; Y favourites; X opens the game's page; the shoulders change console.
+        .padFocusScope("home", initial: "home.spotlight", active: isActive, back: {
+            if !query.isEmpty { query = "" } else if system != nil { withAnimation(.snappy) { system = nil } }
+        }, extra: { command in
+            switch command {
+            case .previousTab, .nextTab:
+                stepConsole(command == .nextTab ? 1 : -1)
+                return true
+            default:
+                return false
+            }
+        })
+    }
+
+    /// The shoulder buttons: the console before or after this one in the chips (All first).
+    private func stepConsole(_ step: Int) {
+        let order: [GameSystem?] = [nil] + library.systemsInLibrary
+        let index = order.firstIndex(of: system) ?? 0
+        let next = min(max(index + step, 0), order.count - 1)
+        guard next != index else { return }
+        withAnimation(.snappy) { system = order[next] }
+    }
+
+    /// Starts a game: straight in, or through its page when something must be explained first.
+    private func play(_ game: Game) {
+        if GameLaunch.startsDirectly(game, file: library.fileURL(for: game)) {
+            library.markPlayed(game)
+            app.playingGame = game
+        } else {
+            PlayRequest.request(game.id)
+            app.selectedGame = game
+        }
+    }
+
+    /// The controller on the Jump back in row: left and right move through it, A plays, Y favourites, X opens the page.
+    private func spotlightCommand(_ command: PadCommand, _ picks: [Game]) {
+        guard let current = focusedGame else { return }
+        switch command {
+        case .left, .right:
+            guard let index = picks.firstIndex(where: { $0.id == current.id }) else { return }
+            let next = min(max(index + (command == .right ? 1 : -1), 0), picks.count - 1)
+            guard next != index else { return }
+            withAnimation(.smooth(duration: 0.45)) { carouselID = picks[next].id }
+        case .confirm: play(current)
+        case .favorite: library.toggleFavorite(current)
+        case .secondary: app.selectedGame = current
+        default: break
+        }
     }
 
     private var logo: some View {
@@ -325,6 +376,9 @@ struct HomeView: View {
             carouselID = nil
         }
         .sensoryFeedback(.selection, trigger: carouselID)
+        .padFocusable("home.spotlight", style: .ring(cornerRadius: 24), captures: [.left, .right, .favorite, .secondary]) { command in
+            spotlightCommand(command, picks)
+        }
     }
 
     // MARK: Stacks, cinema and spines
@@ -452,13 +506,7 @@ struct HomeView: View {
         Button {
             // Straight into the game. Only when something must be explained first (a missing BIOS, a game to
             // decrypt) does its page open, and start it from there.
-            if GameLaunch.startsDirectly(game, file: library.fileURL(for: game)) {
-                library.markPlayed(game)
-                app.playingGame = game
-            } else {
-                PlayRequest.request(game.id)
-                app.selectedGame = game
-            }
+            play(game)
         } label: {
             HStack(alignment: .center, spacing: 7) {
                 Image(systemName: "play.fill").font(.system(size: 14, weight: .black)).offset(x: 1)
@@ -572,8 +620,10 @@ struct HomeView: View {
         return ScrollView(.horizontal) {
             HStack(spacing: compact ? 8 : 10) {
                 dockTile("All", count: library.games.count, selected: system == nil, compact: compact) { system = nil }
+                    .padFocusable("chip.all", cornerRadius: compact ? 11 : 15) { withAnimation(.snappy) { system = nil } }
                 ForEach(library.systemsInLibrary) { item in
                     dockTile(item.tag, count: counts[item] ?? 0, selected: system == item, compact: compact) { system = item }
+                        .padFocusable("chip.\(item.rawValue)", cornerRadius: compact ? 11 : 15) { withAnimation(.snappy) { system = item } }
                 }
             }
             .padding(.horizontal, inset)
@@ -734,6 +784,13 @@ struct HomeView: View {
                         }
                 }
                 .buttonStyle(PressableStyle())
+                .padFocusable("game.\(game.id.uuidString)", style: .ring(cornerRadius: 12), captures: [.favorite, .secondary]) { command in
+                    switch command {
+                    case .confirm, .secondary: app.selectedGame = game
+                    case .favorite: library.toggleFavorite(game)
+                    default: break
+                    }
+                }
                 .accessibilityLabel("\(game.displayTitle), \(game.system.name)")
                 .accessibilityHint(lit ? "Opens the game" : "Shows the game in the spotlight")
                 .task(id: kind) { if system == nil { library.prepareGridArt(for: game, preferring: kind) } }

@@ -119,13 +119,18 @@ struct SettingsView: View {
             Form {
                 if category == .display {
                     Section {
-                        Picker("Home layout", selection: $app.layoutMode) {
+                        Picker("Layout with touch", selection: $app.touchLayout) {
                             ForEach(AppModel.LayoutMode.allCases) { Text($0.label.localized).tag($0) }
                         }
+                        .accessibilityIdentifier("settings.touchLayout")
+                        Picker("Layout with a controller", selection: $app.controllerLayout) {
+                            ForEach(AppModel.LayoutMode.allCases) { Text($0.label.localized).tag($0) }
+                        }
+                        .accessibilityIdentifier("settings.controllerLayout")
                         Toggle("Hide game names in the grid", isOn: $hideGameNames)
                             .accessibilityIdentifier("settings.hideGameNames")
                     } footer: {
-                        Text("Automatic switches to the grid when a controller connects and back to touch when it disconnects. Hiding names shows covers only. Rename a game from its page or by pressing and holding it.")
+                        Text("The home screen switches between these as a controller connects and disconnects. A controller works in both: in the Library it moves through Jump back in, the consoles and the games. Hiding names shows covers only. Rename a game from its page or by pressing and holding it.")
                     }
                     Section {
                         // Theme, game tiles and the sideways top row, tried on a preview before they're used.

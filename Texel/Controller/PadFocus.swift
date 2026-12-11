@@ -203,14 +203,18 @@ private struct PadFocusScopeModifier: ViewModifier {
     let suspended: Bool
     let back: () -> Void
     let extra: ((PadCommand) -> Bool)?
+    /// False while the screen is built but not in use (the home behind the grid): it holds no handler then.
+    var active = true
     @Environment(ControllerManager.self) private var pad
     @State private var scope: PadFocusScope
     /// Unique per screen, so two screens with the same name never remove each other's handler.
     @State private var handlerID: String
 
-    init(name: String, initial: String?, suspended: Bool, back: @escaping () -> Void, extra: ((PadCommand) -> Bool)?) {
+    init(name: String, initial: String?, suspended: Bool, active: Bool = true, back: @escaping () -> Void,
+         extra: ((PadCommand) -> Bool)?) {
         self.name = name
         self.suspended = suspended
+        self.active = active
         self.back = back
         self.extra = extra
         _scope = State(initialValue: PadFocusScope(preferred: initial))
@@ -237,11 +241,14 @@ private struct PadFocusScopeModifier: ViewModifier {
         }
         .onChange(of: pad.isConnected, initial: true) { _, connected in scope.connected = connected }
         .onChange(of: suspended, initial: true) { _, on in scope.suspend("screen", on) }
-        .onAppear {
-            let target = scope
-            pad.push(handlerID) { command in target.handle(command) }
-        }
+        .onAppear { if active { pushHandler() } }
+        .onChange(of: active) { _, on in if on { pushHandler() } else { pad.pop(handlerID) } }
         .onDisappear { pad.pop(handlerID) }
+    }
+
+    private func pushHandler() {
+        let target = scope
+        pad.push(handlerID) { command in target.handle(command) }
     }
 }
 
@@ -305,9 +312,10 @@ private struct PadFocusableModifier: ViewModifier {
 extension View {
     /// Makes this view a controller focus scope (see the top of PadFocus.swift). `initial` is focused first; `back` is
     /// B; `suspended` ignores the controller while an alert or a system picker of this screen is up.
-    func padFocusScope(_ name: String, initial: String? = nil, suspended: Bool = false,
+    func padFocusScope(_ name: String, initial: String? = nil, suspended: Bool = false, active: Bool = true,
                        back: @escaping () -> Void, extra: ((PadCommand) -> Bool)? = nil) -> some View {
-        modifier(PadFocusScopeModifier(name: name, initial: initial, suspended: suspended, back: back, extra: extra))
+        modifier(PadFocusScopeModifier(name: name, initial: initial, suspended: suspended, active: active, back: back,
+                                       extra: extra))
     }
 
     /// Marks the top of a scroll view's content, for `padScrollsToTop`.

@@ -33,13 +33,7 @@ struct RootView: View {
                      touchLayouts: touchLayouts)
     }
 
-    private var usesGrid: Bool {
-        switch app.layoutMode {
-        case .grid: true
-        case .touch: false
-        case .auto: pad.isConnected
-        }
-    }
+    private var usesGrid: Bool { app.layoutMode == .grid }
 
     var body: some View {
         let _ = TexelObjects.shared = texelObjects
@@ -66,7 +60,7 @@ struct RootView: View {
                     .onAppear { builtGrid = true }
             }
             if builtHome || !usesGrid {
-                HomeView()
+                HomeView(isActive: !usesGrid)
                     .opacity(usesGrid ? 0 : 1)
                     .allowsHitTesting(!usesGrid)
                     .accessibilityHidden(usesGrid)
@@ -84,21 +78,8 @@ struct RootView: View {
         // After Texel closed during a game: offer that game's report once.
         .overlay(alignment: .bottom) { if !app.showPanel { CrashReportOfferCard() } }
         .animation(.spring(response: 0.5, dampingFraction: 0.86), value: usesGrid)
-        // The touch layout has no controller focus. A controller's stick, d-pad or A there switches to Automatic, which
-        // shows the grid while a controller is connected, instead of making sounds that move nothing.
-        .onChange(of: usesGrid, initial: true) { _, grid in
-            if grid {
-                pad.pop("home")
-            } else {
-                pad.push("home") { command in
-                    switch command {
-                    case .left, .right, .up, .down, .confirm:
-                        if pad.isConnected, self.app.layoutMode == .touch { self.app.layoutMode = .auto }
-                    default: break
-                    }
-                }
-            }
-        }
+        // Which layout shows follows whether a controller is connected (Settings › Display has one for each).
+        .onChange(of: pad.isConnected, initial: true) { _, connected in app.controllerConnected = connected }
         .onChange(of: usesGrid) { _, grid in
             guard !grid else { return }
             gridUnderHome = true
