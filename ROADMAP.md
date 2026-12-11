@@ -101,7 +101,6 @@ Ideas to add over time, in the order agreed. Checked items are done; the rest ar
 ## Builds 263-268
 - [x] Wii: aim the pointer by pointing the iPhone (Aim with iPhone + Recenter) (build 265)
 - [x] Save import (build 263); main-thread freeze fixes (build 263)
-- [ ] Graphics cache: auto-delete caches of unused Graphics test letters (offered, owner to decide; Hogwarts reached 1.8 GB)
 - [ ] Windows: Wii motion/aim prompt given to the Windows chat (SDL gyro + DSU)
 
 ## Builds 197-262
