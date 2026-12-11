@@ -108,7 +108,6 @@ struct SettingsView: View {
     @AppStorage(GameAudioSession.silentModeKey) private var soundInSilentMode = false
     @AppStorage(TouchPicture.preferenceKey) private var touchPicture = TouchPicture.fit
     @AppStorage(LibraryDisplay.hideNamesKey) private var hideGameNames = false
-    @AppStorage(SpotlightDeck.Style.key) private var landscapeStyle = SpotlightDeck.Style.spotlight.rawValue
     /// The group of settings on show, as in Settings on the PC: chips along the top pick it.
     @AppStorage("settings.category") private var category = SettingsCategory.display
     @State private var showOnboarding = false
@@ -125,19 +124,24 @@ struct SettingsView: View {
                         }
                         Toggle("Hide game names in the grid", isOn: $hideGameNames)
                             .accessibilityIdentifier("settings.hideGameNames")
-                        Picker("Jump back in, sideways", selection: $landscapeStyle) {
-                            ForEach(SpotlightDeck.Style.allCases) { Text($0.title.localized).tag($0.rawValue) }
-                        }
-                        .accessibilityIdentifier("settings.landscapeStyle")
                     } footer: {
                         Text("Automatic switches to the grid when a controller connects and back to touch when it disconnects. Hiding names shows covers only. Rename a game from its page or by pressing and holding it.")
                     }
                     Section {
-                        ColourThemePicker()
+                        // Theme, game tiles and the sideways top row, tried on a preview before they're used.
+                        NavigationLink { HomeDesignView() } label: {
+                            LabeledContent {
+                                Text(ThemeStore.shared.palette.label.localized)
+                            } label: {
+                                Label("Home design", systemImage: "paintpalette.fill")
+                            }
+                        }
+                        .accessibilityIdentifier("settings.homeDesign")
+                        ColourThemePicker(showsThemes: false)
                     } header: {
                         Text("Appearance")
                     } footer: {
-                        Text("Colours apply everywhere at once. The icon can follow the theme or be chosen on its own.")
+                        Text("Home design has the colour theme, the game tiles and the sideways Jump back in, with a preview of your home screen before you apply them. The icon can follow the theme or be chosen on its own.")
                     }
                     Section {
                         // Each opens a list with a live preview of the effects (EffectAndCoreSettings.swift).
@@ -529,12 +533,15 @@ enum AppIconChoice: String, CaseIterable, Identifiable {
 /// Settings › Colour theme: the app's colours, as a row of swatch tiles. Applies at once. Under it, the app icon:
 /// Classic or a theme's kestrel, and whether the icon follows the colour theme.
 struct ColourThemePicker: View {
+    /// Off where the themes are picked elsewhere (Home design): only the app icon shows.
+    var showsThemes = true
     private var store: ThemeStore { ThemeStore.shared }
     @AppStorage(AppIconChoice.matchKey) private var iconMatchesTheme = true
     @State private var icon = AppIconChoice.current
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
+            if showsThemes {
             Text("Colour theme")
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: 3), spacing: 14) {
                     ForEach(ThemePalette.allCases) { palette in
@@ -570,9 +577,10 @@ struct ColourThemePicker: View {
             }
             .padding(.vertical, 4)
             .sensoryFeedback(.selection, trigger: store.palette)
+            }
 
             if UIApplication.shared.supportsAlternateIcons {
-                Divider().padding(.vertical, 2)
+                if showsThemes { Divider().padding(.vertical, 2) }
                 Text("App icon")
                 // Four to a row, every icon in view at once.
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 4), spacing: 14) {

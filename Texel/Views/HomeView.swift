@@ -37,6 +37,7 @@ struct HomeView: View {
     /// blends from one game's colours to the next as the finger moves rather than switching when a card settles.
     @State private var carouselScroll = CarouselScroll()
     /// The landscape layout of the top row (Settings › Display, or the menu on its label).
+    @AppStorage(TileStyle.key) private var tileStyleRaw = TileStyle.plain.rawValue
     @AppStorage(SpotlightDeck.Style.key) private var landscapeStyleRaw = SpotlightDeck.Style.spotlight.rawValue
     /// Where the stacks, cinema or spines deck is, in games, and where a drag on it began.
     @State private var deckPosition: Double = 0
@@ -717,6 +718,14 @@ struct HomeView: View {
                 }
                 .lineLimit(1)
                 .animation(.snappy, value: system)
+                if system == nil, !games.isEmpty {
+                    // How big the library is: its games and how many consoles they're for.
+                    Text(LibraryCount.line(games: games.count, consoles: Set(games.map(\.system)).count))
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.white.opacity(0.55))
+                        .padding(.top, -6)
+                        .contentTransition(.numericText())
+                }
                 if !library.collections.isEmpty { collectionChips.padding(.horizontal, -20) }
                 if system == .wii && WiiNAND.canOpenMiiChannel { OpenMiiChannelButton(prominent: true) }
                 if games.isEmpty {
@@ -741,9 +750,9 @@ struct HomeView: View {
     private func coverShelf(wide: Bool) -> some View {
         let kind: ArtKind = system == nil ? .portrait : .box
         let aspect = system?.boxAspect ?? ArtKind.portrait.aspectRatio()
-        let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
         let columns = [GridItem(.adaptive(minimum: wide ? 128 : 104, maximum: 190), spacing: 14)]
         let spot = focusedGame?.id
+        let tileStyle = TileStyle(rawValue: tileStyleRaw) ?? .plain
         return LazyVGrid(columns: columns, alignment: .leading, spacing: 16) {
             ForEach(games) { game in
                 let lit = game.id == spot
@@ -757,12 +766,8 @@ struct HomeView: View {
                         }
                     }
                 } label: {
-                    GameArtwork(game: game, showsTitle: system != nil && !hideNames, art: kind, isMixedGrid: system == nil)
-                        .aspectRatio(aspect, contentMode: .fit)
-                        .clipShape(shape)
-                        .overlay { shape.strokeBorder(.white.opacity(lit ? 0 : 0.12), lineWidth: 0.5) }
-                        .shadow(color: .black.opacity(0.35), radius: 6, y: 4)
-                        .focusRing(lit, cornerRadius: 12, scale: 1.05, lineWidth: 3)
+                    StyledGameTile(game: game, style: tileStyle, kind: kind, aspect: aspect, mixed: system == nil,
+                                   titleOnArt: system != nil && !hideNames, showsName: !hideNames, lit: lit)
                         .contentShape(Rectangle())
                         .scrollTransition(.animated(.easeOut(duration: 0.2))) { content, phase in
                             content
@@ -788,6 +793,7 @@ struct HomeView: View {
                 }
             }
         }
+        .tileShelf(tileStyle)
     }
 
     // MARK: Sections
