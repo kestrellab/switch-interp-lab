@@ -10,6 +10,10 @@ final class SyncEngine {
     private let fm = FileManager.default
     private let scratch = FileManager.default.temporaryDirectory.appendingPathComponent("texel-sync-" + UUID().uuidString)
     private var objects: [String: CloudObject] = [:]
+    /// Games in the cloud library that aren't on this device, found by the last run (for choosing which to download).
+    private(set) var cloudOnly: [CloudGame] = []
+    /// Games and bytes sent or fetched in this pass, for the progress shown while syncing.
+    let progress = SyncProgress()
     /// Blob paths by the SHA-256 their name carries (format 2 `… [hash].ext`, or format 1 `rom-<hash>` …).
     private var byHash: [String: Set<String>] = [:]
     /// Every catalog object seen, by kind and device, so this device can drop its own old copies after publishing.
@@ -231,10 +235,12 @@ final class SyncEngine {
             guard try SyncBlob.read(snapshot) == blob else { throw SyncProblem("A file changed during sync. Try again.") }
             if parts.count == 1 {
                 register(try await storage.upload(snapshot, name: parts.name, replacing: nil))
+                await progress.add(blob.size)
                 continue
             }
             let input = try FileHandle(forReadingFrom: snapshot)
             defer { try? input.close() }
+            for i in 0..<parts.count where objects[parts.name(i)] != nil { await progress.add(parts.length(i), skipped: true) }
             for i in 0..<parts.count where objects[parts.name(i)] == nil {
                 let file = temp()
                 defer { try? fm.removeItem(at: file) }
@@ -245,6 +251,7 @@ final class SyncEngine {
                 try SyncParts.copy(parts.length(i), from: input, to: output)
                 try output.close()
                 register(try await storage.upload(file, name: parts.name(i), replacing: nil))
+                await progress.add(parts.length(i))
             }
         }
     }
@@ -254,6 +261,7 @@ final class SyncEngine {
             throw SyncProblem("Some cloud files have not arrived yet. Sync again when the provider has finished transferring them.")
         }
         try await storage.download(object, to: url)
+        await progress.add(parts.length(index))
     }
 
     private func assemble(_ parts: SyncParts, to destination: URL) async throws {
@@ -379,7 +387,10 @@ final class SyncEngine {
         return SaveRevision(id: UUID(), writer: writer, deviceName: deviceName, clock: clock, date: date, files: files)
     }
 
-    func run(store: LibraryStore, games: [Game], restoreRemoved: Bool, choice: SyncChoice?,
+    /// `skip`: games on this device the player left out of sync (not uploaded, their saves untouched).
+    /// `allowDownload`: when the player chooses games, the cloud games to download here (nil: all of them).
+    func run(store: LibraryStore, games: [Game], skip: Set<UUID> = [], allowDownload: Set<String>? = nil,
+             restoreRemoved: Bool, choice: SyncChoice?,
              status: @MainActor (String) -> Void) async throws -> [SyncConflict] {
         try fm.createDirectory(at: scratch, withIntermediateDirectories: true)
         defer { try? fm.removeItem(at: scratch) }
@@ -390,7 +401,10 @@ final class SyncEngine {
         var ids: [String: UUID] = [:]
         var local: [String: [String: SyncFiles]] = [:]
         let existing = Set(games.map(\.id))
-        for game in games where !game.isDemo {
+        // Every game is checked first, so the sending below knows how many games and bytes it has to go.
+        var scans: [(game: Game, entry: SyncedGame, files: SyncFiles)] = []
+        var claimed = Set<String>()
+        for game in games where !game.isDemo && !skip.contains(game.id) {
             await status(String(format: "Checking %@".localized, game.title))
             let (scanned, files) = try disk.rom(game)
             var entry = scanned
@@ -398,7 +412,7 @@ final class SyncEngine {
             // and its separate battery/slot namespace when this device has two copies of one ROM.
             entry.copyID = game.syncCopyID
             let reserved = disk.journal.installed[entry.key].map { $0 != game.id && existing.contains($0) } ?? false
-            if ids[entry.key] != nil || reserved {
+            if claimed.contains(entry.key) || reserved {
                 entry.copyID = game.id
             }
             if let copyID = entry.copyID, copyID != game.syncCopyID {
@@ -407,9 +421,16 @@ final class SyncEngine {
                     try store.markSyncCopy(copyID, for: game.id)
                 }
             }
+            claimed.insert(entry.key)
+            scans.append((game, entry, files))
+        }
+        let sending = scans.filter { $0.files.blobs.values.contains(where: { missing($0) }) }
+        progress.begin("Uploading %@", games: sending.count,
+                       bytes: sending.reduce(0) { $0 + $1.files.blobs.values.filter { missing($0) }.reduce(0) { $0 + $1.size } })
+        for (game, entry, files) in scans {
             let key = entry.key
             if files.blobs.values.contains(where: { missing($0) }) {
-                await status(String(format: "Uploading %@".localized, game.title))
+                await progress.next(entry.title)
                 try await upload(files.blobs, urls: files.urls, naming: gameNaming(entry))
             }
             try await moveIntoPlace(files.blobs, naming: gameNaming(entry))
@@ -423,10 +444,20 @@ final class SyncEngine {
             disk.journal.installed[key] = game.id
             local[key] = try disk.slots(for: game.id)
         }
+        await progress.end()
         try disk.saveJournal()
         var downloads: [String: SyncedGame] = [:]
+        var cloudOnly: [CloudGame] = []
         for (key, entry) in library where ids[key] == nil {
+            // A console this version can't play (a PC-only one sent from Kestrel Lab on Windows) is left in the cloud.
+            if GameSystem(rawValue: entry.system) == nil { continue }
+            // A game here that the player left out of sync is still here: never downloaded again beside it.
+            if let installed = disk.journal.installed[key], existing.contains(installed), skip.contains(installed) { continue }
+            if disk.journal.installed[key] == nil {
+                cloudOnly.append(CloudGame(key: key, title: entry.title, system: entry.system, size: entry.files.values.reduce(0) { $0 + $1.size }))
+            }
             if disk.journal.installed[key] != nil && !restoreRemoved { continue }
+            if let allowDownload, !allowDownload.contains(key), !restoreRemoved { continue }
             downloads[key] = entry
             if let previous = disk.journal.installed[key], !existing.contains(previous) {
                 local[key] = try disk.slots(for: previous)
@@ -435,6 +466,7 @@ final class SyncEngine {
                 local[key] = [:]
             }
         }
+        self.cloudOnly = cloudOnly.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
         matchDreamcastVMUs(to: library)
         local[SyncSlot.consoleKey] = try disk.consoleSlots()
         var allSlots: [String: Set<String>] = [:]
@@ -524,9 +556,12 @@ final class SyncEngine {
         // Apply progress for installed games first. A missing or very large remote disc cannot
         // hold back the publication of a battery save the player just made on this device.
         let keys = allSlots.keys.sorted { (downloads[$0] == nil ? 0 : 1, $0) < (downloads[$1] == nil ? 0 : 1, $1) }
+        progress.begin("Downloading %@", games: downloads.count,
+                       bytes: downloads.values.reduce(0) { $0 + $1.files.values.reduce(0) { $0 + $1.size } })
+        defer { Task { await progress.end() } }
         for key in keys {
             if let entry = downloads[key] {
-                await status(String(format: "Downloading %@".localized, entry.title))
+                await progress.next(entry.title)
                 let staging = try await download(entry.files)
                 let previous = disk.journal.installed[key]
                 let game = try await MainActor.run {
@@ -605,5 +640,79 @@ final class SyncEngine {
         }
         try? fm.removeItem(at: partials)
         return conflicts.sorted { ($0.title, $0.slot) < ($1.title, $1.slot) }
+    }
+}
+
+/// A game in the cloud library that isn't on this device.
+struct CloudGame: Codable, Hashable, Identifiable {
+    let key: String
+    let title: String
+    let system: String
+    let size: Int64
+    var id: String { key }
+}
+
+/// How far a sync's game transfers are: which game of how many, how many bytes, and a rough time left from the speed
+/// so far. Only games count; saves are small and quick.
+final class SyncProgress {
+    /// The line to show (nil: keep the current one) and how far along, 0...1 (nil: no bar).
+    var report: (@MainActor (String?, Double?) -> Void)?
+    private var format = "", title = ""
+    private var games = 0, game = 0
+    private var total: Int64 = 0, done: Int64 = 0, moved: Int64 = 0
+    private var start = Date()
+    private var active = false
+
+    func begin(_ format: String, games: Int, bytes: Int64) {
+        self.format = format
+        self.games = games
+        game = 0
+        total = bytes
+        done = 0
+        moved = 0
+        start = Date()
+        active = games > 0
+    }
+
+    func next(_ title: String) async {
+        guard active else { return }
+        game = min(game + 1, games)
+        self.title = title
+        await send()
+    }
+
+    /// `skipped`: bytes already in place (an earlier sync sent them), which count as done but not toward the speed.
+    func add(_ bytes: Int64, skipped: Bool = false) async {
+        guard active else { return }
+        done += bytes
+        if !skipped { moved += bytes }
+        await send()
+    }
+
+    func end() async {
+        guard active else { return }
+        active = false
+        await report?(nil, nil)
+    }
+
+    private func send() async {
+        let sizes = ByteCountFormatter()
+        sizes.countStyle = .file
+        var parts = [String(format: format.localized, title),
+                     String(format: "game %lld of %lld".localized, game, games)]
+        if total > 0 { parts.append(String(format: "%@ of %@".localized, sizes.string(fromByteCount: done), sizes.string(fromByteCount: total))) }
+        let elapsed = Date().timeIntervalSince(start)
+        if moved > 4 << 20, elapsed > 5, total > done {
+            let left = Double(total - done) / (Double(moved) / elapsed)
+            if left < 60 { parts.append("less than a minute left".localized) } else {
+                let time = DateComponentsFormatter()
+                time.unitsStyle = .short
+                time.allowedUnits = left >= 3600 ? [.hour, .minute] : [.minute]
+                time.maximumUnitCount = 2
+                parts.append(String(format: "about %@ left".localized, time.string(from: left) ?? ""))
+            }
+        }
+        let fraction = total > 0 ? min(1, Double(done) / Double(total)) : nil
+        await report?(parts.joined(separator: " · "), fraction)
     }
 }

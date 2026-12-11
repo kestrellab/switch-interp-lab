@@ -544,7 +544,11 @@ targets:
         GCSupportedGameControllers:
           - ProfileName: ExtendedGamepad
         # Picture in Picture (GamePictureInPicture.swift): a game keeps playing, with its sound, in the floating window.
-        UIBackgroundModes: [audio]
+        UIBackgroundModes: [audio, processing]
+        # Cloud Sync (CloudSync.continueInBackground): on iOS 26, a sync that is sending or fetching games keeps going after
+        # the player leaves the app, with its progress shown by the system. One identifier per sync, under this prefix.
+        BGTaskSchedulerPermittedIdentifiers:
+          - com.samgoldsteinm.kestrellab.sync.*
         UIFileSharingEnabled: true
         LSSupportsOpeningDocumentsInPlace: true
         # iCloud (automatic) sync (CloudSync, ICloudSyncStorage): the container's Documents folder shows in iCloud Drive as

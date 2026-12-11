@@ -88,6 +88,11 @@ final class WifiSyncStorage: SyncStorage {
         let time = String(Int(Date().timeIntervalSince1970))
         let text = method + "\n" + target + "\n" + time + "\n" + WifiSync.hex(bodyHash)
         request.setValue(phone, forHTTPHeaderField: "X-Kestrel-Phone")
+        // What this phone is doing, so the PC can show it too (display only, not signed).
+        let progress = WifiProgress.shared.text
+        if !progress.isEmpty, let encoded = progress.addingPercentEncoding(withAllowedCharacters: .alphanumerics) {
+            request.setValue(encoded, forHTTPHeaderField: "X-Kestrel-Progress")
+        }
         request.setValue(time, forHTTPHeaderField: "X-Kestrel-Time")
         request.setValue(WifiSync.sign(text, key: key).base64EncodedString(), forHTTPHeaderField: "X-Kestrel-Sign")
         return request
@@ -273,5 +278,16 @@ enum WifiSync {
         }
         guard status == kCCSuccess else { throw SyncProblem("Pairing failed. Try again.") }
         return derived
+    }
+}
+
+/// The phone's current sync line, sent with each Wi-Fi request so the PC can show the phone's progress.
+final class WifiProgress: @unchecked Sendable {
+    static let shared = WifiProgress()
+    private let lock = NSLock()
+    private var value = ""
+    var text: String {
+        get { lock.lock(); defer { lock.unlock() }; return value }
+        set { lock.lock(); value = newValue; lock.unlock() }
     }
 }

@@ -1,4 +1,5 @@
 import AuthenticationServices
+import BackgroundTasks
 import Observation
 import UIKit
 
@@ -14,8 +15,16 @@ final class CloudSync {
     private(set) var isWorking = false
     private(set) var signingIn = false
     private(set) var status = ""
+    /// How far the games being sent or fetched are, 0...1, while there are some (nil: no bar)
+    private(set) var fraction: Double?
     private(set) var problem: String?
     private(set) var conflicts: [SyncConflict] = []
+    /// Off: every game syncs. On: only the games the player picks (chosenGames here, chosenCloud to download).
+    private(set) var chooseGames = false
+    private(set) var chosenGames: Set<UUID> = []
+    private(set) var chosenCloud: Set<String> = []
+    /// Cloud games not on this device, as the last sync found them.
+    private(set) var cloudGames: [CloudGame] = []
     /// iCloud (automatic) on this device: nil until checked.
     private(set) var icloud: ICloudContainer.Status?
     private(set) var checkingICloud = false
@@ -23,6 +32,9 @@ final class CloudSync {
     var offerICloud = false
     @ObservationIgnored private weak var library: LibraryStore?
     @ObservationIgnored private var work: Task<Void, Never>?
+    /// The system task that keeps a game transfer going in the background (iOS 26), while one runs.
+    @ObservationIgnored private var background: AnyObject?
+    @ObservationIgnored private var backgroundAsked = false
     @ObservationIgnored private var scheduled: Task<Void, Never>?
     @ObservationIgnored private var players = Set<UUID>()
     @ObservationIgnored private var active = false
@@ -37,6 +49,10 @@ final class CloudSync {
         var connection: SyncConnection?
         var automatic: Bool
         var lastSync: Date?
+        var chooseGames: Bool?
+        var chosenGames: Set<UUID>?
+        var chosenCloud: Set<String>?
+        var cloudGames: [CloudGame]?
     }
 
     private static var settingsURL: URL {
@@ -55,6 +71,10 @@ final class CloudSync {
             connection = saved.connection
             automatic = saved.automatic
             lastSync = saved.lastSync
+            chooseGames = saved.chooseGames ?? false
+            chosenGames = saved.chosenGames ?? []
+            chosenCloud = saved.chosenCloud ?? []
+            cloudGames = saved.cloudGames ?? []
         } catch { problem = error.localizedDescription }
     }
 
@@ -64,7 +84,8 @@ final class CloudSync {
         var values = URLResourceValues()
         values.isExcludedFromBackup = true
         try directory.setResourceValues(values)
-        let settings = Settings(connection: connection, automatic: automatic, lastSync: lastSync)
+        let settings = Settings(connection: connection, automatic: automatic, lastSync: lastSync, chooseGames: chooseGames,
+                                chosenGames: chosenGames, chosenCloud: chosenCloud, cloudGames: cloudGames)
         try JSONEncoder().encode(settings).write(to: Self.settingsURL, options: .atomic)
     }
 
@@ -234,6 +255,64 @@ final class CloudSync {
 
     func stop() { scheduled?.cancel(); retry = false; work?.cancel() }
 
+    // MARK: Carrying on in the background
+
+    /// Once games start moving, asks iOS 26 to let this sync carry on if the player leaves the app; the system shows
+    /// its progress (Lock Screen and Dynamic Island). Earlier iOS gets the usual short grace; pieces already sent are
+    /// skipped next time either way.
+    private func reportBackground() {
+        guard #available(iOS 26.0, *) else { return }
+        if let task = background as? BGContinuedProcessingTask {
+            task.progress.totalUnitCount = 1000
+            task.progress.completedUnitCount = Int64((fraction ?? 0) * 1000)
+            task.updateTitle("Kestrel Lab sync".localized, subtitle: status)
+            return
+        }
+        guard fraction != nil, !backgroundAsked else { return }
+        backgroundAsked = true
+        let identifier = "com.samgoldsteinm.kestrellab.sync." + UUID().uuidString
+        BGTaskScheduler.shared.register(forTaskWithIdentifier: identifier, using: .main) { [weak self] task in
+            guard let task = task as? BGContinuedProcessingTask else { task.setTaskCompleted(success: false); return }
+            MainActor.assumeIsolated {
+                guard let self, self.isWorking else { task.setTaskCompleted(success: true); return }
+                task.expirationHandler = { [weak self] in
+                    Task { @MainActor in self?.work?.cancel() }
+                }
+                self.background = task
+                self.reportBackground()
+            }
+        }
+        let request = BGContinuedProcessingTaskRequest(identifier: identifier, title: "Kestrel Lab sync".localized, subtitle: status)
+        request.strategy = .fail
+        do { try BGTaskScheduler.shared.submit(request) } catch { backgroundAsked = false }
+    }
+
+    private func finishBackground() {
+        backgroundAsked = false
+        guard #available(iOS 26.0, *), let task = background as? BGContinuedProcessingTask else { background = nil; return }
+        task.progress.completedUnitCount = task.progress.totalUnitCount
+        task.setTaskCompleted(success: !Task.isCancelled && problem == nil)
+        background = nil
+    }
+
+    /// Choosing games starts with every game already on this device picked, so turning it on changes nothing until
+    /// the player unpicks some.
+    func setChooseGames(_ on: Bool) {
+        if on && !chooseGames { chosenGames = Set(library?.games.map(\.id) ?? []) }
+        chooseGames = on
+        try? persist()
+    }
+
+    func setChosen(_ game: UUID, _ on: Bool) {
+        if on { chosenGames.insert(game) } else { chosenGames.remove(game) }
+        try? persist()
+    }
+
+    func setChosenCloud(_ key: String, _ on: Bool) {
+        if on { chosenCloud.insert(key) } else { chosenCloud.remove(key) }
+        try? persist()
+    }
+
     func syncNow(restoreRemoved: Bool = false, choice: SyncChoice? = nil) {
         guard let connection, let library, work == nil, players.isEmpty else { return }
         scheduled?.cancel()
@@ -241,17 +320,40 @@ final class CloudSync {
         problem = nil
         status = "Checking cloud library"
         let games = library.games, root = library.gamesDirectory, device = UIDevice.current.name
+        let skip = chooseGames ? Set(games.map(\.id)).subtracting(chosenGames) : []
+        let allow: Set<String>? = chooseGames ? chosenCloud : nil
+        // A long transfer keeps going: the screen stays on while syncing, and iOS gives a little time if the app is
+        // put away. Pieces already sent are skipped next time, so an interrupted sync carries on where it stopped.
+        let wasIdleDisabled = UIApplication.shared.isIdleTimerDisabled
+        UIApplication.shared.isIdleTimerDisabled = true
+        var background = UIBackgroundTaskIdentifier.invalid
+        background = UIApplication.shared.beginBackgroundTask(withName: "Cloud Sync") { [weak self] in
+            self?.work?.cancel()
+            UIApplication.shared.endBackgroundTask(background)
+            background = .invalid
+        }
         work = Task {
             defer {
+                UIApplication.shared.isIdleTimerDisabled = wasIdleDisabled
+                if background != .invalid { UIApplication.shared.endBackgroundTask(background); background = .invalid }
                 isWorking = false
+                fraction = nil
+                finishBackground()
+                WifiProgress.shared.text = ""
                 work = nil
                 status = ""
                 if retry { retry = false; schedule() }
             }
             do {
-                let result = try await Self.synchronize(connection, store: library, games: games, root: root, device: device,
-                                                        restore: restoreRemoved, choice: choice) { self.status = $0 }
+                let result = try await Self.synchronize(connection, store: library, games: games, skip: skip, allow: allow,
+                                                        root: root, device: device, restore: restoreRemoved, choice: choice,
+                                                        progress: { text, fraction in
+                                                            if let text { self.status = text; WifiProgress.shared.text = text }
+                                                            self.fraction = fraction
+                                                            self.reportBackground()
+                                                        }) { self.status = $0; WifiProgress.shared.text = $0 }
                 conflicts = result.conflicts
+                cloudGames = result.cloudOnly
                 lastSync = Date()
                 try persist()
                 if let warning = result.warning { problem = warning }
@@ -261,9 +363,12 @@ final class CloudSync {
         }
     }
 
-    private nonisolated static func synchronize(_ connection: SyncConnection, store: LibraryStore, games: [Game], root: URL, device: String,
+    private nonisolated static func synchronize(_ connection: SyncConnection, store: LibraryStore, games: [Game],
+                                                skip: Set<UUID>, allow: Set<String>?, root: URL, device: String,
                                                 restore: Bool, choice: SyncChoice?,
-                                                status: @MainActor (String) -> Void) async throws -> (conflicts: [SyncConflict], warning: String?) {
+                                                progress: @escaping @MainActor (String?, Double?) -> Void,
+                                                status: @MainActor (String) -> Void) async throws
+        -> (conflicts: [SyncConflict], warning: String?, cloudOnly: [CloudGame]) {
         try SaveStateStore.finishWritesForSync()
         WiiUSession.finishWritesForSync()
         try Task.checkCancellation()
@@ -282,7 +387,9 @@ final class CloudSync {
         } else { storage = AccountSyncStorage(connection) }
         let disk = try SyncDisk(support: .applicationSupportDirectory, games: root, writer: connection.id)
         let engine = SyncEngine(storage: storage, disk: disk, writer: connection.id, deviceName: device)
-        let conflicts = try await engine.run(store: store, games: games, restoreRemoved: restore, choice: choice, status: status)
-        return (conflicts, (storage as? ICloudSyncStorage)?.warning)
+        engine.progress.report = progress
+        let conflicts = try await engine.run(store: store, games: games, skip: skip, allowDownload: allow,
+                                             restoreRemoved: restore, choice: choice, status: status)
+        return (conflicts, (storage as? ICloudSyncStorage)?.warning, engine.cloudOnly)
     }
 }

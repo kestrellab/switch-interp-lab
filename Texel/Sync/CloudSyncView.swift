@@ -50,13 +50,36 @@ struct CloudSyncView: View {
                     Toggle("Sync automatically", isOn: Binding(get: { sync.automatic }, set: { sync.setAutomatic($0) }))
                     if let date = sync.lastSync { LabeledContent("Last sync") { Text(date, format: .dateTime.month().day().hour().minute()) } }
                     if sync.isWorking {
-                        HStack { ProgressView(); Text(sync.status.localized) }
+                        if let fraction = sync.fraction {
+                            VStack(alignment: .leading, spacing: 6) {
+                                ProgressView(value: fraction)
+                                Text(sync.status).font(.callout).foregroundStyle(.secondary)
+                            }
+                        } else {
+                            HStack { ProgressView(); Text(sync.status.localized) }
+                        }
                         Button("Stop sync") { sync.stop() }
                     } else {
                         Button("Sync now") { sync.syncNow() }
                     }
                 } footer: {
                     Text("Automatic sync runs when you open Kestrel Lab, import a game, or finish playing.")
+                }
+                Section {
+                    Toggle("Choose which games sync", isOn: Binding(get: { sync.chooseGames }, set: { sync.setChooseGames($0) }))
+                    if sync.chooseGames {
+                        NavigationLink {
+                            ChooseSyncGamesView()
+                        } label: {
+                            LabeledContent("Games", value: String(format: "%lld chosen".localized, sync.chosenGames.count + sync.chosenCloud.count))
+                        }
+                    }
+                } header: {
+                    Text("Games")
+                } footer: {
+                    Text(sync.chooseGames
+                         ? "Only the games you pick are sent from this device or downloaded to it, with their saves. Games already in the cloud stay there."
+                         : "Every game on this device is sent, and games from your other devices are downloaded here.")
                 }
                 Section {
                     ForEach(SyncExtraKind.allCases, id: \.self) { kind in
@@ -176,6 +199,60 @@ struct CloudSyncView: View {
         } message: {
             Text("Sign in to the provider’s iOS app and enable its location in Files. Choose the same folder on each device if the provider allows folder selection. Direct account sign-in requires a configured Kestrel Lab build.")
         }
+    }
+}
+
+/// Which games sync: the ones on this device (sent, with their saves) and the cloud's others (downloaded here).
+private struct ChooseSyncGamesView: View {
+    @Environment(CloudSync.self) private var sync
+    @Environment(LibraryStore.self) private var library
+
+    var body: some View {
+        Form {
+            Section {
+                ForEach(library.games.filter { !$0.isDemo }.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }) { game in
+                    Toggle(isOn: Binding(get: { sync.chosenGames.contains(game.id) }, set: { sync.setChosen(game.id, $0) })) {
+                        VStack(alignment: .leading) {
+                            Text(game.title)
+                            Text(game.system.name).font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                }
+            } header: {
+                Text("On this device")
+            } footer: {
+                Text("Picked games are sent to your other devices, and their saves sync.")
+            }
+            if !sync.cloudGames.isEmpty {
+                Section {
+                    ForEach(sync.cloudGames) { game in
+                        Toggle(isOn: Binding(get: { sync.chosenCloud.contains(game.key) }, set: { sync.setChosenCloud(game.key, $0) })) {
+                            VStack(alignment: .leading) {
+                                Text(game.title)
+                                Text((GameSystem(rawValue: game.system)?.name ?? game.system) + " · " + ByteCountFormatter.string(fromByteCount: game.size, countStyle: .file))
+                                    .font(.caption).foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                } header: {
+                    Text("From your other devices")
+                } footer: {
+                    Text("Picked games download at the next sync.")
+                }
+            }
+            Section {
+                Button("Pick all") {
+                    library.games.forEach { sync.setChosen($0.id, true) }
+                    sync.cloudGames.forEach { sync.setChosenCloud($0.key, true) }
+                }
+                Button("Pick none") {
+                    library.games.forEach { sync.setChosen($0.id, false) }
+                    sync.cloudGames.forEach { sync.setChosenCloud($0.key, false) }
+                }
+            }
+        }
+        .navigationTitle("Games to sync")
+        .onDisappear { sync.syncNow() }
     }
 }
 
