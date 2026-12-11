@@ -249,7 +249,7 @@ struct HomeView: View {
                                         .rotation3DEffect(.degrees(reduceMotion ? 0 : -v * 40), axis: (x: 0, y: 1, z: 0),
                                                           perspective: 0.5)
                                         .scaleEffect(reduceMotion ? 1 : 1 - d * 0.14)
-                                        .offset(x: reduceMotion ? 0 : -v * (Self.wideGap + wideCardWidth * 0.16))
+                                        .offset(x: reduceMotion ? 0 : -v * (Self.wideGap + wideCardWidth * 0.3))
                                         .brightness(-d * 0.22)
                                 }
                                 .zIndex(-Double(abs(index - (picks.firstIndex { $0.id == current } ?? 0))))
