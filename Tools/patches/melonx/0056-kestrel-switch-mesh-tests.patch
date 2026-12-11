@@ -1,0 +1,583 @@
+Kestrel: per-mesh graphics tests T-X and format/vertex/shadow diagnostics (hogwarts-sky test 12)
+
+The owner reports the black blocks are real map geometry (walkable rocks at the back of the cave): whole meshes shade
+black, with stair-stepped, blocky edges. Test 12 therefore looks at per-mesh and material causes, things that differ
+between NVIDIA hardware and Metal through MoltenVK on the iPhone, that tests 1-11 did not touch.
+
+Graphics test letters (KESTREL_SWITCH_GFX_TEST), all off by default:
+  T  BC textures are decoded on the CPU to plain uncompressed formats: no hardware BC, no BC to ETC2 transcoding
+     (MeloNX's own path), no re-compression. Lightmaps, HLOD and landscape textures are BC on UE4.
+  U  compressed textures (BC, ASTC, ETC2) with mips are sampled at their top level only (a copy of the sampler with
+     max LOD = min LOD). Distant meshes read the small levels; if they turn textured, those levels hold bad data.
+     Reads through 0055's whole-pool path are not covered.
+  V  every depth-compare (shadow) sample, and compare gather, returns 1 (lit). Bisection: shadow-map texels give
+     exactly the stair-stepped edges described.
+  W  depth-compare samples clamp the reference to [0, 1]. Vulkan clamps it only for fixed-point depth formats; iOS has
+     no D24S8, so the guest's D24 depth is D32 float on the device and a reference past the map fails every compare.
+  X  0055's run-time handles also go through warp shuffles (the cube reads test 11 left at 0 have their handle inside
+     Shuffle(...), the compiler's loop over the distinct handles of a warp), signed shifts and bitfield extracts by
+     constants, and shared or local memory loads.
+V joins the shader classification pass (KestrelGfxTest.ShaderScan); V, W and X change translation only with the
+letter on (those shaders go to the letter's own cache folder), so CodeGenVersion stays 7361.
+
+Diagnostics (always on, each line once, bounded counts; nothing changes):
+  "Kestrel (0056): BC textures: hardware BC1-3 .., BC4-5 .., BC6-7 .." (the existing line is Info, often off)
+  "Kestrel (0056): texture format converted on the CPU: <target> <guest> -> <host>" per distinct conversion, first 48
+  "Kestrel (0056): depth format <D24 format> is not supported by the host; it is D32SfloatS8Uint ..."
+  "Kestrel (0056): vertex format <format> is not supported by the host; it is read as <format>"
+  "Kestrel (0056): vertex attribute <format> offset .. stride .. <rate>: <notes>" for layouts Metal treats specially
+     (offset or stride not 4-aligned, past the stride, 3-component 8/16-bit, packed, scaled), first 64, per pipeline
+  "Kestrel (0056): depth-compare sampled: <target> <format> <size>; compare .., filters, address, border", first 24
+Core label "hogwarts-sky test 12".
+diff --git a/src/Ryujinx.Common/KestrelGfxTest.cs b/src/Ryujinx.Common/KestrelGfxTest.cs
+index 9338f32..ddeb552 100644
+--- a/src/Ryujinx.Common/KestrelGfxTest.cs
++++ b/src/Ryujinx.Common/KestrelGfxTest.cs
+@@ -31,13 +31,23 @@ namespace Ryujinx.Common
+     ///   R  each such texture3D read returns (1, 1, 1, 1) (2D and cube reads stay 0)
+     ///   S  each such read returns (0, 0, 0, 1)
+     /// N, Q, R and S also turn 0055's dynamic pool path off, so they act on the same reads as in test 10.
++    /// Kestrel Lab (0056), test 12: the blocks are whole meshes (walkable rocks) shaded black, so per-mesh and material
++    /// causes: texture formats Metal handles differently, mip content, shadow compares, and 0055's leftover handles.
++    ///   T  BC-compressed textures are decoded on the CPU to plain uncompressed formats (no hardware BC, no BC to ETC2
++    ///      transcoding, no re-compression)
++    ///   U  compressed textures (BC, ASTC, ETC2) with mips are sampled at their top level only (sampler max LOD = min LOD)
++    ///   V  every depth-compare (shadow) sample returns 1 (lit)
++    ///   W  depth-compare (shadow) samples clamp the reference depth to [0, 1] (Vulkan clamps it only for fixed-point
++    ///      depth formats; iOS has no D24S8, so D24 depth is D32 float on the device and is not clamped)
++    ///   X  0055's run-time handles also go through warp shuffles, signed shifts, bitfield extracts and shared or local
++    ///      memory loads (the cube and 3D reads 0055 still left at 0)
+     /// Skips are decided when a program is made (a flag on it), so a draw or dispatch costs one bool check.
+     /// Shaders built with any letter on go to their own disk shader cache and pipeline cache folders
+     /// (<see cref="CacheSuffix"/>), so variants never mix with each other or with normal play.
+     /// </summary>
+     public static class KestrelGfxTest
+     {
+-        public const string Letters = "ABCDEFGHIJKLMNOPQRS";
++        public const string Letters = "ABCDEFGHIJKLMNOPQRSTUVWX";
+ 
+         private static volatile int _mask;
+ 
+@@ -63,6 +73,13 @@ namespace Ryujinx.Common
+         public static bool R { get; private set; }
+         public static bool S { get; private set; }
+ 
++        // Kestrel Lab (0056), test 12.
++        public static bool T { get; private set; }
++        public static bool U { get; private set; }
++        public static bool V { get; private set; }
++        public static bool W { get; private set; }
++        public static bool X { get; private set; }
++
+         /// <summary>
+         /// Kestrel Lab (0055): 0055's dynamic pool path (bindless reads whose handle is a storage buffer value joined
+         /// with a constant buffer sampler word read the whole texture pool) is on: no letter that acts on the reads
+@@ -73,7 +90,7 @@ namespace Ryujinx.Common
+         /// <summary>Kestrel Lab (0053): a letter that skips programs by their flags (J, L, M, N) is on.</summary>
+         public static bool SkipPrograms { get; private set; }
+ 
+-        /// <summary>Kestrel Lab (0053): a letter that needs the shader classification pass (J, L, O, P) is on.</summary>
++        /// <summary>Kestrel Lab (0053): a letter that needs the shader classification pass (J, L, O, P, and V from 0056) is on.</summary>
+         public static bool ShaderScan { get; private set; }
+ 
+         // Kestrel Lab (0053): program flags, found when a shader is translated (ShaderProgramInfo.KestrelFlags).
+@@ -179,9 +196,14 @@ namespace Ryujinx.Common
+             Q = Has('Q');
+             R = Has('R');
+             S = Has('S');
++            T = Has('T');
++            U = Has('U');
++            V = Has('V');
++            W = Has('W');
++            X = Has('X');
+             DynamicPool = !(N || Q || R || S);
+             SkipPrograms = J || L || M || N;
+-            ShaderScan = J || L || O || P;
++            ShaderScan = J || L || O || P || V;
+ 
+             Logger.Notice.Print(LogClass.Gpu, mask == 0
+                 ? "Kestrel graphics test (0051): none"
+diff --git a/src/Ryujinx.Graphics.Gpu/Image/Sampler.cs b/src/Ryujinx.Graphics.Gpu/Image/Sampler.cs
+index 66dffc0..ee926ca 100644
+--- a/src/Ryujinx.Graphics.Gpu/Image/Sampler.cs
++++ b/src/Ryujinx.Graphics.Gpu/Image/Sampler.cs
+@@ -124,9 +124,73 @@ namespace Ryujinx.Graphics.Gpu.Image
+                 return KestrelIntegerSampler(texture);
+             }
+ 
++            if (texture != null)
++            {
++                // Kestrel Lab (0056): the textures read through depth-compare samplers, for the log (first 24), and
++                // graphics test U.
++                if (_info.CompareMode != CompareMode.None && _kestrelCompareReports < 24 && !texture.KestrelCompareReported)
++                {
++                    KestrelReportCompare(texture);
++                }
++
++                if (Ryujinx.Common.KestrelGfxTest.U && texture.Info.Levels > 1 && texture.Info.FormatInfo.IsCompressed)
++                {
++                    return KestrelTopLevelSampler(texture);
++                }
++            }
++
+             return _anisoSampler != null && texture?.CanForceAnisotropy == true ? _anisoSampler : _hostSampler;
+         }
+ 
++        private ISampler _kestrelTopLevelSampler;
++        private static int _kestrelCompareReports;
++        private static int _kestrelTopLevelReports;
++
++        private void KestrelReportCompare(Texture texture)
++        {
++            texture.KestrelCompareReported = true;
++            _kestrelCompareReports++;
++
++            Logger.Warning?.Print(LogClass.Gpu, $"Kestrel (0056): depth-compare sampled: {texture.Info.Target} {texture.Format} " +
++                $"{texture.Info.Width}x{texture.Info.Height}x{texture.Info.DepthOrLayers}, {texture.Info.Levels} levels; " +
++                $"compare {_info.CompareOp}, min {_info.MinFilter} mag {_info.MagFilter}, address {_info.AddressU}/{_info.AddressV}/{_info.AddressP}, border {_info.BorderColor.Red},{_info.BorderColor.Green},{_info.BorderColor.Blue},{_info.BorderColor.Alpha}");
++        }
++
++        /// <summary>
++        /// Kestrel Lab (0056): graphics test U. A compressed texture (BC, ASTC, ETC2) with mips is sampled through a
++        /// copy of its sampler whose max LOD is its min LOD, so only its top level is read. If distant meshes go from
++        /// black to textured, the small levels hold bad data (streamed mips copied on the GPU, or tiny block uploads).
++        /// Reads through the whole-pool bindless path (0055) are not covered.
++        /// </summary>
++        private ISampler KestrelTopLevelSampler(Texture texture)
++        {
++            if (_kestrelTopLevelSampler == null)
++            {
++                _kestrelTopLevelSampler = _context.Renderer.CreateSampler(new SamplerCreateInfo(
++                    _info.MinFilter,
++                    _info.MagFilter,
++                    _info.SeamlessCubemap,
++                    _info.AddressU,
++                    _info.AddressV,
++                    _info.AddressP,
++                    _info.CompareMode,
++                    _info.CompareOp,
++                    _info.BorderColor,
++                    _info.MinLod,
++                    _info.MinLod,
++                    _info.MipLodBias,
++                    _info.MaxAnisotropy));
++
++                if (_kestrelTopLevelReports < 8)
++                {
++                    _kestrelTopLevelReports++;
++                    Logger.Warning?.Print(LogClass.Gpu, $"Kestrel test U: {texture.Info.Target} {texture.Format} {texture.Info.Width}x{texture.Info.Height}, {texture.Info.Levels} levels, read at its top level (lod {_info.MinLod})");
++                }
++            }
++
++            return _kestrelTopLevelSampler;
++        }
++
+         /// <summary>
+         /// Kestrel Lab (0053): the sampler for an integer-format texture. Filtering an integer texture (linear,
+         /// mip-linear, anisotropic) is undefined in Vulkan; NVIDIA's drivers tolerate it, Apple's GPU may return 0.
+@@ -192,6 +256,7 @@ namespace Ryujinx.Graphics.Gpu.Image
+             _hostSampler.Dispose();
+             _anisoSampler?.Dispose();
+             _kestrelNearestSampler?.Dispose();
++            _kestrelTopLevelSampler?.Dispose();
+         }
+     }
+ }
+diff --git a/src/Ryujinx.Graphics.Gpu/Image/Texture.cs b/src/Ryujinx.Graphics.Gpu/Image/Texture.cs
+index 09ef576..5582ec5 100644
+--- a/src/Ryujinx.Graphics.Gpu/Image/Texture.cs
++++ b/src/Ryujinx.Graphics.Gpu/Image/Texture.cs
+@@ -84,6 +84,11 @@ namespace Ryujinx.Graphics.Gpu.Image
+         /// </summary>
+         public bool KestrelSampledReported;
+ 
++        /// <summary>
++        /// Kestrel Lab (0056): this texture was logged as read through a depth-compare sampler (once per texture).
++        /// </summary>
++        public bool KestrelCompareReported;
++
+         /// <summary>
+         /// Kestrel Lab (0053): for the log, which level and layer of which texture this is.
+         /// </summary>
+@@ -835,6 +840,41 @@ namespace Ryujinx.Graphics.Gpu.Image
+             _hasData = true;
+         }
+ 
++        private bool _kestrelConversionChecked;
++        private static readonly HashSet<(Format, Target, Format)> _kestrelConversions = new();
++
++        /// <summary>
++        /// Kestrel Lab (0056): logs once per guest format, target and host format each texture format the CPU converts
++        /// on upload (BC to ETC2 or RGBA8, ASTC, ETC2, 4- and 5-bit formats, ...), first 48. Checked once per texture.
++        /// </summary>
++        private void KestrelLogConversion()
++        {
++            if (_kestrelConversionChecked)
++            {
++                return;
++            }
++
++            _kestrelConversionChecked = true;
++
++            Format hostFormat = TextureCompatibility.ToHostCompatibleFormat(Info, _context.Capabilities).Format;
++
++            if (hostFormat == Info.FormatInfo.Format)
++            {
++                return;
++            }
++
++            lock (_kestrelConversions)
++            {
++                if (_kestrelConversions.Count >= 48 || !_kestrelConversions.Add((Info.FormatInfo.Format, Info.Target, hostFormat)))
++                {
++                    return;
++                }
++            }
++
++            Logger.Warning?.Print(LogClass.Gpu, $"Kestrel (0056): texture format converted on the CPU: {Info.Target} {Info.FormatInfo.Format} -> {hostFormat} " +
++                $"(first seen {Info.Width}x{Info.Height}x{Info.DepthOrLayers}, {Info.Levels} levels)");
++        }
++
+         /// <summary>
+         /// Re-compresses texture data that was decompressed on the CPU, if the host GPU supports a compressed format that can hold it and re-compression is enabled.
+         /// </summary>
+@@ -891,6 +931,8 @@ namespace Ryujinx.Graphics.Gpu.Image
+ 
+             int sliceDepth = single ? 1 : depth;
+ 
++            KestrelLogConversion();
++
+             MemoryOwner<byte> linear;
+ 
+             if (Info.IsLinear)
+diff --git a/src/Ryujinx.Graphics.Gpu/Image/TextureCompatibility.cs b/src/Ryujinx.Graphics.Gpu/Image/TextureCompatibility.cs
+index d2630da..9c529c3 100644
+--- a/src/Ryujinx.Graphics.Gpu/Image/TextureCompatibility.cs
++++ b/src/Ryujinx.Graphics.Gpu/Image/TextureCompatibility.cs
+@@ -191,7 +191,8 @@ namespace Ryujinx.Graphics.Gpu.Image
+ 
+         private static bool CanTranscodeBcToEtc2(Target target, Capabilities caps)
+         {
+-            return caps.SupportsEtc2Compression && SupportsEtc2Target(target);
++            // Kestrel Lab (0056): graphics test T decodes BC to plain uncompressed formats, never to ETC2.
++            return caps.SupportsEtc2Compression && SupportsEtc2Target(target) && !Ryujinx.Common.KestrelGfxTest.T;
+         }
+ 
+         private static bool SupportsEtc2Target(Target target)
+@@ -199,7 +200,8 @@ namespace Ryujinx.Graphics.Gpu.Image
+             return target != Target.Texture3D;
+         }
+ 
+-        private static bool IsRecompressionEnabled => GraphicsConfig.EnableTextureRecompression;
++        // Kestrel Lab (0056): graphics test T also turns re-compression off.
++        private static bool IsRecompressionEnabled => GraphicsConfig.EnableTextureRecompression && !Ryujinx.Common.KestrelGfxTest.T;
+ 
+         public static RecompressionFormat GetRecompressionFormat(Target target, Capabilities caps)
+         {
+diff --git a/src/Ryujinx.Graphics.Shader/CodeGen/Spirv/Instructions.cs b/src/Ryujinx.Graphics.Shader/CodeGen/Spirv/Instructions.cs
+index a7ff964..26536e7 100644
+--- a/src/Ryujinx.Graphics.Shader/CodeGen/Spirv/Instructions.cs
++++ b/src/Ryujinx.Graphics.Shader/CodeGen/Spirv/Instructions.cs
+@@ -1311,6 +1311,18 @@ namespace Ryujinx.Graphics.Shader.CodeGen.Spirv
+             if (isShadow)
+             {
+                 dRef = Src(AggregateType.FP32);
++
++                // Kestrel Lab (0056): graphics test W. Vulkan clamps the reference to [0, 1] only for fixed-point
++                // depth formats; the guest's D24 depth is D32 float on iOS (Metal has no D24S8), so a reference past
++                // the shadow map's range fails every compare there instead of passing.
++                if (Ryujinx.Common.KestrelGfxTest.W)
++                {
++                    dRef = context.GlslFClamp(
++                        context.TypeFP32(),
++                        dRef,
++                        context.Constant(context.TypeFP32(), 0f),
++                        context.Constant(context.TypeFP32(), 1f));
++                }
+             }
+ 
+             SpvInstruction[] derivatives = null;
+diff --git a/src/Ryujinx.Graphics.Shader/Translation/Optimizations/BindlessElimination.Kestrel0055.cs b/src/Ryujinx.Graphics.Shader/Translation/Optimizations/BindlessElimination.Kestrel0055.cs
+index aef7141..3e1fc41 100644
+--- a/src/Ryujinx.Graphics.Shader/Translation/Optimizations/BindlessElimination.Kestrel0055.cs
++++ b/src/Ryujinx.Graphics.Shader/Translation/Optimizations/BindlessElimination.Kestrel0055.cs
+@@ -23,6 +23,8 @@ namespace Ryujinx.Graphics.Shader.Translation.Optimizations
+     // GenerateBindlessAccess unchanged. Every shader that translates today is translated exactly as before.
+     //
+     // Graphics tests N, Q, R and S turn it off (KestrelGfxTest.DynamicPool), so they act on the reads test 10 had.
++    // Kestrel Lab (0056): graphics test X also accepts warp shuffles of a handle (the cube reads test 11 left at 0 have
++    // their handle in Shuffle(...)), signed shifts and bitfield extracts by constants, and shared or local memory loads.
+     partial class BindlessElimination
+     {
+         private const int KestrelDynamicBudget = 256; // Expression nodes visited per handle.
+@@ -125,8 +127,51 @@ namespace Ryujinx.Graphics.Shader.Translation.Optimizations
+                         return true;
+                     }
+ 
++                    // Kestrel Lab (0056): graphics test X, also a value kept in shared or local memory.
++                    if (KestrelGfxTest.X &&
++                        (operation.StorageKind == StorageKind.SharedMemory || operation.StorageKind == StorageKind.LocalMemory))
++                    {
++                        hasLoad = true;
++
++                        return true;
++                    }
++
+                     return false;
+ 
++                // Kestrel Lab (0056): graphics test X. The compiler's loop over the distinct handles of a warp
++                // (handle = SHFL(handle, first active lane)) gives one lane's run-time handle: the value is still a
++                // handle, so the shuffled operand is checked. The access uses the shuffled value at run time.
++                case Instruction.Shuffle:
++                case Instruction.ShuffleDown:
++                case Instruction.ShuffleUp:
++                case Instruction.ShuffleXor:
++                    return KestrelGfxTest.X && IsDynamicHandle(operation.GetSource(0), visiting, ref budget, ref hasLoad);
++
++                case Instruction.ShiftRightS32:
++                    return KestrelGfxTest.X &&
++                        operation.GetSource(1).Type == OperandType.Constant &&
++                        IsDynamicHandle(operation.GetSource(0), visiting, ref budget, ref hasLoad);
++
++                case Instruction.BitfieldExtractU32:
++                case Instruction.BitfieldExtractS32:
++                case Instruction.BitfieldInsert:
++                    if (!KestrelGfxTest.X)
++                    {
++                        return false;
++                    }
++
++                    for (int index = 0; index < operation.SourcesCount; index++)
++                    {
++                        Operand source = operation.GetSource(index);
++
++                        if (source.Type != OperandType.Constant && !IsDynamicHandle(source, visiting, ref budget, ref hasLoad))
++                        {
++                            return false;
++                        }
++                    }
++
++                    return true;
++
+                 case Instruction.Copy:
+                     return IsDynamicHandle(operation.GetSource(0), visiting, ref budget, ref hasLoad);
+ 
+diff --git a/src/Ryujinx.Graphics.Shader/Translation/Optimizations/KestrelBisect.cs b/src/Ryujinx.Graphics.Shader/Translation/Optimizations/KestrelBisect.cs
+index 3c9afcc..adb9559 100644
+--- a/src/Ryujinx.Graphics.Shader/Translation/Optimizations/KestrelBisect.cs
++++ b/src/Ryujinx.Graphics.Shader/Translation/Optimizations/KestrelBisect.cs
+@@ -7,7 +7,7 @@ namespace Ryujinx.Graphics.Shader.Translation.Optimizations
+     /// <summary>
+     /// Kestrel Lab (0053): graphics bisection (test 9). Notes what the skip letters look for (image and texel-buffer
+     /// atomics for J, stores to 3D images for L) on the program, and for O and P replaces every 3D texture sample
+-    /// with a constant. Runs after bindless elimination, so bindless accesses have their final type; only runs when
++    /// with a constant (0056: V replaces every depth-compare sample with 1). Runs after bindless elimination, so bindless accesses have their final type; only runs when
+     /// one of those letters is on (KestrelGfxTest.ShaderScan), so normal play translates exactly as before.
+     /// </summary>
+     static class KestrelBisect
+@@ -43,6 +43,12 @@ namespace Ryujinx.Graphics.Shader.Translation.Optimizations
+                         {
+                             ReplaceWithConstant(block, node, texOp, KestrelGfxTest.P);
+                         }
++                        else if (KestrelGfxTest.V && (texOp.Type & SamplerType.Shadow) != 0)
++                        {
++                            // Kestrel Lab (0056): graphics test V, every depth-compare sample (and compare gather)
++                            // passes: the surface reads as fully lit.
++                            ReplaceWithConstant(block, node, texOp, white: true);
++                        }
+                         break;
+                 }
+             }
+diff --git a/src/Ryujinx.Graphics.Vulkan/FormatCapabilities.cs b/src/Ryujinx.Graphics.Vulkan/FormatCapabilities.cs
+index 605105e..026e730 100644
+--- a/src/Ryujinx.Graphics.Vulkan/FormatCapabilities.cs
++++ b/src/Ryujinx.Graphics.Vulkan/FormatCapabilities.cs
+@@ -59,6 +59,9 @@ namespace Ryujinx.Graphics.Vulkan
+         private readonly Vk _api;
+         private readonly PhysicalDevice _physicalDevice;
+ 
++        private bool _kestrelD24Logged;
++        private static int _kestrelVertexFormatLogs;
++
+         public FormatCapabilities(Vk api, PhysicalDevice physicalDevice)
+         {
+             _api = api;
+@@ -178,6 +181,13 @@ namespace Ryujinx.Graphics.Vulkan
+                 if (IsD24S8(srcFormat))
+                 {
+                     format = VkFormat.D32SfloatS8Uint;
++
++                    // Kestrel Lab (0056): for the log (graphics test W is about this): D24 depth is D32 float here.
++                    if (!_kestrelD24Logged)
++                    {
++                        _kestrelD24Logged = true;
++                        Logger.Warning?.Print(LogClass.Gpu, $"Kestrel (0056): depth format {srcFormat} is not supported by the host; it is D32SfloatS8Uint (shadow compares are no longer clamped to [0, 1])");
++                    }
+                 }
+                 else if (srcFormat == Format.R4G4B4A4Unorm)
+                 {
+@@ -218,6 +228,14 @@ namespace Ryujinx.Graphics.Vulkan
+                         Logger.Error?.Print(LogClass.Gpu, $"Format {srcFormat} is not supported by the host.");
+                         break;
+                 }
++
++                // Kestrel Lab (0056): a vertex format the host lacks (widened to 4 components: the shader's 4th
++                // component then reads the next bytes of the vertex), first 16.
++                if (_kestrelVertexFormatLogs < 16)
++                {
++                    _kestrelVertexFormatLogs++;
++                    Logger.Warning?.Print(LogClass.Gpu, $"Kestrel (0056): vertex format {srcFormat} is not supported by the host; it is read as {format}");
++                }
+             }
+ 
+             return format;
+diff --git a/src/Ryujinx.Graphics.Vulkan/KestrelVertexLog.cs b/src/Ryujinx.Graphics.Vulkan/KestrelVertexLog.cs
+new file mode 100644
+index 0000000..18bf5eb
+--- /dev/null
++++ b/src/Ryujinx.Graphics.Vulkan/KestrelVertexLog.cs
+@@ -0,0 +1,78 @@
++using Ryujinx.Common.Logging;
++using Silk.NET.Vulkan;
++using System.Collections.Generic;
++
++namespace Ryujinx.Graphics.Vulkan
++{
++    /// <summary>
++    /// Kestrel Lab (0056), hogwarts-sky test 12: logs the vertex attribute layouts that Metal (through MoltenVK) handles
++    /// differently from NVIDIA hardware, once per distinct layout, first 64: an attribute offset or buffer stride that
++    /// is not a multiple of 4, an attribute that reaches past its stride (Ryujinx drops its last components on
++    /// MoltenVK, or leaves it when it can't), and packed, scaled or 3-component 8- and 16-bit formats. Runs where a
++    /// MoltenVK pipeline is made (not per draw); it changes nothing.
++    /// </summary>
++    static class KestrelVertexLog
++    {
++        private const int MaxLogs = 64;
++
++        private static readonly HashSet<(Format, Format, uint, uint, VertexInputRate)> _seen = new();
++
++        public static void Check(Format original, Format used, uint offset, uint stride, VertexInputRate rate)
++        {
++            string notes = string.Empty;
++            int size = FormatTable.GetAttributeFormatSize(original);
++
++            if ((offset & 3) != 0)
++            {
++                notes += " offset-not-4-aligned";
++            }
++
++            if ((stride & 3) != 0)
++            {
++                notes += " stride-not-4-aligned";
++            }
++
++            if (stride != 0 && offset + size > stride)
++            {
++                notes += original != used ? " past-stride-truncated" : " past-stride";
++            }
++
++            if (IsSpecialFormat(original))
++            {
++                notes += " special-format";
++            }
++
++            if (notes.Length == 0)
++            {
++                return;
++            }
++
++            lock (_seen)
++            {
++                if (_seen.Count >= MaxLogs || !_seen.Add((original, used, offset, stride, rate)))
++                {
++                    return;
++                }
++            }
++
++            Logger.Warning?.Print(LogClass.Gpu, $"Kestrel (0056): vertex attribute {original}" + (original != used ? $" read as {used}" : string.Empty) +
++                $" offset {offset} stride {stride} {rate}:{notes}");
++        }
++
++        private static bool IsSpecialFormat(Format format)
++        {
++            return format is
++                Format.R8G8B8Unorm or Format.R8G8B8SNorm or Format.R8G8B8Uint or Format.R8G8B8Sint or
++                Format.R8G8B8Uscaled or Format.R8G8B8Sscaled or
++                Format.R16G16B16Unorm or Format.R16G16B16SNorm or Format.R16G16B16Uint or Format.R16G16B16Sint or
++                Format.R16G16B16Sfloat or Format.R16G16B16Uscaled or Format.R16G16B16Sscaled or
++                Format.A2B10G10R10UnormPack32 or Format.A2B10G10R10SNormPack32 or Format.A2B10G10R10UintPack32 or
++                Format.A2B10G10R10SintPack32 or Format.A2B10G10R10UscaledPack32 or Format.A2B10G10R10SscaledPack32 or
++                Format.B10G11R11UfloatPack32 or
++                Format.R8Uscaled or Format.R8Sscaled or Format.R8G8Uscaled or Format.R8G8Sscaled or
++                Format.R8G8B8A8Uscaled or Format.R8G8B8A8Sscaled or
++                Format.R16Uscaled or Format.R16Sscaled or Format.R16G16Uscaled or Format.R16G16Sscaled or
++                Format.R16G16B16A16Uscaled or Format.R16G16B16A16Sscaled;
++        }
++    }
++}
+diff --git a/src/Ryujinx.Graphics.Vulkan/PipelineState.cs b/src/Ryujinx.Graphics.Vulkan/PipelineState.cs
+index 2263e0c..7e2fe39 100644
+--- a/src/Ryujinx.Graphics.Vulkan/PipelineState.cs
++++ b/src/Ryujinx.Graphics.Vulkan/PipelineState.cs
+@@ -822,10 +822,15 @@ namespace Ryujinx.Graphics.Vulkan
+                         format = newFormat;
+                     }
+ 
++                    Format originalFormat = attribute.Format;
++
+                     if (attribute.Format != format && gd.FormatCapabilities.BufferFormatSupports(FormatFeatureFlags.VertexBufferBit, format))
+                     {
+                         attribute.Format = format;
+                     }
++
++                    // Kestrel Lab (0056): vertex layouts Metal handles specially, for the log (once each).
++                    KestrelVertexLog.Check(originalFormat, attribute.Format, attribute.Offset, vb.Stride, vb.InputRate);
+                 }
+ 
+                 vertexAttributeDescriptions2Span[index] = attribute;
+diff --git a/src/Ryujinx.Graphics.Vulkan/VulkanRenderer.cs b/src/Ryujinx.Graphics.Vulkan/VulkanRenderer.cs
+index 3296a74..01a6c0c 100644
+--- a/src/Ryujinx.Graphics.Vulkan/VulkanRenderer.cs
++++ b/src/Ryujinx.Graphics.Vulkan/VulkanRenderer.cs
+@@ -762,6 +762,19 @@ namespace Ryujinx.Graphics.Vulkan
+                 Logger.Info?.Print(LogClass.Gpu, "Metal device does not support BC texture compression; using software decoding.");
+             }
+ 
++            // Kestrel Lab (0056): which BC path this device takes, for the log (the line above is Info, often off), and
++            // graphics test T: no hardware BC, every BC texture is decoded on the CPU (TextureCompatibility skips the
++            // ETC2 transcode and re-compression too).
++            Logger.Notice.Print(LogClass.Gpu, $"Kestrel (0056): BC textures: hardware BC1-3 {supportsBc123CompressionFormat}, BC4-5 {supportsBc45CompressionFormat}, BC6-7 {supportsBc67CompressionFormat}" +
++                (Ryujinx.Common.KestrelGfxTest.T ? "; test T: all BC decoded on the CPU to uncompressed formats" : string.Empty));
++
++            if (Ryujinx.Common.KestrelGfxTest.T)
++            {
++                supportsBc123CompressionFormat = false;
++                supportsBc45CompressionFormat = false;
++                supportsBc67CompressionFormat = false;
++            }
++
+ 
+             bool supportsEtc2CompressionFormat = FormatCapabilities.OptimalFormatsSupport(compressedFormatFeatureFlags,
+                 Format.Etc2RgbaSrgb,
+@@ -1032,7 +1045,7 @@ namespace Ryujinx.Graphics.Vulkan
+ 
+         private unsafe void PrintStorageFormatSupport()
+         {
+-            Logger.Notice.Print(LogClass.Gpu, $"Kestrel core: hogwarts-sky test 11 (patches 0033-0038, 0049 texel buffer align, 0050 small blits below 1x, 0051 graphics tests, 0052 below-1x array fix, 0053 bisect, 0054 bindless handles, 0055 run-time bindless handles; tests: {(Ryujinx.Common.KestrelGfxTest.Any ? Ryujinx.Common.KestrelGfxTest.Active : "none")})");
++            Logger.Notice.Print(LogClass.Gpu, $"Kestrel core: hogwarts-sky test 12 (patches 0033-0038, 0049 texel buffer align, 0050 small blits below 1x, 0051 graphics tests, 0052 below-1x array fix, 0053 bisect, 0054 bindless handles, 0055 run-time bindless handles, 0056 mesh tests; tests: {(Ryujinx.Common.KestrelGfxTest.Any ? Ryujinx.Common.KestrelGfxTest.Active : "none")})");
+ 
+             try
+             {
+diff --git a/src/Texel.Switch/KestrelLogFile.cs b/src/Texel.Switch/KestrelLogFile.cs
+index c3aea95..ec18fc4 100644
+--- a/src/Texel.Switch/KestrelLogFile.cs
++++ b/src/Texel.Switch/KestrelLogFile.cs
+@@ -83,7 +83,7 @@ namespace Texel.SwitchCore
+             _dirty = false;
+ 
+             var sb = new StringBuilder();
+-            sb.Append("# Kestrel Lab engine log (core: hogwarts-sky test 11, 0049-0051, 0052 below-1x array fix, 0053 bisect, 0054 bindless handles, 0055 run-time bindless handles): each message once, first time since start, times seen\n");
++            sb.Append("# Kestrel Lab engine log (core: hogwarts-sky test 12, 0049-0051, 0052 below-1x array fix, 0053 bisect, 0054 bindless handles, 0055 run-time bindless handles, 0056 mesh tests): each message once, first time since start, times seen\n");
+             foreach (var (text, first, count) in _messages)
+             {
+                 sb.Append($"{first:hh\\:mm\\:ss} x{count} {text}\n");
