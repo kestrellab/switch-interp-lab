@@ -12,6 +12,8 @@ final class SyncEngine {
     private var objects: [String: CloudObject] = [:]
     /// Games in the cloud library that aren't on this device, found by the last run (for choosing which to download).
     private(set) var cloudOnly: [CloudGame] = []
+    /// Every device with a sync list in the folder, this one included, for Settings › Cloud Sync › Devices.
+    private(set) var devices: [SyncDevice] = []
     /// Problems that didn't stop the sync (a BIOS, pack or manual file that couldn't be sent), for the player.
     private(set) var warnings: [String] = []
     /// Games and bytes sent or fetched in this pass, for the progress shown while syncing.
@@ -123,6 +125,12 @@ final class SyncEngine {
         for (id, generation) in disk.journal.generations where (catalogs[id]?.generation ?? 0) < generation {
             throw SyncProblem("The cloud provider is still catching up with a previous sync. Try again shortly.")
         }
+        devices = catalogs.values.map { catalog in
+            let path = catalogObjects.first { $0.kind == .main && $0.id == catalog.writer }?.path ?? ""
+            return SyncDevice(id: catalog.writer, name: SyncLayout.deviceName(in: path), games: catalog.games.count,
+                              isThis: catalog.writer == writer)
+        }
+        .sorted { ($0.isThis ? 0 : 1, $0.name) < ($1.isThis ? 0 : 1, $1.name) }
         for (id, catalog) in catalogs { disk.journal.generations[id] = catalog.generation }
         for (id, generation) in disk.journal.miiGenerations ?? [:] where (sidecars[id]?.generation ?? 0) < generation {
             throw SyncProblem("The cloud provider is still catching up with Wii Mii changes. Try again shortly.")
@@ -733,6 +741,14 @@ final class SyncEngine {
 }
 
 /// A game in the cloud library that isn't on this device.
+/// One device's sync list in the folder.
+struct SyncDevice: Codable, Hashable, Identifiable {
+    let id: UUID
+    let name: String
+    let games: Int
+    let isThis: Bool
+}
+
 struct CloudGame: Codable, Hashable, Identifiable {
     let key: String
     let title: String

@@ -60,6 +60,13 @@ enum SyncLayout {
         deviceFolder(name: deviceName, id: id) + "/" + kind.file
     }
 
+    /// The device name in a catalog's folder ("Devices/iPhone [<id>]/…"), or a stand-in for the old flat names.
+    static func deviceName(in path: String) -> String {
+        let parts = path.split(separator: "/").map(String.init)
+        guard parts.count == 3, let open = parts[1].range(of: " [", options: .backwards) else { return "Older device".localized }
+        return String(parts[1][..<open.lowerBound])
+    }
+
     /// Which catalog a listed path is, in either format, or nil.
     static func parseCatalog(_ path: String) -> (kind: CatalogKind, id: UUID)? {
         let parts = path.split(separator: "/", omittingEmptySubsequences: false).map(String.init)

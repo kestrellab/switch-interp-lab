@@ -36,6 +36,14 @@ final class CloudSync {
     private(set) var chosenCloud: Set<String> = []
     /// Cloud games not on this device, as the last sync found them.
     private(set) var cloudGames: [CloudGame] = []
+    /// The devices with a sync list in the folder, as the last sync found them.
+    private(set) var devices: [SyncDevice] = []
+
+    /// Picked games that are still on offer: games here plus picks among the cloud games listed now. Picks of games
+    /// that are no longer listed (a forgotten device's) don't count.
+    var chosenCount: Int {
+        chosenGames.count + Set(cloudGames.map(\.key)).intersection(chosenCloud).count
+    }
     /// iCloud (automatic) on this device: nil until checked.
     private(set) var icloud: ICloudContainer.Status?
     private(set) var checkingICloud = false
@@ -65,6 +73,7 @@ final class CloudSync {
         var chosenCloud: Set<String>?
         var cloudGames: [CloudGame]?
         var lastResult: String?
+        var devices: [SyncDevice]?
     }
 
     private static var settingsURL: URL {
@@ -87,6 +96,7 @@ final class CloudSync {
             chosenGames = saved.chosenGames ?? []
             chosenCloud = saved.chosenCloud ?? []
             cloudGames = saved.cloudGames ?? []
+            devices = saved.devices ?? []
             lastResult = saved.lastResult
         } catch { problem = error.localizedDescription }
     }
@@ -99,7 +109,7 @@ final class CloudSync {
         try directory.setResourceValues(values)
         let settings = Settings(connection: connection, automatic: automatic, lastSync: lastSync, chooseGames: chooseGames,
                                 chosenGames: chosenGames, chosenCloud: chosenCloud, cloudGames: cloudGames,
-                                lastResult: lastResult)
+                                lastResult: lastResult, devices: devices)
         try JSONEncoder().encode(settings).write(to: Self.settingsURL, options: .atomic)
     }
 
@@ -262,9 +272,17 @@ final class CloudSync {
         guard let old = connection, work == nil else { return }
         scheduled?.cancel()
         let date = lastSync
+        let picks = (chosenCloud, cloudGames, devices)
         connection = nil
         lastSync = nil
-        do { try persist() } catch { connection = old; lastSync = date; problem = error.localizedDescription; return }
+        // Cloud picks belong to that folder: a new connection starts with none.
+        chosenCloud = []
+        cloudGames = []
+        devices = []
+        do { try persist() } catch {
+            connection = old; lastSync = date; (chosenCloud, cloudGames, devices) = picks
+            problem = error.localizedDescription; return
+        }
         SyncCredentials.forget(old.id)
         try? FileManager.default.removeItem(at: Self.settingsURL.deletingLastPathComponent().appendingPathComponent(old.id.uuidString + ".json"))
         try? FileManager.default.removeItem(at: Self.settingsURL.deletingLastPathComponent().appendingPathComponent("Transfers-" + old.id.uuidString))
@@ -337,6 +355,11 @@ final class CloudSync {
         try? persist()
     }
 
+    func clearChosenCloud() {
+        chosenCloud = []
+        try? persist()
+    }
+
     func setChosenCloud(_ key: String, _ on: Bool) {
         if on { chosenCloud.insert(key) } else { chosenCloud.remove(key) }
         try? persist()
@@ -387,6 +410,9 @@ final class CloudSync {
                                                         }) { self.status = $0; WifiProgress.shared.text = $0; self.note($0) }
                 conflicts = result.conflicts
                 cloudGames = result.cloudOnly
+                devices = result.devices
+                // Picks of games no longer offered (a forgotten device's, or ones already downloaded) are dropped.
+                chosenCloud.formIntersection(Set(cloudGames.map(\.key)))
                 lastSync = Date()
                 lastResult = Self.describe(result.counts)
                 SyncLog.write("sync done: " + (lastResult ?? "") + (result.warning.map { "; warnings: " + $0 } ?? ""))
@@ -413,10 +439,22 @@ final class CloudSync {
                                                 restore: Bool, choice: SyncChoice?,
                                                 progress: @escaping @MainActor (String?, Double?) -> Void,
                                                 status: @MainActor (String) -> Void) async throws
-        -> (conflicts: [SyncConflict], warning: String?, cloudOnly: [CloudGame], counts: (sent: Int, sentBytes: Int64, received: Int, receivedBytes: Int64)) {
+        -> (conflicts: [SyncConflict], warning: String?, cloudOnly: [CloudGame], devices: [SyncDevice], counts: (sent: Int, sentBytes: Int64, received: Int, receivedBytes: Int64)) {
         try SaveStateStore.finishWritesForSync()
         WiiUSession.finishWritesForSync()
         try Task.checkCancellation()
+        let storage = try await makeStorage(connection)
+        let disk = try SyncDisk(support: .applicationSupportDirectory, games: root, writer: connection.id)
+        let logged = LoggedSyncStorage(storage)
+        let engine = SyncEngine(storage: logged, disk: disk, writer: connection.id, deviceName: device)
+        engine.progress.report = progress
+        let conflicts = try await engine.run(store: store, games: games, skip: skip, allowDownload: allow,
+                                             restoreRemoved: restore, choice: choice, status: status)
+        let warning = ([(storage as? ICloudSyncStorage)?.warning].compactMap { $0 } + engine.warnings).joined(separator: "\n")
+        return (conflicts, warning.isEmpty ? nil : warning, engine.cloudOnly, engine.devices, logged.summary)
+    }
+
+    private nonisolated static func makeStorage(_ connection: SyncConnection) async throws -> SyncStorage {
         let storage: SyncStorage
         if connection.service == .folder {
             guard let bookmark = connection.bookmark else { throw SyncProblem("Reconnect your sync folder in Settings.") }
@@ -430,14 +468,33 @@ final class CloudSync {
         } else if connection.service == .wifi {
             storage = try await WifiSyncStorage(connection)
         } else { storage = AccountSyncStorage(connection) }
-        let disk = try SyncDisk(support: .applicationSupportDirectory, games: root, writer: connection.id)
-        let logged = LoggedSyncStorage(storage)
-        let engine = SyncEngine(storage: logged, disk: disk, writer: connection.id, deviceName: device)
-        engine.progress.report = progress
-        let conflicts = try await engine.run(store: store, games: games, skip: skip, allowDownload: allow,
-                                             restoreRemoved: restore, choice: choice, status: status)
-        let warning = ([(storage as? ICloudSyncStorage)?.warning].compactMap { $0 } + engine.warnings).joined(separator: "\n")
-        return (conflicts, warning.isEmpty ? nil : warning, engine.cloudOnly, logged.summary)
+        return storage
+    }
+
+    /// Forget a device: its sync lists leave the folder, so its games no longer show under From your other devices
+    /// and its saves no longer count. Its game files stay (another device may share them), as do this device's
+    /// games and saves. For a device that's gone, or this phone's own list from before it was paired again.
+    func forget(_ device: SyncDevice) {
+        guard let connection, !device.isThis, work == nil else { return }
+        isWorking = true
+        status = String(format: "Forgetting %@".localized, device.name)
+        work = Task {
+            do {
+                let storage = try await Self.makeStorage(connection)
+                for object in try await storage.list() where SyncLayout.parseCatalog(object.name)?.id == device.id {
+                    try await storage.remove(object)
+                }
+                SyncLog.write("forgot device \(device.name) [\(device.id.uuidString)]")
+                devices.removeAll { $0.id == device.id }
+                try? persist()
+            } catch {
+                problem = String(format: "Couldn’t forget %@: %@".localized, device.name, ICloudContainer.explain(error).localizedDescription)
+            }
+            isWorking = false
+            status = ""
+            work = nil
+            syncNow()
+        }
     }
 
     private static func describe(_ counts: (sent: Int, sentBytes: Int64, received: Int, receivedBytes: Int64)) -> String {

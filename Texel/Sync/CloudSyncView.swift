@@ -6,6 +6,7 @@ struct CloudSyncView: View {
     @Environment(CloudSync.self) private var sync
     @State private var pickFolder = false
     @State private var confirmDisconnect = false
+    @State private var forgetting: SyncDevice?
     @State private var folderError: String?
     @State private var folderService: SyncService?
     @State private var confirmSwitch = false
@@ -75,7 +76,7 @@ struct CloudSyncView: View {
                         NavigationLink {
                             ChooseSyncGamesView()
                         } label: {
-                            LabeledContent("Games", value: String(format: "%lld chosen".localized, sync.chosenGames.count + sync.chosenCloud.count))
+                            LabeledContent("Games", value: String(format: "%lld chosen".localized, sync.chosenCount))
                         }
                     }
                 } header: {
@@ -111,6 +112,29 @@ struct CloudSyncView: View {
                             }
                         }
                     }
+                }
+                if sync.devices.count > 1 {
+                    Section {
+                        ForEach(sync.devices) { device in
+                            HStack {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(device.name + (device.isThis ? " " + "(this device)".localized : ""))
+                                    Text(String(format: "%lld games".localized, device.games))
+                                        .font(.caption).foregroundStyle(.secondary)
+                                }
+                                Spacer()
+                                if !device.isThis {
+                                    Button("Forget", role: .destructive) { forgetting = device }
+                                        .buttonStyle(.borderless)
+                                }
+                            }
+                        }
+                    } header: {
+                        Text("Devices")
+                    } footer: {
+                        Text("Every device syncing with this folder. An older copy of this phone can show up here if it was paired again; forget it so its games aren't listed twice.")
+                    }
+                    .disabled(sync.isWorking)
                 }
                 Section {
                     Button("Restore games removed from this device") { sync.syncNow(restoreRemoved: true) }
@@ -174,6 +198,13 @@ struct CloudSyncView: View {
             do { let url = try result.get(); folderError = nil; sync.chooseFolder(url) }
             catch let error as CocoaError where error.code == .userCancelled {}
             catch { folderError = error.localizedDescription }
+        }
+        .confirmationDialog(String(format: "Forget %@?".localized, forgetting?.name ?? ""),
+                            isPresented: Binding(get: { forgetting != nil }, set: { if !$0 { forgetting = nil } }),
+                            titleVisibility: .visible, presenting: forgetting) { device in
+            Button("Forget", role: .destructive) { sync.forget(device) }
+        } message: { device in
+            Text(String(format: "Its list of %lld games leaves the sync folder, so they stop showing under From your other devices. Game files stay, and nothing on this phone changes. If that device syncs again, it comes back.".localized, device.games))
         }
         .confirmationDialog("Disconnect this device from cloud sync?", isPresented: $confirmDisconnect) {
             Button("Disconnect", role: .destructive) { sync.disconnect() }
@@ -251,7 +282,7 @@ private struct ChooseSyncGamesView: View {
                 }
                 Button("Pick none") {
                     library.games.forEach { sync.setChosen($0.id, false) }
-                    sync.cloudGames.forEach { sync.setChosenCloud($0.key, false) }
+                    sync.clearChosenCloud()
                 }
             }
         }
