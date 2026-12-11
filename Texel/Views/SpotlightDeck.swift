@@ -170,27 +170,32 @@ struct SpotlightDeck: View, Animatable {
                 .offset(x: 20, y: height * 0.2)
                 .opacity(settled)
             ForEach(Array(games.enumerated()).filter { abs(Double($0.offset) - position) < 6 }, id: \.element.id) { index, game in
-                let d = Double(index) - position
-                let near = max(0, 1 - abs(d))
-                art(game, tw, th, radius: 12)
-                    .overlay {
-                        RoundedRectangle(cornerRadius: 14, style: .continuous)
-                            .strokeBorder(Theme.brand, lineWidth: 2)
-                            .padding(-4)
-                            .opacity(near)
-                    }
-                    .overlay { dimmer(12).opacity((1 - near) * 0.12) }
-                    .background { lift(12, opacity: 0.45, radius: 8, y: 5) }
-                    .scaleEffect(1 + 0.1 * near, anchor: .bottomLeading)
-                    .offset(x: stripX + CGFloat(d) * (tw + gap), y: stripY)
-                    // Games already passed slide out to the left and fade.
-                    .opacity(d < -0.4 ? max(0, 1 + (d + 0.4) * 2.5) : 1)
-                    .onTapGesture { index == current ? open(game) : select(index) }
-                    .accessibilityElement()
-                    .accessibilityLabel(game.displayTitle)
-                    .accessibilityAddTraits(.isButton)
+                filmThumb(game, index: index, d: Double(index) - position, w: tw, h: th,
+                          x: stripX + CGFloat(Double(index) - position) * (tw + gap), y: stripY)
             }
         }
+    }
+
+    /// One filmstrip thumbnail (its own function: inline, the expression was too much for the compiler).
+    private func filmThumb(_ game: Game, index: Int, d: Double, w: CGFloat, h: CGFloat, x: CGFloat, y: CGFloat) -> some View {
+        let near: Double = max(0, 1 - abs(d))
+        // Games already passed slide out to the left and fade.
+        let fade: Double = d < -0.4 ? max(0, 1 + (d + 0.4) * 2.5) : 1
+        let ring = RoundedRectangle(cornerRadius: 14, style: .continuous)
+            .strokeBorder(Theme.brand, lineWidth: 2)
+            .padding(-4)
+            .opacity(near)
+        return art(game, w, h, radius: 12)
+            .overlay { ring }
+            .overlay { dimmer(12).opacity((1 - near) * 0.12) }
+            .background { lift(12, opacity: 0.45, radius: 8, y: 5) }
+            .scaleEffect(1 + 0.1 * near, anchor: .bottomLeading)
+            .offset(x: x, y: y)
+            .opacity(fade)
+            .onTapGesture { index == current ? open(game) : select(index) }
+            .accessibilityElement()
+            .accessibilityLabel(game.displayTitle)
+            .accessibilityAddTraits(.isButton)
     }
 
     // MARK: Spines
