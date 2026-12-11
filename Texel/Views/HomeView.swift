@@ -234,7 +234,7 @@ struct HomeView: View {
                         stage(game, wide: wide)
                             // Upright: one game per page. Landscape: the front game takes three fifths of the row and
                             // the next one waits beside it.
-                            .containerRelativeFrame(.horizontal, count: wide ? 5 : 1, span: wide ? 3 : 1, spacing: 0)
+                            .containerRelativeFrame(.horizontal, count: wide ? 3 : 1, span: wide ? 2 : 1, spacing: 0)
                             .scrollTransition(.interactive, axis: .horizontal) { content, phase in
                                 content
                                     .opacity(phase.isIdentity ? 1 : (wide ? 0.5 : 0.25))
@@ -278,10 +278,90 @@ struct HomeView: View {
         .accessibilityHidden(true)
     }
 
+    @ViewBuilder
     private func stage(_ game: Game, wide: Bool) -> some View {
-        let coverWidth: CGFloat = wide ? 110 : 122
+        if wide { wideStage(game) } else { tallStage(game) }
+    }
+
+    /// Landscape: the game's wide artwork as one big card, with the console, title, facts and the buttons laid over
+    /// its lower edge.
+    private func wideStage(_ game: Game) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 22, style: .continuous)
+        return ZStack(alignment: .bottomLeading) {
+            Button { app.selectedGame = game } label: {
+                GameArtwork(game: game, showsTitle: false, art: .wide, isMixedGrid: true)
+                    .aspectRatio(ArtKind.wide.aspectRatio(), contentMode: .fill)
+                    .frame(maxWidth: .infinity)
+                    .aspectRatio(ArtKind.wide.aspectRatio() * 0.92, contentMode: .fit)
+                    .clipped()
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Open \(game.displayTitle)")
+            LinearGradient(stops: [.init(color: .clear, location: 0.25), .init(color: .black.opacity(0.55), location: 0.6),
+                                   .init(color: .black.opacity(0.9), location: 1)], startPoint: .top, endPoint: .bottom)
+                .allowsHitTesting(false)
+            HStack(alignment: .bottom, spacing: 14) {
+                VStack(alignment: .leading, spacing: 5) {
+                    Text(game.system.name.uppercased())
+                        .font(.system(size: 11, weight: .heavy, design: .rounded)).tracking(1.4)
+                        .foregroundStyle(Theme.v)
+                    Text(game.displayTitle)
+                        .font(Theme.display(22))
+                        .lineLimit(2)
+                        .minimumScaleFactor(0.75)
+                        .shadow(color: .black.opacity(0.5), radius: 6, y: 2)
+                    factsLine(game)
+                }
+                Spacer(minLength: 0)
+                HStack(spacing: 10) {
+                    playButton(game)
+                    stageButton("info", label: "Game page") { app.selectedGame = game }
+                    stageButton(game.isFavorite ? "star.fill" : "star", label: game.isFavorite ? "Remove favorite" : "Favorite") {
+                        library.toggleFavorite(game)
+                    }
+                    .sensoryFeedback(.impact(weight: .light), trigger: game.isFavorite)
+                }
+            }
+            .padding(16)
+        }
+        .clipShape(shape)
+        .overlay { shape.strokeBorder(LinearGradient(colors: [.white.opacity(0.4), .white.opacity(0.06)],
+                                                     startPoint: .top, endPoint: .bottom), lineWidth: 1) }
+        .shadow(color: .black.opacity(0.45), radius: 14, y: 10)
+        .shadow(color: Theme.violet.opacity(0.4), radius: 26, y: 12)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 8)
+        .task { library.prepareGridArt(for: game, preferring: .wide) }
+        .id(game.id)
+    }
+
+    private func playButton(_ game: Game) -> some View {
+        Button {
+            PlayRequest.request(game.id)
+            app.selectedGame = game
+        } label: {
+            HStack(alignment: .center, spacing: 7) {
+                Image(systemName: "play.fill").font(.system(size: 14, weight: .black)).offset(x: 1)
+                Text("Play").font(Theme.display(16))
+            }
+            .foregroundStyle(.white)
+            .fixedSize()
+            .padding(.horizontal, 18)
+            .frame(height: 44)
+            .background(Theme.brand, in: Capsule())
+            .overlay { Capsule().strokeBorder(.white.opacity(0.35), lineWidth: 0.8) }
+            .shadow(color: Theme.u.opacity(0.6), radius: 12, y: 4)
+        }
+        .buttonStyle(PressableStyle())
+        .accessibilityIdentifier("spotlight.play")
+    }
+
+    /// Upright: the tilted cover beside the console, title, facts and buttons.
+    private func tallStage(_ game: Game) -> some View {
+        // As big as a 390-point-wide phone allows with Play, info and favorite still on one line beside it.
+        let coverWidth: CGFloat = 136
         let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
-        return HStack(alignment: .bottom, spacing: 18) {
+        return HStack(alignment: .bottom, spacing: 14) {
             Button { app.selectedGame = game } label: {
                 GameArtwork(game: game, showsTitle: false, art: .portrait, isMixedGrid: true)
                     .aspectRatio(ArtKind.portrait.aspectRatio(), contentMode: .fit)
@@ -297,7 +377,7 @@ struct HomeView: View {
                                                                  startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 1) }
                     .shadow(color: .black.opacity(0.45), radius: 10, y: 8)
                     .shadow(color: Theme.violet.opacity(0.5), radius: 26, x: -4, y: 12)
-                    .rotation3DEffect(.degrees(reduceMotion ? 0 : 6), axis: (x: 0, y: 1, z: 0), anchor: .leading, perspective: 0.7)
+                    .rotation3DEffect(.degrees(reduceMotion ? 0 : 5), axis: (x: 0, y: 1, z: 0), anchor: .leading, perspective: 0.7)
             }
             .buttonStyle(PressableStyle())
             .accessibilityLabel("Open \(game.displayTitle)")
@@ -310,31 +390,14 @@ struct HomeView: View {
                     .foregroundStyle(Theme.v)
                     .lineLimit(1)
                 Text(game.displayTitle)
-                    .font(Theme.display(wide ? 21 : 23))
+                    .font(Theme.display(24))
                     .lineLimit(2)
                     .minimumScaleFactor(0.7)
                     .fixedSize(horizontal: false, vertical: true)
                     .shadow(color: .black.opacity(0.35), radius: 6, y: 2)
                 factsLine(game)
                 HStack(spacing: 10) {
-                    Button {
-                        PlayRequest.request(game.id)
-                        app.selectedGame = game
-                    } label: {
-                        HStack(alignment: .center, spacing: 7) {
-                            Image(systemName: "play.fill").font(.system(size: 14, weight: .black)).offset(x: 1)
-                            Text("Play").font(Theme.display(16))
-                        }
-                            .foregroundStyle(.white)
-                            .fixedSize()
-                            .padding(.horizontal, 20)
-                            .frame(height: 44)
-                            .background(Theme.brand, in: Capsule())
-                            .overlay { Capsule().strokeBorder(.white.opacity(0.35), lineWidth: 0.8) }
-                            .shadow(color: Theme.u.opacity(0.6), radius: 12, y: 4)
-                    }
-                    .buttonStyle(PressableStyle())
-                    .accessibilityIdentifier("spotlight.play")
+                    playButton(game)
                     stageButton("info", label: "Game page") { app.selectedGame = game }
                     stageButton(game.isFavorite ? "star.fill" : "star", label: game.isFavorite ? "Remove favorite" : "Favorite") {
                         library.toggleFavorite(game)
@@ -374,8 +437,8 @@ struct HomeView: View {
                 .font(.system(size: 16, weight: .bold))
                 .foregroundStyle(.white)
                 .contentTransition(.symbolEffect(.replace))
-                .frame(width: 44, height: 44)
-                .glassCard(cornerRadius: 22)
+                .frame(width: 42, height: 42)
+                .glassCard(cornerRadius: 21)
         }
         .buttonStyle(PressableStyle())
         .accessibilityLabel(label.localized)
@@ -511,7 +574,7 @@ struct HomeView: View {
         let kind: ArtKind = system == nil ? .portrait : .box
         let aspect = system?.boxAspect ?? ArtKind.portrait.aspectRatio()
         let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
-        let columns = [GridItem(.adaptive(minimum: wide ? 92 : 100, maximum: 170), spacing: 14)]
+        let columns = [GridItem(.adaptive(minimum: wide ? 128 : 104, maximum: 190), spacing: 14)]
         let spot = focusedGame?.id
         return LazyVGrid(columns: columns, alignment: .leading, spacing: 16) {
             ForEach(games) { game in
