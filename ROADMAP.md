@@ -63,7 +63,7 @@ Ideas to add over time, in the order agreed. Checked items are done; the rest ar
 - [x] Sega CD CHD files compressed with zstd (build 87) recognised (now filed as Saturn)
 - [x] Lynx screen-rotate button (build 87)
 - [x] Hogwarts Legacy black sky fixed (build 248); 0.5x/0.75x crash fixed (build 261)
-- [ ] Hogwarts Legacy black blocks in the cave: they are walkable map geometry drawn black (not fog). Ruled out by tests 1-11: missing bindless textures (0054/0055, Q), NaN clamps, fast math, barriers, integer textures, resolution. Test 12 (build 267, patch 0056) letters: V shadow compares always lit, W clamp shadow compare depth (D24 is float on iOS), T BC decoded on CPU, U compressed textures top mip only, X more run-time bindless shapes. New logs: BC path, CPU format conversions, D24 mapping, vertex formats/strides, depth-compare samplers
+- [ ] Hogwarts Legacy black blocks in the cave: they are walkable map geometry drawn black (not fog). Ruled out by tests 1-11: missing bindless textures (0054/0055, Q), NaN clamps, fast math, barriers, integer textures, resolution. Test 12 (build 268, patch 0056) letters: V shadow compares always lit, W clamp shadow compare depth (D24 is float on iOS), T BC decoded on CPU, U compressed textures top mip only, X more run-time bindless shapes. New logs: BC path, CPU format conversions, D24 mapping, vertex formats/strides, depth-compare samplers
 
 ## Not possible on iPhone
 - PS3, Xbox, Xbox 360: need JIT, which Apple doesn't allow for this kind of app.
@@ -98,7 +98,7 @@ Ideas to add over time, in the order agreed. Checked items are done; the rest ar
 - [x] Settings icons sometimes turned system blue instead of teal (build 95)
 - [x] CPS3 asked to install every launch (build 134)
 
-## Builds 263-267
+## Builds 263-268
 - [x] Wii: aim the pointer by pointing the iPhone (Aim with iPhone + Recenter) (build 265)
 - [x] Save import (build 263); main-thread freeze fixes (build 263)
 - [ ] Graphics cache: auto-delete caches of unused Graphics test letters (offered, owner to decide; Hogwarts reached 1.8 GB)
