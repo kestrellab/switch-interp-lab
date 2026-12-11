@@ -14,6 +14,21 @@ enum GameSettingsRequest {
     }
 }
 
+/// Play straight from the library (the home screen's Play button): the game's page opens and starts the game at once,
+/// so everything the page checks before playing (core, BIOS, system files) still applies.
+enum PlayRequest {
+    private static var pending: Game.ID?
+
+    static func request(_ id: Game.ID) { pending = id }
+
+    /// True once for the requested game.
+    static func take(_ id: Game.ID) -> Bool {
+        guard pending == id else { return false }
+        pending = nil
+        return true
+    }
+}
+
 /// The controller grid's options for a game, opened by holding A: the choices a touch long-press offers, as a menu a
 /// controller can drive (PadMenu).
 enum GridGameOptions {

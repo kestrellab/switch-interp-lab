@@ -25,9 +25,8 @@ enum Theme {
     static let brandAngular = AngularGradient(
         colors: [violet, u, v, u, violet], center: .center)
 
-    /// Headings: the plain system face, set heavy and a little tight, for a console-menu feel.
     static func display(_ size: CGFloat, weight: Font.Weight = .bold) -> Font {
-        .system(size: size, weight: weight == .bold ? .heavy : weight)
+        .system(size: size, weight: weight, design: .rounded)
     }
 
     /// Numbers, timers and small labels: the system font with even-width digits, so counters don't jitter.
@@ -37,48 +36,35 @@ enum Theme {
     }
 }
 
-/// The app's ground: a deep night with two slow pools of violet and blue light and a faint pixel grid, like the
-/// glow of a screen in a dark room. Cheaper than a mesh: two radial gradients moved 20 times a second, and the grid
-/// drawn once.
+/// The app's ground: a slow-moving mesh of the brand colours that falls away into graphite.
 struct AuroraBackground: View {
     var intensity: Double = 1
 
     var body: some View {
-        ZStack {
-            LinearGradient(colors: [Color(hex: 0x0E1030), Theme.graphite, Color(hex: 0x060814)],
-                           startPoint: .top, endPoint: .bottom)
-            TimelineView(.animation(minimumInterval: 1 / 20)) { context in
-                let t = context.date.timeIntervalSinceReferenceDate
-                let drift = CGFloat(sin(t * 0.13)) * 0.08, lift = CGFloat(cos(t * 0.11)) * 0.06
-                ZStack {
-                    RadialGradient(colors: [Theme.violet.opacity(0.62 * intensity), .clear],
-                                   center: UnitPoint(x: 0.12 + drift, y: 0.04 + lift), startRadius: 0, endRadius: 430)
-                    RadialGradient(colors: [Theme.u.opacity(0.55 * intensity), .clear],
-                                   center: UnitPoint(x: 0.95 - drift, y: 0.3 - lift), startRadius: 0, endRadius: 400)
-                    RadialGradient(colors: [Theme.v.opacity(0.13 * intensity), .clear],
-                                   center: UnitPoint(x: 0.5 + drift, y: 1.05), startRadius: 0, endRadius: 520)
-                }
-            }
-            Canvas { context, size in
-                // A pixel matrix: one dot every 18 points, brighter where the light falls.
-                let step: CGFloat = 18
-                var dots = Path()
-                var y: CGFloat = step / 2
-                while y < size.height {
-                    var x: CGFloat = step / 2
-                    while x < size.width {
-                        dots.addRect(CGRect(x: x, y: y, width: 1.4, height: 1.4))
-                        x += step
-                    }
-                    y += step
-                }
-                context.fill(dots, with: .linearGradient(Gradient(colors: [.white.opacity(0.10 * intensity), .white.opacity(0.03)]),
-                                                         startPoint: .zero, endPoint: CGPoint(x: 0, y: size.height)))
-            }
-            .drawingGroup()
-            .allowsHitTesting(false)
+        TimelineView(.animation(minimumInterval: 1 / 20)) { context in
+            let t = Float(context.date.timeIntervalSinceReferenceDate)
+            let a = sin(t * 0.21) * 0.08
+            let b = cos(t * 0.17) * 0.08
+            MeshGradient(
+                width: 3, height: 3,
+                points: [
+                    [0, 0], [0.5 + a, 0], [1, 0],
+                    [0, 0.42 + b], [0.5 - b, 0.36 + a], [1, 0.46 - a],
+                    [0, 1], [0.5 + b, 1], [1, 1],
+                ],
+                colors: [
+                    Theme.violet.opacity(0.95 * intensity), Theme.u.opacity(0.95 * intensity), Theme.v.opacity(0.85 * intensity),
+                    Color(hex: 0x1B1C5C).opacity(0.9), Color(hex: 0x10245E).opacity(0.9), Color(hex: 0x0B3A52).opacity(0.9),
+                    // The bottom keeps some colour so the lower part of a screen never reads as a black band.
+                    Color(hex: 0x1A1550), Color(hex: 0x0C1C4A), Color(hex: 0x073A44),
+                ])
         }
         .background(Theme.graphite)
+        .overlay(
+            // A scrim over the whole mesh keeps white text and icons readable at the bright top edge.
+            LinearGradient(
+                colors: [Theme.graphite.opacity(0.34), Theme.graphite.opacity(0.6), Theme.graphite.opacity(0.5)],
+                startPoint: .top, endPoint: .bottom))
         .ignoresSafeArea()
     }
 }

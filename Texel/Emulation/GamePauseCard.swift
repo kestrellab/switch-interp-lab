@@ -105,7 +105,7 @@ struct GamePauseCard<Actions: View>: View {
                     if let game {
                         Text(game.system.name).font(Theme.mono(12, weight: .bold)).foregroundStyle(Theme.v)
                     }
-                    Text(title).font(.system(.title3, design: .default, weight: .bold))
+                    Text(title).font(.system(.title3, design: .rounded, weight: .bold))
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 0)
@@ -232,7 +232,7 @@ struct PauseActionLabel: View {
                 .foregroundStyle(primary ? Color.white : destructive ? Theme.rose : Theme.v)
                 .frame(height: 18)
             Text(title.localized)
-                .font(.system(size: 11.5, weight: .semibold, design: .default))
+                .font(.system(size: 11.5, weight: .semibold, design: .rounded))
                 .multilineTextAlignment(.center)
                 .lineLimit(2)
                 .minimumScaleFactor(0.85)
@@ -259,7 +259,7 @@ struct PauseActionLabel: View {
                 .font(.system(size: 14, weight: .semibold))
                 .foregroundStyle(primary ? Color.white : destructive ? Theme.rose : Theme.v)
                 .frame(width: 18)
-            Text(title.localized).font(.system(.subheadline, design: .default, weight: .semibold))
+            Text(title.localized).font(.system(.subheadline, design: .rounded, weight: .semibold))
             if !primary { Spacer(minLength: 0) }
             if let value { Text(value.localized).font(Theme.mono(11, weight: .semibold)).foregroundStyle(.secondary) }
         }
@@ -379,7 +379,7 @@ private struct PauseToggleTile<Label: View>: View {
                 .foregroundStyle(isOn ? Theme.v : .white.opacity(0.5))
                 .frame(height: 18)
             label
-                .font(.system(size: 11.5, weight: .semibold, design: .default))
+                .font(.system(size: 11.5, weight: .semibold, design: .rounded))
                 .multilineTextAlignment(.center)
                 .lineLimit(2)
                 .minimumScaleFactor(0.85)

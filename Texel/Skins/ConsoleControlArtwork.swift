@@ -784,7 +784,7 @@ enum ConsoleControlArtwork {
         }
         // The N64's lettering is an upright, very heavy serif.
         let font: Font = serif ? (UIFont(name: "Charter-Black", size: size) != nil ? .custom("Charter-Black", fixedSize: size)
-                                  : .system(size: size, weight: .black, design: .default))
+                                  : .system(size: size, weight: .black, design: .serif))
             : .system(size: size, weight: .heavy)
         let word = Text(text).font(condensed ? font.width(.condensed) : font).tracking(condensed ? -0.2 : 0)
         var shadow = ctx

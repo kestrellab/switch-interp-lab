@@ -63,7 +63,7 @@ struct PauseLookPicker: View {
         return Button { Self.setDisplay(value, system: system, skins: skins) } label: {
             HStack(spacing: 7) {
                 Image(systemName: symbol).font(.system(size: 14, weight: .semibold))
-                Text(title.localized).font(.system(.subheadline, design: .default, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.8)
+                Text(title.localized).font(.system(.subheadline, design: .rounded, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.8)
             }
             .foregroundStyle(selected ? Theme.v : .white.opacity(0.75))
             .frame(maxWidth: .infinity, minHeight: 44)
@@ -122,7 +122,7 @@ struct PauseLookPicker: View {
                 .frame(width: 64, height: 40)
                 .overlay { shape.strokeBorder(ring, lineWidth: selected ? 2 : 1) }
                 Text(entry.name.localized)
-                    .font(.system(size: 10.5, weight: selected ? .bold : .medium, design: .default))
+                    .font(.system(size: 10.5, weight: selected ? .bold : .medium, design: .rounded))
                     .foregroundStyle(selected ? .white : .white.opacity(0.7))
                     .multilineTextAlignment(.center)
                     .lineLimit(2).minimumScaleFactor(0.85)

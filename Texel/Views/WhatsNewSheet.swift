@@ -123,7 +123,7 @@ struct WhatsNewSheet: View {
                     .frame(width: 34, height: 34)
                     .background(Theme.v.opacity(0.14), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                 Text(topic.title.localized)
-                    .font(.system(.headline, design: .default))
+                    .font(.system(.headline, design: .rounded))
                     .foregroundStyle(.white)
             }
             .accessibilityAddTraits(.isHeader)
@@ -147,7 +147,7 @@ struct WhatsNewSheet: View {
             VStack(alignment: .leading, spacing: 4) {
                 if item.isNew {
                     Text("NEW")
-                        .font(.system(size: 10, weight: .heavy, design: .default))
+                        .font(.system(size: 10, weight: .heavy, design: .rounded))
                         .foregroundStyle(Theme.graphite)
                         .padding(.horizontal, 6)
                         .padding(.vertical, 2)
@@ -170,7 +170,7 @@ struct WhatsNewSheet: View {
             close()
         } label: {
             Text("Continue")
-                .font(.system(.headline, design: .default))
+                .font(.system(.headline, design: .rounded))
                 .foregroundStyle(.white)
                 .frame(maxWidth: 420, minHeight: 52)
                 .background(Theme.brand, in: Capsule())

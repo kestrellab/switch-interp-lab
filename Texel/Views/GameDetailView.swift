@@ -249,6 +249,7 @@ struct GameDetailView: View {
         #endif
         // The controller grid's Hold A › Game settings opens the page with its settings showing.
         .task { if GameSettingsRequest.take(gameID) { showPreferences = true } }
+        .task { if PlayRequest.take(gameID) { play() } }
         // The game froze last time while cheats were on: once the page has settled, the hint (once per incident).
         .task {
             try? await Task.sleep(for: .milliseconds(600))

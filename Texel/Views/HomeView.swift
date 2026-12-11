@@ -27,6 +27,14 @@ struct HomeView: View {
     /// The "Get all missing manuals" sheet (`ManualBatch`).
     @State private var showManualBatch = false
 
+    /// The game in the spotlight: the one last tapped on the shelf, or else the last one played.
+    @State private var focusedID: UUID?
+
+    private var focusedGame: Game? {
+        if let focusedID, let game = library.games.first(where: { $0.id == focusedID }) { return game }
+        return library.quickPlayGames(in: system).first ?? games.first ?? library.games.first
+    }
+
     private var sort: LibrarySort { LibrarySort(rawValue: sortRaw) ?? .title }
     private var games: [Game] { library.games(in: system, matching: query, sort: sort, filter: filter) }
     private var compact: Bool { verticalSizeClass == .compact }
@@ -34,33 +42,26 @@ struct HomeView: View {
     var body: some View {
         NavigationStack {
             GeometryReader { geometry in
-                ScrollView {
-                    VStack(alignment: .leading, spacing: compact ? 18 : 26) {
-                        if !compact {
-                            greeting
-                                .padding(.horizontal, 20)
-                                .padding(.bottom, -8)
-                        }
-                        if library.games.isEmpty {
-                            emptyLibrary
-                        } else {
-                            if query.isEmpty && !compact {
-                                continueHero(width: geometry.size.width)
-                            } else if query.isEmpty {
-                                let height = compact ? min(104, max(76, geometry.size.height * 0.31))
-                                                     : min(174, max(98, geometry.size.width * 0.215))
-                                quickPlayShelf(height: height)
-                            }
-                            emulated
-                        }
+                let wide = geometry.size.width > geometry.size.height * 1.15
+                if library.games.isEmpty {
+                    ScrollView { emptyLibrary.padding(.top, 8) }
+                } else if wide {
+                    // Landscape: the spotlight on the left, the shelf scrolling on the right.
+                    HStack(alignment: .top, spacing: 0) {
+                        stagePanel(wide: true)
+                            .frame(width: max(300, geometry.size.width * 0.42))
+                        shelf(wide: true)
                     }
-                    .padding(.top, compact ? 4 : 0)
-                    .padding(.bottom, compact ? 24 : 40)
+                } else {
+                    // Upright: the spotlight stays put at the top and the shelf scrolls under it, as on a console.
+                    VStack(spacing: 0) {
+                        stagePanel(wide: false)
+                        shelf(wide: false)
+                    }
                 }
-                .softScrollEdges()
             }
+            .background { SpotlightBackdrop(game: focusedGame) }
             .toolbarBackground(.hidden, for: .navigationBar)
-            .background { AuroraBackground() }
             // The title lives in the page, not the bar: with four buttons the bar has no room for it once it collapses.
             .navigationTitle("")
             .navigationBarTitleDisplayMode(.inline)
@@ -152,8 +153,6 @@ struct HomeView: View {
                 .frame(maxWidth: 420, minHeight: 36)
                 .background(.white.opacity(0.14), in: Capsule())
                 .onAppear { barSearchFocused = true }
-            } else {
-                systemChips.frame(maxWidth: 420)
             }
         }
     }
@@ -174,6 +173,225 @@ struct HomeView: View {
         if let system { return (.box, system.boxAspect, compact ? 112 : 150) }
         if compact { return (.portrait, ArtKind.portrait.aspectRatio(), 104) }
         return (.wide, ArtKind.wide.aspectRatio(), 150)
+    }
+
+    // MARK: Spotlight
+
+    /// The top (or, in landscape, the left): the spotlit game and the console dock.
+    private func stagePanel(wide: Bool) -> some View {
+        VStack(alignment: .leading, spacing: wide ? 14 : 16) {
+            if let game = focusedGame {
+                stage(game, wide: wide)
+                    .id(game.id)
+                    .transition(.asymmetric(insertion: .opacity.combined(with: .scale(scale: 0.97)), removal: .opacity))
+            }
+            consoleDock
+            if wide { Spacer(minLength: 0) }
+        }
+        .padding(.top, wide ? 4 : 6)
+        .padding(.bottom, wide ? 12 : 10)
+        .animation(.spring(response: 0.38, dampingFraction: 0.86), value: focusedGame?.id)
+    }
+
+    private func stage(_ game: Game, wide: Bool) -> some View {
+        let coverWidth: CGFloat = wide ? 112 : 124
+        let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
+        return HStack(alignment: .bottom, spacing: 16) {
+            Button { app.selectedGame = game } label: {
+                GameArtwork(game: game, showsTitle: false, art: .portrait, isMixedGrid: true)
+                    .aspectRatio(ArtKind.portrait.aspectRatio(), contentMode: .fit)
+                    .frame(width: coverWidth)
+                    .clipShape(shape)
+                    .overlay { shape.strokeBorder(LinearGradient(colors: [.white.opacity(0.5), .white.opacity(0.08)],
+                                                                 startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 1) }
+                    .shadow(color: Theme.violet.opacity(0.55), radius: 22, x: -4, y: 10)
+                    .rotation3DEffect(.degrees(9), axis: (x: 0, y: 1, z: 0), anchor: .leading, perspective: 0.7)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Open \(game.displayTitle)")
+            .task { library.prepareGridArt(for: game, preferring: .portrait) }
+            .task { library.prepareGridArt(for: game, preferring: .wide) }
+
+            VStack(alignment: .leading, spacing: 7) {
+                Text(game.system.name.uppercased())
+                    .font(.system(size: 11, weight: .heavy, design: .rounded)).tracking(1.4)
+                    .foregroundStyle(Theme.v)
+                    .lineLimit(1)
+                Text(game.displayTitle)
+                    .font(Theme.display(wide ? 21 : 23))
+                    .lineLimit(3)
+                    .minimumScaleFactor(0.75)
+                    .fixedSize(horizontal: false, vertical: true)
+                Group {
+                    if let played = game.lastPlayedAt {
+                        Text("Played \(played.formatted(.relative(presentation: .named)))")
+                    } else {
+                        Text("Not played yet")
+                    }
+                }
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.white.opacity(0.65))
+                HStack(spacing: 10) {
+                    Button {
+                        PlayRequest.request(game.id)
+                        app.selectedGame = game
+                    } label: {
+                        Label("Play", systemImage: "play.fill")
+                            .font(Theme.display(16))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 20)
+                            .frame(height: 44)
+                            .background(Theme.brand, in: Capsule())
+                            .shadow(color: Theme.u.opacity(0.6), radius: 12, y: 4)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("spotlight.play")
+                    stageButton("info", label: "Game page") { app.selectedGame = game }
+                    stageButton(game.isFavorite ? "star.fill" : "star", label: game.isFavorite ? "Remove favorite" : "Favorite") {
+                        library.toggleFavorite(game)
+                    }
+                }
+                .padding(.top, 2)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 20)
+    }
+
+    private func stageButton(_ symbol: String, label: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: 16, weight: .bold))
+                .foregroundStyle(.white)
+                .frame(width: 44, height: 44)
+                .glassCard(cornerRadius: 22)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label.localized)
+    }
+
+    /// The consoles as small tiles, like cartridges in a dock: the tag and how many games it holds.
+    private var consoleDock: some View {
+        let counts = Dictionary(grouping: library.games, by: \.system).mapValues(\.count)
+        return ScrollView(.horizontal) {
+            HStack(spacing: 10) {
+                dockTile("All", count: library.games.count, selected: system == nil) { system = nil }
+                ForEach(library.systemsInLibrary) { item in
+                    dockTile(item.tag, count: counts[item] ?? 0, selected: system == item) { system = item }
+                }
+            }
+            .padding(.horizontal, 20)
+            .padding(.vertical, 6)
+        }
+        .scrollIndicators(.hidden)
+        .scrollClipDisabled()
+    }
+
+    private func dockTile(_ title: String, count: Int, selected: Bool, action: @escaping () -> Void) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 15, style: .continuous)
+        return Button(action: action) {
+            VStack(spacing: 1) {
+                Text(title.localized)
+                    .font(.system(size: 13, weight: .heavy, design: .rounded))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+                Text("\(count)")
+                    .font(Theme.mono(10, weight: .bold))
+                    .foregroundStyle(selected ? .white.opacity(0.85) : .white.opacity(0.45))
+            }
+            .foregroundStyle(.white)
+            .frame(minWidth: 56)
+            .padding(.horizontal, 6)
+            .frame(height: 52)
+            .background {
+                if selected {
+                    shape.fill(Theme.brand)
+                } else {
+                    shape.fill(.white.opacity(0.08))
+                }
+            }
+            .overlay { shape.strokeBorder(.white.opacity(selected ? 0.4 : 0.14), lineWidth: 1) }
+            .shadow(color: Theme.u.opacity(selected ? 0.6 : 0), radius: 12, y: 3)
+            .scaleEffect(selected ? 1.06 : 1)
+            .animation(.spring(response: 0.3, dampingFraction: 0.7), value: selected)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("\(title.localized), \(count)")
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    /// The covers. A tap puts a game in the spotlight; tapping the spotlit one again opens its page.
+    private func shelf(wide: Bool) -> some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text((system?.name ?? "All games").localized).font(Theme.display(19))
+                    Text("\(games.count)").font(Theme.mono(13, weight: .semibold)).foregroundStyle(.secondary)
+                    Spacer(minLength: 0)
+                    organizeMenu
+                }
+                .lineLimit(1)
+                if !library.collections.isEmpty { collectionChips.padding(.horizontal, -20) }
+                if system == .wii && WiiNAND.canOpenMiiChannel { OpenMiiChannelButton(prominent: true) }
+                if games.isEmpty {
+                    Group {
+                        if !query.isEmpty {
+                            Text("No games match \"\(query)\".")
+                        } else if filter.collection != nil || filter.isNarrowing {
+                            Text("No games here yet. Add games to a collection from their long-press menu or their page.")
+                        } else {
+                            Text("No games for this system yet.")
+                        }
+                    }
+                    .foregroundStyle(.secondary)
+                }
+                coverShelf(wide: wide)
+            }
+            .padding(.horizontal, 20)
+            .padding(.top, 6)
+            .padding(.bottom, 40)
+        }
+        .softScrollEdges()
+        .scrollClipDisabled(false)
+    }
+
+    private func coverShelf(wide: Bool) -> some View {
+        let kind: ArtKind = system == nil ? .portrait : .box
+        let aspect = system?.boxAspect ?? ArtKind.portrait.aspectRatio()
+        let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
+        let columns = [GridItem(.adaptive(minimum: wide ? 92 : 100, maximum: 170), spacing: 14)]
+        let spot = focusedGame?.id
+        return LazyVGrid(columns: columns, alignment: .leading, spacing: 16) {
+            ForEach(games) { game in
+                let lit = game.id == spot
+                Button {
+                    if lit { app.selectedGame = game } else { withAnimation(.snappy(duration: 0.3)) { focusedID = game.id } }
+                } label: {
+                    GameArtwork(game: game, showsTitle: system != nil && !hideNames, art: kind, isMixedGrid: system == nil)
+                        .aspectRatio(aspect, contentMode: .fit)
+                        .clipShape(shape)
+                        .overlay { shape.strokeBorder(.white.opacity(lit ? 0 : 0.12), lineWidth: 0.5) }
+                        .focusRing(lit, cornerRadius: 12, scale: 1.05, lineWidth: 3)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("\(game.displayTitle), \(game.system.name)")
+                .accessibilityHint(lit ? "Opens the game" : "Shows the game in the spotlight")
+                .task(id: kind) { if system == nil { library.prepareGridArt(for: game, preferring: kind) } }
+                .contextMenu {
+                    ChangeArtworkButton(game: game, slot: kind)
+                    Button { library.toggleFavorite(game) } label: {
+                        Label(game.isFavorite ? "Remove favorite" : "Favorite", systemImage: "star")
+                    }
+                    CollectionMenu(game: game) { naming = .create(adding: game.id) }
+                    Button { renaming = game } label: { Label("Rename", systemImage: "pencil") }
+                    Button { changingSystem = game } label: {
+                        Label("Change system", systemImage: "arrow.left.arrow.right")
+                    }
+                    Button(role: .destructive) { library.delete(game) } label: { Label("Delete", systemImage: "trash") }
+                }
+            }
+        }
     }
 
     // MARK: Sections
@@ -216,171 +434,6 @@ struct HomeView: View {
         .glassCard(cornerRadius: 28)
         .padding(.horizontal, 20)
         .padding(.top, 8)
-    }
-
-    /// The top of the library (upright): a greeting by time of day over the library's size, in place of a plain title.
-    private var greeting: some View {
-        let hour = Calendar.current.component(.hour, from: .now)
-        let hello = hour < 5 ? "Late night session" : hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening"
-        return VStack(alignment: .leading, spacing: 3) {
-            Text(hello.localized)
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(Theme.brand)
-            Text("Ready to play?")
-                .font(Theme.display(30))
-        }
-        .accessibilityElement(children: .combine)
-        .accessibilityAddTraits(.isHeader)
-    }
-
-    /// Upright: the most recent game as one big Continue card with its own Play button, and the next few as a strip
-    /// of small tiles under it (each opens its game).
-    @ViewBuilder
-    private func continueHero(width: CGFloat) -> some View {
-        let picks = library.quickPlayGames(in: system)
-        if let first = picks.first {
-            let cardWidth = max(200, width - 40)
-            let cardHeight = min(320, cardWidth * 0.62)
-            VStack(alignment: .leading, spacing: 14) {
-                sectionLabel(first.lastPlayedAt == nil ? "Quick play" : "Continue")
-                heroCard(first, width: cardWidth, height: cardHeight)
-                    .padding(.horizontal, 20)
-                let rest = Array(picks.dropFirst())
-                if !rest.isEmpty {
-                    ScrollView(.horizontal) {
-                        HStack(alignment: .top, spacing: 12) {
-                            ForEach(rest) { game in recentTile(game) }
-                        }
-                        .padding(.horizontal, 20)
-                    }
-                    .scrollIndicators(.hidden)
-                    .scrollClipDisabled()
-                }
-            }
-            .accessibilityIdentifier("quickPlayShelf")
-        }
-    }
-
-    private func heroCard(_ game: Game, width: CGFloat, height: CGFloat) -> some View {
-        let shape = RoundedRectangle(cornerRadius: 22, style: .continuous)
-        return Button { app.selectedGame = game } label: {
-            ZStack(alignment: .bottomLeading) {
-                GameArtwork(game: game, showsTitle: false, art: .wide, isMixedGrid: true)
-                    .frame(width: width, height: height)
-                    .clipped()
-                LinearGradient(colors: [.clear, .black.opacity(0.35), .black.opacity(0.88)], startPoint: .center, endPoint: .bottom)
-                HStack(alignment: .bottom, spacing: 12) {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(game.system.name.uppercased())
-                            .font(.system(size: 11, weight: .heavy)).tracking(1.4)
-                            .foregroundStyle(Theme.v)
-                        Text(game.displayTitle)
-                            .font(Theme.display(22))
-                            .foregroundStyle(.white)
-                            .lineLimit(2)
-                        if let played = game.lastPlayedAt {
-                            Text(played, format: .relative(presentation: .named))
-                                .font(.caption.weight(.semibold))
-                                .foregroundStyle(.white.opacity(0.7))
-                        }
-                    }
-                    Spacer(minLength: 0)
-                    Image(systemName: "play.fill")
-                        .font(.system(size: 20, weight: .black))
-                        .foregroundStyle(.white)
-                        .frame(width: 56, height: 56)
-                        .background(Theme.brand, in: Circle())
-                        .shadow(color: Theme.u.opacity(0.7), radius: 14, y: 4)
-                        .accessibilityHidden(true)
-                }
-                .padding(16)
-            }
-            .frame(width: width, height: height)
-            .clipShape(shape)
-            .overlay { shape.strokeBorder(LinearGradient(colors: [.white.opacity(0.35), .white.opacity(0.05)],
-                                                         startPoint: .top, endPoint: .bottom), lineWidth: 1) }
-            .shadow(color: Theme.violet.opacity(0.45), radius: 26, y: 12)
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel("\(game.displayTitle), \(game.system.name)")
-        .accessibilityHint("Opens the game")
-        .contextMenu { ChangeArtworkButton(game: game, slot: .wide) }
-        .task { library.prepareGridArt(for: game, preferring: .wide) }
-    }
-
-    private func recentTile(_ game: Game) -> some View {
-        let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
-        return Button { app.selectedGame = game } label: {
-            VStack(alignment: .leading, spacing: 6) {
-                GameArtwork(game: game, showsTitle: false, art: .wide, isMixedGrid: true)
-                    .frame(width: 150, height: 150 / ArtKind.wide.aspectRatio())
-                    .clipShape(shape)
-                    .overlay { shape.strokeBorder(.white.opacity(0.14), lineWidth: 0.5) }
-                Text(game.displayTitle)
-                    .font(.caption.weight(.semibold))
-                    .lineLimit(1)
-                    .frame(width: 150, alignment: .leading)
-            }
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel("\(game.displayTitle), \(game.system.name)")
-        .contextMenu { ChangeArtworkButton(game: game, slot: .wide) }
-        .task { library.prepareGridArt(for: game, preferring: .wide) }
-    }
-
-    /// A section title: small tracked capitals in the brand gradient, a count, and a hairline running to the edge.
-    private func sectionLabel(_ title: String, _ count: String? = nil) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Text(title.localized.uppercased())
-                .font(.system(size: 13, weight: .heavy)).tracking(1.8)
-                .foregroundStyle(Theme.brand)
-            if let count { Text(count).font(Theme.mono(13, weight: .semibold)).foregroundStyle(.secondary) }
-            LinearGradient(colors: [.white.opacity(0.22), .clear], startPoint: .leading, endPoint: .trailing)
-                .frame(height: 1)
-                .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 4 }
-        }
-        .lineLimit(1)
-        .padding(.horizontal, 20)
-        .accessibilityAddTraits(.isHeader)
-    }
-
-    /// Upright: the consoles as tabs with their game counts and a gradient bar under the selected one.
-    private var systemTabs: some View {
-        let counts = Dictionary(grouping: library.games, by: \.system).mapValues(\.count)
-        return ScrollView(.horizontal) {
-            HStack(spacing: 20) {
-                tab("All", count: library.games.count, selected: system == nil) { system = nil }
-                ForEach(library.systemsInLibrary) { item in
-                    tab(item.tag, count: counts[item] ?? 0, selected: system == item) { system = item }
-                }
-            }
-            .padding(.horizontal, 20)
-        }
-        .scrollIndicators(.hidden)
-    }
-
-    private func tab(_ title: String, count: Int, selected: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            VStack(spacing: 7) {
-                HStack(alignment: .firstTextBaseline, spacing: 4) {
-                    Text(title.localized)
-                        .font(.system(size: 15, weight: selected ? .heavy : .semibold))
-                        .foregroundStyle(selected ? .white : .white.opacity(0.6))
-                    Text("\(count)")
-                        .font(Theme.mono(11, weight: .bold))
-                        .foregroundStyle(selected ? AnyShapeStyle(Theme.brand) : AnyShapeStyle(.white.opacity(0.35)))
-                }
-                Capsule()
-                    .fill(selected ? AnyShapeStyle(Theme.brand) : AnyShapeStyle(.clear))
-                    .frame(height: 3)
-                    .shadow(color: Theme.u.opacity(selected ? 0.8 : 0), radius: 6)
-            }
-            .fixedSize()
-            .contentShape(Rectangle())
-            .animation(.snappy(duration: 0.2), value: selected)
-        }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
     @ViewBuilder
@@ -454,7 +507,7 @@ struct HomeView: View {
                         .foregroundStyle(Theme.brand)
                         .opacity(current ? 1 : 0)
                     Text(game.displayTitle)
-                        .font(.system(.caption, design: .default, weight: .bold))
+                        .font(.system(.caption, design: .rounded, weight: .bold))
                         .lineLimit(1)
                     Text(game.system.tag)
                         .font(.caption2.weight(.semibold))
@@ -497,11 +550,11 @@ struct HomeView: View {
                 }
             } else {
                 HStack {
-                    sectionLabel("Your games", "\(library.games.count)")
+                    header("Your games", subtitle)
+                    Spacer(minLength: 0)
                     organizeMenu.padding(.trailing, 20)
                 }
-                .accessibilityHint(subtitle)
-                systemTabs
+                systemChips
                 if !library.collections.isEmpty { collectionChips }
             }
             // The Wii's Mii Channel, from the player's own imported NAND (Settings › System files › Wii).
@@ -530,42 +583,31 @@ struct HomeView: View {
     private var gameGrid: some View {
         let art = gridArt
         let mixed = system == nil
-        let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
         let columns = [GridItem(.adaptive(minimum: art.minWidth, maximum: art.kind == .wide ? 320 : 230), spacing: 14)]
         return LazyVGrid(columns: columns, alignment: .leading, spacing: 14) {
             ForEach(games) { game in
                 Button { app.selectedGame = game } label: {
-                    // The name sits on the cover over a dark fade, and the console rides in a small badge in the corner.
-                    ZStack(alignment: .bottomLeading) {
+                    VStack(alignment: .leading, spacing: 6) {
                         GameArtwork(game: game, showsTitle: !mixed && !hideNames, art: art.kind, isMixedGrid: mixed)
                             .aspectRatio(art.aspect, contentMode: .fit)
+                            .clipShape(shape)
+                            .overlay { if mixed { shape.strokeBorder(.white.opacity(0.12), lineWidth: 0.5) } }
                         if mixed && !hideNames {
-                            LinearGradient(colors: [.clear, .black.opacity(0.82)], startPoint: .center, endPoint: .bottom)
-                                .allowsHitTesting(false)
-                            Text(game.displayTitle)
-                                .font(.system(.caption, weight: .bold))
-                                .foregroundStyle(.white)
-                                .lineLimit(2)
-                                .multilineTextAlignment(.leading)
-                                .shadow(color: .black.opacity(0.6), radius: 3)
-                                .padding(.horizontal, 9).padding(.bottom, 8)
+                            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                                Text(game.displayTitle)
+                                    .font(.system(.caption, design: .rounded, weight: .semibold))
+                                    .lineLimit(2, reservesSpace: true)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                Text(game.system.tag)
+                                    .font(.caption2.weight(.semibold))
+                                    .foregroundStyle(.secondary)
+                                    .fixedSize()
+                            }
+                            .multilineTextAlignment(.leading)
+                            .padding(.horizontal, 2)
                         }
                     }
-                    .overlay(alignment: .topLeading) {
-                        if mixed {
-                            Text(game.system.tag)
-                                .font(Theme.mono(9.5, weight: .heavy))
-                                .foregroundStyle(.white)
-                                .padding(.horizontal, 6).frame(height: 18)
-                                .background(.black.opacity(0.55), in: Capsule())
-                                .overlay { Capsule().strokeBorder(.white.opacity(0.18), lineWidth: 0.5) }
-                                .padding(7)
-                        }
-                    }
-                    .clipShape(shape)
-                    .overlay { shape.strokeBorder(LinearGradient(colors: [.white.opacity(0.28), .white.opacity(0.04)],
-                                                                 startPoint: .top, endPoint: .bottom), lineWidth: 0.8) }
-                    .shadow(color: .black.opacity(0.4), radius: 8, y: 4)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -686,11 +728,10 @@ struct HomeView: View {
                 .padding(.horizontal, 14)
                 .frame(height: 34)
                 .background {
-                    let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
                     if selected {
-                        shape.fill(Theme.brand)
+                        Capsule().fill(Theme.brand)
                     } else {
-                        shape.fill(.white.opacity(0.07)).overlay { shape.strokeBorder(.white.opacity(0.16), lineWidth: 0.8) }
+                        Capsule().fill(.white.opacity(0.12))
                     }
                 }
         }
@@ -707,5 +748,37 @@ private extension View {
         } else {
             self
         }
+    }
+}
+
+/// Behind the library: the spotlit game's own artwork, blurred into a wash of its colours and tinted toward the
+/// brand's violet and blue, so the whole screen takes on the game you're looking at. Still (no animation): it only
+/// changes, with a cross-fade, when another game is picked.
+struct SpotlightBackdrop: View {
+    let game: Game?
+
+    var body: some View {
+        ZStack {
+            Theme.graphite
+            if let game {
+                GameArtwork(game: game, showsTitle: false, art: .wide, isMixedGrid: true)
+                    .aspectRatio(contentMode: .fill)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .scaleEffect(1.4)
+                    .blur(radius: 46)
+                    .saturation(1.35)
+                    .opacity(0.6)
+                    .id(game.id)
+                    .transition(.opacity)
+            }
+            LinearGradient(colors: [Theme.violet.opacity(0.42), Theme.u.opacity(0.2), Theme.graphite.opacity(0.88), Theme.graphite],
+                           startPoint: .topLeading, endPoint: .bottom)
+        }
+        .clipped()
+        .drawingGroup()
+        .ignoresSafeArea()
+        .animation(.easeInOut(duration: 0.5), value: game?.id)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 }
