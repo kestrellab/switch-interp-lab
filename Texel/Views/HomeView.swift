@@ -33,6 +33,9 @@ struct HomeView: View {
     @State private var carouselID: UUID?
     /// The carousel's width, for centring the front card in landscape.
     @State private var carouselWidth: CGFloat = 0
+    /// How far the carousel has scrolled, in cards (1.5 is halfway from the second to the third), so the backdrop
+    /// blends from one game's colours to the next as the finger moves rather than switching when a card settles.
+    @State private var carouselProgress: Double = 0
 
     /// The carousel's games: the recent ones, with a game picked on the shelf added in front when it isn't one of them.
     private var spotlightGames: [Game] {
@@ -81,7 +84,7 @@ struct HomeView: View {
                     }
                 }
             }
-            .background { SpotlightBackdrop(game: focusedGame) }
+            .background { SpotlightBackdrop(games: spotlightGames, progress: carouselProgress, fallback: focusedGame) }
             .toolbarBackground(.hidden, for: .navigationBar)
             // The title lives in the page, not the bar: with four buttons the bar has no room for it once it collapses.
             .navigationTitle("")
@@ -267,6 +270,10 @@ struct HomeView: View {
             // Landscape: the front card sits in the middle, with room for its neighbours either side.
             .contentMargins(.horizontal, wide ? max(20, (carouselWidth - wideCardWidth) / 2) : 0, for: .scrollContent)
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { carouselWidth = $0 }
+            .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.x + $0.contentInsets.leading } action: { _, x in
+                let step = wide ? wideCardWidth + Self.wideGap : max(carouselWidth, 1)
+                carouselProgress = max(0, Double(x / step))
+            }
             .scrollTargetBehavior(.viewAligned(limitBehavior: .alwaysByOne))
             .scrollPosition(id: $carouselID, anchor: wide ? .center : nil)
             // Only as tall as a page: otherwise it shares the screen's height with the shelf and leaves a gap above.
@@ -1012,31 +1019,52 @@ private extension View {
 /// brand's violet and blue, so the whole screen takes on the game you're looking at. Still (no animation): it only
 /// changes, with a cross-fade, when another game is picked.
 struct SpotlightBackdrop: View {
-    let game: Game?
+    /// The carousel's games, in order, and how far it has scrolled through them.
+    let games: [Game]
+    let progress: Double
+    /// Shown when the carousel is empty.
+    let fallback: Game?
 
     var body: some View {
+        let lower = games.isEmpty ? 0 : min(Int(progress.rounded(.down)), games.count - 1)
+        let blend = games.isEmpty ? 0 : min(max(progress - Double(lower), 0), 1)
+        let first = games.isEmpty ? fallback : games[lower]
+        let next = lower + 1 < games.count ? games[lower + 1] : nil
         ZStack {
             Theme.graphite
-            if let game {
-                GameArtwork(game: game, showsTitle: false, art: .wide, isMixedGrid: true)
-                    .aspectRatio(contentMode: .fill)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .scaleEffect(1.4)
-                    .blur(radius: 46)
-                    .saturation(1.35)
-                    .opacity(0.6)
-                    .id(game.id)
-                    .transition(.opacity)
+            // The game in front, with the next one fading in over it as it slides toward the middle.
+            ZStack {
+                if let first { layer(first) }
+                if let next, blend > 0.001 { layer(next).opacity(blend) }
             }
+            .opacity(0.6)
             LinearGradient(colors: [Theme.violet.opacity(0.42), Theme.u.opacity(0.2), Theme.graphite.opacity(0.88), Theme.graphite],
                            startPoint: .topLeading, endPoint: .bottom)
         }
         .clipped()
-        .drawingGroup()
         .ignoresSafeArea()
-        .animation(.easeInOut(duration: 0.5), value: game?.id)
+        // Only jumps (a console picked, a game chosen off the shelf) animate; scrolling sets the blend directly.
+        .animation(.easeInOut(duration: 0.8), value: first?.id)
         .allowsHitTesting(false)
         .accessibilityHidden(true)
+    }
+
+    /// One game's artwork as a soft wash of its colours. Drawn small and blurred there, then stretched: the same
+    /// look as a big blur for a fraction of the work, as it redraws while the carousel scrolls.
+    private func layer(_ game: Game) -> some View {
+        GeometryReader { geo in
+            GameArtwork(game: game, showsTitle: false, art: .wide, isMixedGrid: true)
+                .aspectRatio(contentMode: .fill)
+                .frame(width: 96, height: 72)
+                .clipped()
+                .blur(radius: 9, opaque: true)
+                .saturation(1.35)
+                .drawingGroup()
+                .scaleEffect(max(geo.size.width / 96, geo.size.height / 72) * 1.2)
+                .position(x: geo.size.width / 2, y: geo.size.height / 2)
+        }
+        .id(game.id)
+        .transition(.opacity)
     }
 }
 
