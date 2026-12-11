@@ -61,7 +61,7 @@ struct StyledGameTile: View {
         case .plain:
             art(radius: 12)
                 .overlay { shape(12).strokeBorder(.white.opacity(lit ? 0 : 0.12), lineWidth: 0.5) }
-                .shadow(color: .black.opacity(0.35), radius: 6, y: 4)
+                .background { lift(12, opacity: 0.35, radius: 6, y: 4) }
                 .focusRing(lit, cornerRadius: 12, scale: 1.05, lineWidth: 3)
         case .card:
             VStack(alignment: .leading, spacing: 6) {
@@ -74,17 +74,17 @@ struct StyledGameTile: View {
             .background {
                 shape(15)
                     .fill(LinearGradient(colors: [Color(white: 0.16), Color(white: 0.07)], startPoint: .top, endPoint: .bottom))
+                    .shadow(color: .black.opacity(0.55), radius: 11, y: 9)
                     .overlay { shape(15).fill(accent.opacity(0.06)) }
                     .overlay { shape(15).strokeBorder(LinearGradient(colors: [.white.opacity(0.18), .clear], startPoint: .top, endPoint: .center), lineWidth: 1) }
             }
-            .shadow(color: .black.opacity(0.55), radius: 11, y: 9)
             .focusRing(lit, cornerRadius: 15, scale: 1.05, lineWidth: 3)
         case .glow:
             VStack(alignment: .leading, spacing: 7) {
                 art(radius: 12)
                     .overlay { shape(12).strokeBorder(.white.opacity(0.35), lineWidth: 1) }
+                    .background { lift(12, opacity: 0.5, radius: 5, y: 3) }
                     .background { glow }
-                    .shadow(color: .black.opacity(0.5), radius: 5, y: 3)
                     .focusRing(lit, cornerRadius: 12, scale: 1.05, lineWidth: 3)
                 names
             }
@@ -105,7 +105,7 @@ struct StyledGameTile: View {
                                                               .init(color: .black.opacity(0.55), location: 1)],
                                                       startPoint: .topLeading, endPoint: .bottomTrailing))
                     }
-                    .shadow(color: .black.opacity(0.65), radius: 11, y: 10)
+                    .background { lift(14, opacity: 0.65, radius: 11, y: 10) }
                     .focusRing(lit, cornerRadius: 14, scale: 1.05, lineWidth: 3)
                 names.padding(.horizontal, 2)
             }
@@ -113,7 +113,7 @@ struct StyledGameTile: View {
             VStack(alignment: .leading, spacing: 7) {
                 art(radius: 12)
                     .overlay { shape(12).strokeBorder(.white.opacity(0.16), lineWidth: 1) }
-                    .shadow(color: .black.opacity(0.8), radius: 8, y: 8)
+                    .background { lift(12, opacity: 0.8, radius: 8, y: 8) }
                     .focusRing(lit, cornerRadius: 12, scale: 1.05, lineWidth: 3)
                 names
             }
@@ -121,6 +121,12 @@ struct StyledGameTile: View {
     }
 
     private func shape(_ radius: CGFloat) -> RoundedRectangle { RoundedRectangle(cornerRadius: radius, style: .continuous) }
+
+    /// A shadow cast by a plain rounded shape behind the tile. A shadow on the picture itself is worked out from its
+    /// pixels each time it moves; a shape's is cheap, so scrolling the grid stays smooth.
+    private func lift(_ radius: CGFloat, opacity: Double, radius blur: CGFloat, y: CGFloat) -> some View {
+        shape(radius).fill(Color.black).shadow(color: .black.opacity(opacity), radius: blur, y: y)
+    }
 
     private func art(radius: CGFloat) -> some View {
         GameArtwork(game: game, showsTitle: titleOnArt && !style.namesBelow, art: kind, isMixedGrid: mixed)

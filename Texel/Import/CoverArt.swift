@@ -83,8 +83,23 @@ enum CoverFiles {
         var image = UIImage(contentsOfFile: url(for: game.id, kind: kind).path)
         if image == nil, kind == .box { image = UIImage(contentsOfFile: legacyURL(for: game.id).path) }
         guard let image else { return nil }
-        cache.setObject(image, forKey: key)
-        return image
+        let ready = decoded(image)
+        cache.setObject(ready, forKey: key)
+        return ready
+    }
+
+    /// The picture decoded once, here, rather than each time it's first drawn (a card sliding into view, a tile
+    /// scrolling in), which stalls a frame. Very large art (SteamGridDB heroes reach 3840 pixels) is kept at
+    /// 2048 pixels on its long side: more than any screen draws it at, a quarter of the memory and drawing work.
+    private static func decoded(_ image: UIImage) -> UIImage {
+        let pixels = CGSize(width: image.size.width * image.scale, height: image.size.height * image.scale)
+        let longest = max(pixels.width, pixels.height)
+        if longest > 2048 {
+            let factor = 2048 / longest
+            let size = CGSize(width: (pixels.width * factor).rounded(), height: (pixels.height * factor).rounded())
+            if let small = image.preparingThumbnail(of: size) { return small }
+        }
+        return image.preparingForDisplay() ?? image
     }
 
     /// Honor the chosen slot, then compare the proportions of actual covers.

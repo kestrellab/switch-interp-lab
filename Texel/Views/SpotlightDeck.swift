@@ -76,6 +76,18 @@ struct SpotlightDeck: View, Animatable {
                                                          startPoint: .top, endPoint: .bottom), lineWidth: 1) }
     }
 
+    /// A shadow cast by a plain rounded shape behind a card: cheap to redraw as the card moves, unlike a shadow
+    /// worked out from the picture's own pixels every frame.
+    private func lift(_ radius: CGFloat, opacity: Double, radius blur: CGFloat, y: CGFloat) -> some View {
+        RoundedRectangle(cornerRadius: radius, style: .continuous).fill(Color.black)
+            .shadow(color: .black.opacity(opacity), radius: blur, y: y)
+    }
+
+    /// Darkens a card further back: a black layer's opacity, cheaper per frame than a brightness filter.
+    private func dimmer(_ radius: CGFloat) -> some View {
+        RoundedRectangle(cornerRadius: radius, style: .continuous).fill(Color.black).allowsHitTesting(false)
+    }
+
     private func lerp(_ a: CGFloat, _ b: CGFloat, _ t: CGFloat) -> CGFloat { a + (b - a) * t }
 
     // MARK: Book stacks
@@ -94,8 +106,8 @@ struct SpotlightDeck: View, Animatable {
             ForEach(Array(games.enumerated()).filter { abs(Double($0.offset) - position) < 4.2 }, id: \.element.id) { index, game in
                 let t = stackPlace(Double(index) - position, x0: x0, y0: y0, rx: rx, small: small)
                 art(game, w, h)
-                    .shadow(color: .black.opacity(0.5), radius: 14, y: 10)
-                    .brightness(t.dim)
+                    .overlay { dimmer(16).opacity(-t.dim) }
+                    .background { lift(16, opacity: 0.5, radius: 14, y: 10) }
                     .scaleEffect(t.scale, anchor: .topLeading)
                     .rotation3DEffect(.degrees(t.angle), axis: (x: 0, y: 1, z: 0), anchor: .leading, perspective: 0.5)
                     .offset(x: t.x, y: t.y)
@@ -167,9 +179,9 @@ struct SpotlightDeck: View, Animatable {
                             .padding(-4)
                             .opacity(near)
                     }
-                    .shadow(color: .black.opacity(0.45), radius: 8, y: 5)
+                    .overlay { dimmer(12).opacity((1 - near) * 0.12) }
+                    .background { lift(12, opacity: 0.45, radius: 8, y: 5) }
                     .scaleEffect(1 + 0.1 * near, anchor: .bottomLeading)
-                    .brightness(-(1 - near) * 0.12)
                     .offset(x: stripX + CGFloat(d) * (tw + gap), y: stripY)
                     // Games already passed slide out to the left and fade.
                     .opacity(d < -0.4 ? max(0, 1 + (d + 0.4) * 2.5) : 1)
@@ -202,7 +214,7 @@ struct SpotlightDeck: View, Animatable {
                 let e = Double((w - spine) / (openWidth - spine))
                 ZStack(alignment: .topLeading) {
                     art(game, w, h)
-                        .brightness(-(1 - e) * 0.3)
+                        .overlay { dimmer(16).opacity((1 - e) * 0.4) }
                     LinearGradient(stops: [.init(color: .clear, location: 0.3), .init(color: .black.opacity(0.9), location: 0.62)],
                                    startPoint: .leading, endPoint: .trailing)
                         .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
@@ -215,7 +227,7 @@ struct SpotlightDeck: View, Animatable {
                         .frame(width: h - 28, alignment: .leading)
                         .rotationEffect(.degrees(-90))
                         .frame(width: spine, height: h)
-                        .shadow(color: .black.opacity(0.7), radius: 3)
+                        .foregroundStyle(.white)
                         .opacity(max(0, 1 - e * 2.5))
                         .allowsHitTesting(false)
                     if e > 0.4 {
@@ -227,7 +239,7 @@ struct SpotlightDeck: View, Animatable {
                     }
                 }
                 .frame(width: w, height: h)
-                .shadow(color: .black.opacity(0.5), radius: 12, y: 8)
+                .background { lift(16, opacity: 0.5, radius: 12, y: 8) }
                 .offset(x: xs[index] + shift, y: 4)
                 .zIndex(e)
                 .onTapGesture { index == current ? open(game) : select(index) }
