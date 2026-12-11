@@ -31,6 +31,8 @@ struct HomeView: View {
     @State private var focusedID: UUID?
     /// The page the spotlight carousel shows (follows swipes; set with the shelf).
     @State private var carouselID: UUID?
+    /// The carousel's width, for centring the front card in landscape.
+    @State private var carouselWidth: CGFloat = 0
 
     /// The carousel's games: the recent ones, with a game picked on the shelf added in front when it isn't one of them.
     private var spotlightGames: [Game] {
@@ -229,22 +231,39 @@ struct HomeView: View {
             .accessibilityAddTraits(.isHeader)
 
             ScrollView(.horizontal) {
-                LazyHStack(alignment: .bottom, spacing: 0) {
+                LazyHStack(alignment: .center, spacing: wide ? Self.wideGap : 0) {
                     ForEach(picks) { game in
-                        stage(game, wide: wide)
-                            // Upright: one game per page. Landscape: the front game takes three fifths of the row and
-                            // the next one waits beside it.
-                            .containerRelativeFrame(.horizontal, count: wide ? 3 : 1, span: wide ? 2 : 1, spacing: 0)
-                            .scrollTransition(.interactive, axis: .horizontal) { content, phase in
-                                content
-                                    .opacity(phase.isIdentity ? 1 : (wide ? 0.5 : 0.25))
-                                    .scaleEffect(phase.isIdentity || reduceMotion ? 1 : 0.94)
-                                    .offset(x: reduceMotion ? 0 : phase.value * -36)
-                            }
+                        if wide {
+                            // Landscape: a centred card with its neighbours either side, turned away in depth like
+                            // cards on a shelf; only the front one carries buttons.
+                            wideStage(game, front: game.id == current)
+                                .frame(width: wideCardWidth)
+                                .scrollTransition(.interactive, axis: .horizontal) { content, phase in
+                                    let v = phase.value, d = min(abs(v), 1)
+                                    return content
+                                        .scaleEffect(reduceMotion ? 1 : 1 - d * 0.1)
+                                        .rotation3DEffect(.degrees(reduceMotion ? 0 : -v * 32), axis: (x: 0, y: 1, z: 0),
+                                                          anchor: v < 0 ? .trailing : .leading, perspective: 0.55)
+                                        .brightness(-d * 0.18)
+                                        .opacity(1 - d * 0.3)
+                                }
+                        } else {
+                            tallStage(game)
+                                .containerRelativeFrame(.horizontal)
+                                .scrollTransition(.interactive, axis: .horizontal) { content, phase in
+                                    content
+                                        .opacity(phase.isIdentity ? 1 : 0.25)
+                                        .scaleEffect(phase.isIdentity || reduceMotion ? 1 : 0.94)
+                                        .offset(x: reduceMotion ? 0 : phase.value * -36)
+                                }
+                        }
                     }
                 }
                 .scrollTargetLayout()
             }
+            // Landscape: the front card sits in the middle, with room for its neighbours either side.
+            .contentMargins(.horizontal, wide ? max(20, (carouselWidth - wideCardWidth) / 2) : 0, for: .scrollContent)
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { carouselWidth = $0 }
             .scrollTargetBehavior(.viewAligned(limitBehavior: .alwaysByOne))
             .scrollPosition(id: $carouselID)
             // Only as tall as a page: otherwise it shares the screen's height with the shelf and leaves a gap above.
@@ -278,21 +297,24 @@ struct HomeView: View {
         .accessibilityHidden(true)
     }
 
-    @ViewBuilder
-    private func stage(_ game: Game, wide: Bool) -> some View {
-        if wide { wideStage(game) } else { tallStage(game) }
+    private static let wideGap: CGFloat = 26
+
+    /// Half the row, so a good part of each neighbour shows, and never so big the card fills a tablet.
+    private var wideCardWidth: CGFloat {
+        guard carouselWidth > 0 else { return 460 }
+        return min(max(carouselWidth * 0.5, 340), 620)
     }
 
-    /// Landscape: the game's wide artwork as one big card, with the console, title, facts and the buttons laid over
-    /// its lower edge.
-    private func wideStage(_ game: Game) -> some View {
+    /// Landscape: the game's wide artwork as one card, with the console, title, facts and (on the front card) the
+    /// buttons laid over its lower edge.
+    private func wideStage(_ game: Game, front: Bool) -> some View {
         let shape = RoundedRectangle(cornerRadius: 22, style: .continuous)
         return ZStack(alignment: .bottomLeading) {
             Button { app.selectedGame = game } label: {
                 GameArtwork(game: game, showsTitle: false, art: .wide, isMixedGrid: true)
                     .aspectRatio(ArtKind.wide.aspectRatio(), contentMode: .fill)
                     .frame(maxWidth: .infinity)
-                    .aspectRatio(ArtKind.wide.aspectRatio() * 0.92, contentMode: .fit)
+                    .aspectRatio(ArtKind.wide.aspectRatio(), contentMode: .fit)
                     .clipped()
             }
             .buttonStyle(.plain)
@@ -306,7 +328,7 @@ struct HomeView: View {
                         .font(.system(size: 11, weight: .heavy, design: .rounded)).tracking(1.4)
                         .foregroundStyle(Theme.v)
                     Text(game.displayTitle)
-                        .font(Theme.display(22))
+                        .font(Theme.display(20))
                         .lineLimit(2)
                         .minimumScaleFactor(0.75)
                         .shadow(color: .black.opacity(0.5), radius: 6, y: 2)
@@ -321,6 +343,10 @@ struct HomeView: View {
                     }
                     .sensoryFeedback(.impact(weight: .light), trigger: game.isFavorite)
                 }
+                .opacity(front ? 1 : 0)
+                .scaleEffect(front ? 1 : 0.9, anchor: .bottomTrailing)
+                .allowsHitTesting(front)
+                .animation(.smooth(duration: 0.25), value: front)
             }
             .padding(16)
         }
