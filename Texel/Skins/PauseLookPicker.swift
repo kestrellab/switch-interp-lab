@@ -63,7 +63,7 @@ struct PauseLookPicker: View {
         return Button { Self.setDisplay(value, system: system, skins: skins) } label: {
             HStack(spacing: 7) {
                 Image(systemName: symbol).font(.system(size: 14, weight: .semibold))
-                Text(title.localized).font(.system(.subheadline, design: .serif, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.8)
+                Text(title.localized).font(.system(.subheadline, design: .default, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.8)
             }
             .foregroundStyle(selected ? Theme.v : .white.opacity(0.75))
             .frame(maxWidth: .infinity, minHeight: 44)

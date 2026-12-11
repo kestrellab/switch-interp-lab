@@ -80,7 +80,7 @@ private struct TranslatedBlock: View {
         let ink: Color = matte.isLight ? Color(white: 0.08) : .white
         let shape = RoundedRectangle(cornerRadius: min(8, size * 0.32), style: .continuous)
         Text(verbatim: line.text)
-            .font(.system(size: size, weight: .semibold, design: .serif))
+            .font(.system(size: size, weight: .semibold, design: .default))
             .tracking(-0.1)
             .lineSpacing(size * 0.06)
             .foregroundStyle(ink)

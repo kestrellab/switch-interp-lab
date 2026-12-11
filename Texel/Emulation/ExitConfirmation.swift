@@ -46,7 +46,7 @@ struct ExitConfirmationCard: View {
                 VStack(alignment: .leading, spacing: 14) {
                     HStack(spacing: 10) {
                         Image(systemName: "xmark.circle.fill").font(.title2).foregroundStyle(Theme.rose)
-                        Text("Exit game?").font(.system(.title3, design: .serif, weight: .bold))
+                        Text("Exit game?").font(.system(.title3, design: .default, weight: .bold))
                     }
                     Text(String(format: "%@ closes. Progress since your last save will be lost.".localized, gameTitle))
                         .font(.subheadline).foregroundStyle(.white.opacity(0.75))
@@ -81,7 +81,7 @@ struct ExitConfirmationCard: View {
                     Text(glyph).font(.system(size: 11, weight: .bold, design: .default))
                         .frame(width: 20, height: 20).background(.white.opacity(0.14), in: Circle())
                 }
-                Text(title.localized).font(.system(.subheadline, design: .serif, weight: .semibold))
+                Text(title.localized).font(.system(.subheadline, design: .default, weight: .semibold))
             }
             .frame(maxWidth: .infinity, minHeight: 44)
             .foregroundStyle(selected ? .white : .white.opacity(0.75))

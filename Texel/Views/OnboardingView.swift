@@ -75,7 +75,7 @@ struct OnboardingView: View {
             .overlay(alignment: .topTrailing) {
                 if page < Page.allCases.count - 1 {
                     Button("Skip") { close(addGames: false) }
-                        .font(.system(big ? .title2 : .body, design: .serif).weight(.semibold))
+                        .font(.system(big ? .title2 : .body, design: .default).weight(.semibold))
                         .foregroundStyle(.white.opacity(0.8))
                         .padding(.horizontal, 16).frame(minHeight: 44)
                         .background(.white.opacity(0.1), in: Capsule())
@@ -167,7 +167,7 @@ struct OnboardingView: View {
                     primaryButton("Add games") { close(addGames: true) }
                         .accessibilityIdentifier("onboarding.addGames")
                     Button("Start playing") { close(addGames: false) }
-                        .font(.system(big ? .title2 : .headline, design: .serif).weight(.semibold))
+                        .font(.system(big ? .title2 : .headline, design: .default).weight(.semibold))
                         .foregroundStyle(.white.opacity(0.85))
                         .frame(minHeight: 44)
                         .accessibilityIdentifier("onboarding.done")
@@ -188,7 +188,7 @@ struct OnboardingView: View {
     private func primaryButton(_ title: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Text(title.localized)
-                .font(.system(big ? .title2 : .headline, design: .serif).weight(.semibold))
+                .font(.system(big ? .title2 : .headline, design: .default).weight(.semibold))
                 .foregroundStyle(.white)
                 .frame(maxWidth: big ? 520 : 420, minHeight: big ? 64 : 52)
                 .background(Theme.brand, in: Capsule())
@@ -336,7 +336,7 @@ struct OnboardingView: View {
                 .background(Theme.v.opacity(0.14), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 3) {
-                Text(title.localized).font(.system(big ? .title2 : .headline, design: .serif).weight(.semibold)).foregroundStyle(.white)
+                Text(title.localized).font(.system(big ? .title2 : .headline, design: .default).weight(.semibold)).foregroundStyle(.white)
                 Text(detail.localized).font(big ? .title3 : .subheadline).foregroundStyle(.white.opacity(0.72))
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -353,7 +353,7 @@ struct OnboardingView: View {
                 .background(Theme.brand, in: Circle())
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 3) {
-                Text(title.localized).font(.system(big ? .title2 : .headline, design: .serif).weight(.semibold)).foregroundStyle(.white)
+                Text(title.localized).font(.system(big ? .title2 : .headline, design: .default).weight(.semibold)).foregroundStyle(.white)
                 Text(detail.localized).font(big ? .title3 : .subheadline).foregroundStyle(.white.opacity(0.72))
                     .fixedSize(horizontal: false, vertical: true)
             }

@@ -123,7 +123,7 @@ struct WhatsNewSheet: View {
                     .frame(width: 34, height: 34)
                     .background(Theme.v.opacity(0.14), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                 Text(topic.title.localized)
-                    .font(.system(.headline, design: .serif))
+                    .font(.system(.headline, design: .default))
                     .foregroundStyle(.white)
             }
             .accessibilityAddTraits(.isHeader)
@@ -170,7 +170,7 @@ struct WhatsNewSheet: View {
             close()
         } label: {
             Text("Continue")
-                .font(.system(.headline, design: .serif))
+                .font(.system(.headline, design: .default))
                 .foregroundStyle(.white)
                 .frame(maxWidth: 420, minHeight: 52)
                 .background(Theme.brand, in: Capsule())
