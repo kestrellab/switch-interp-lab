@@ -500,8 +500,11 @@ enum LibretroHost {
     private static let vulkanPath = (Bundle.main.privateFrameworksPath ?? "") + "/MoltenVK.framework/MoltenVK"
 
     /// Call before `retro_set_environment` for each new game.
-    static func prepare(for kind: LibretroCore.Kind, overrides: [String: String] = [:], netplay: Bool = false) {
-        options = CoreOptions(presets: kind.optionDefaults.merging(overrides) { _, chosen in chosen }, netplay: netplay)
+    /// `exactOptions`: the presets are `overrides` alone, without Kestrel Lab's own defaults for the core (a game joining
+    /// a PC's room plays with the host's options and the core's defaults, as the PC does).
+    static func prepare(for kind: LibretroCore.Kind, overrides: [String: String] = [:], netplay: Bool = false, exactOptions: Bool = false) {
+        let presets = exactOptions ? overrides : kind.optionDefaults.merging(overrides) { _, chosen in chosen }
+        options = CoreOptions(presets: presets, netplay: netplay)
         self.kind = kind
         discs = nil
         lastCoreMessage = nil

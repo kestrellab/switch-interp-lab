@@ -1,0 +1,549 @@
+import CryptoKit
+import Foundation
+import Observation
+import SwiftUI
+import UIKit
+
+/// Playing with Kestrel Lab for Windows: hosting a room the PC joins with its code, or joining the PC's room. The
+/// session itself is `PCNetplaySession`; this is the part the screens and the game see. Main thread.
+@Observable
+final class PCNetplay {
+    static let shared = PCNetplay()
+
+    enum Stage: Equatable {
+        case idle
+        /// Asking the lobby for a room.
+        case opening
+        /// The room is open: its code is shown until the game starts.
+        case hosting
+        /// Waiting for the PC to say which game it plays.
+        case joining
+        /// Looking for that game in the library.
+        case checking
+        /// The game is opening.
+        case ready
+        case playing
+        case ended(String)
+    }
+
+    private(set) var stage = Stage.idle
+    private(set) var code: String?
+    private(set) var isHost = false
+    /// The game this room is for.
+    private(set) var gameID: UUID?
+    private(set) var title: String?
+    /// The session's latest news, and when.
+    private(set) var notice: (text: String, at: Date)?
+    private(set) var status: PCNetplaySession.Status?
+    /// The game a joined room plays: its page opens it (RootView, GameDetailView), or the game on screen restarts into
+    /// it (PlayerView).
+    var gameToOpen: UUID?
+
+    @ObservationIgnored weak var library: LibraryStore?
+    @ObservationIgnored private var session: PCNetplaySession?
+    /// The host's core options, which a joiner's game plays with.
+    @ObservationIgnored private var hostOptions: [String: String] = [:]
+    @ObservationIgnored private var statusTimer: Timer?
+    /// The game on screen is restarting into the room (PlayerView): its stop isn't the end of the room.
+    @ObservationIgnored private var restarting = false
+    @ObservationIgnored private var attempt = 0
+
+    private init() {}
+
+    var isActive: Bool {
+        switch stage {
+        case .idle, .ended: false
+        default: true
+        }
+    }
+
+    // MARK: Which games
+
+    /// Consoles whose core is built from the same source at the same revision, with the same patches, here
+    /// (Tools/build_core_classic.sh, build_core_mgba.sh, and build_core_extra.sh on the cores branches) and on the PC
+    /// (cores/build-core.sh, build-core-more.sh), and which the PC plays online (EmulatorSession.SupportsNetplay). A
+    /// save state from one loads on the other and both run the same frames. Left out: the PlayStation and DS (the PC runs
+    /// their recompilers, the phone their interpreters), the Atari 2600 (Stella at two revisions), the Atari 5200 (a
+    /// keypad patch only the phone has), MSX (a computer: keyboards aren't sent) and Pokémon mini (its BIOS may differ).
+    static let crossPlayCores: [GameSystem: LibretroCore.Kind] = [
+        .nes: .mesen, .snes: .mesens, .genesis: .clownmdemu,
+        .gb: .mgba, .gbc: .mgba, .gba: .mgba,
+        .sg1000: .gearsystem, .masterSystem: .gearsystem, .gameGear: .gearsystem,
+        .pcEngine: .pceFast, .ngp: .ngp, .wonderSwan: .wswan, .lynx: .handy, .virtualBoy: .vb, .atari7800: .prosystem,
+    ]
+
+    static func supports(_ game: Game, file: URL?) -> Bool {
+        guard !game.isDemo, let wanted = crossPlayCores[game.system], !isDisc(game, file: file) else { return false }
+        return LibretroCore.Kind.forGame(game, file: file) == wanted
+    }
+
+    /// PC Engine CDs: the PC knows them by their .cue sheet alone, and they need a System Card, so only HuCards are played.
+    private static func isDisc(_ game: Game, file: URL?) -> Bool {
+        guard game.system == .pcEngine, let file else { return false }
+        return ["cue", "chd", "ccd", "iso", "m3u", "toc"].contains(file.pathExtension.lowercased())
+    }
+
+    static func unsupportedReason(_ game: Game, file: URL?) -> String {
+        guard let wanted = crossPlayCores[game.system], !isDisc(game, file: file) else {
+            return "This game can't be played with Kestrel Lab on a PC yet.".localized
+        }
+        if LibretroCore.Kind.forGame(game, file: file) != wanted {
+            return String(format: "Playing with a PC needs the %@ core for this console. Choose it in this game's settings.".localized, wanted.rawValue)
+        }
+        return ""
+    }
+
+    private static var playerName: String { UIDevice.current.name }
+
+    // MARK: Hosting
+
+    func host(game: Game, file: URL) {
+        guard !isActive || isEnded else { return }
+        reset()
+        guard Self.supports(game, file: file), let kind = LibretroCore.Kind.forGame(game, file: file) else {
+            stage = .ended(Self.unsupportedReason(game, file: file))
+            return
+        }
+        isHost = true
+        gameID = game.id
+        title = game.displayTitle
+        stage = .opening
+        attempt += 1
+        let current = attempt
+        let name = Self.playerName
+        let key = game.id.uuidString
+        let system = game.system.rawValue
+        let gameTitle = game.title
+        Task.detached(priority: .userInitiated) {
+            do {
+                let identity = try Self.identity(of: file, cacheKey: key)
+                let info = PCNetplayGame(title: gameTitle, system: system, sha256: identity.sha256, contentKey: identity.contentKey,
+                                         size: identity.size, core: kind.rawValue, options: [:])
+                let session = try await PCNetplaySession.host(game: info, name: name)
+                await MainActor.run {
+                    guard current == self.attempt, self.stage == .opening else { session.dispose(); return }
+                    self.adopt(session)
+                    self.code = session.code
+                    self.stage = .hosting
+                    // The game starts at once, so its options are ready before a friend has typed the code; the code
+                    // stays on screen over the game until someone joins.
+                    self.startHostedGame()
+                }
+            } catch {
+                await MainActor.run {
+                    guard current == self.attempt else { return }
+                    self.stage = .ended(String(format: "Couldn't open a room: %@".localized, error.localizedDescription))
+                }
+            }
+        }
+    }
+
+    /// The host starts its game (or the game on screen restarts into the room).
+    func startHostedGame() {
+        guard isHost, stage == .hosting, let gameID else { return }
+        stage = .ready
+        gameToOpen = gameID
+    }
+
+    // MARK: Joining
+
+    func join(code raw: String) {
+        let code = raw.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+        guard code.count == 6, !isActive || isEnded else {
+            if code.count != 6 { stage = .ended("A room code has six letters and numbers.".localized) }
+            return
+        }
+        reset()
+        isHost = false
+        stage = .joining
+        attempt += 1
+        let current = attempt
+        let name = Self.playerName
+        Task.detached(priority: .userInitiated) {
+            do {
+                let joined = try await PCNetplaySession.join(code: code, name: name)
+                await MainActor.run {
+                    guard current == self.attempt, self.stage == .joining else { joined.session.dispose(); return }
+                    self.adopt(joined.session)
+                    self.code = joined.session.code
+                    self.joined(joined.game)
+                }
+            } catch {
+                await MainActor.run {
+                    guard current == self.attempt else { return }
+                    self.stage = .ended(String(format: "Couldn't join: %@".localized, error.localizedDescription))
+                }
+            }
+        }
+    }
+
+    /// The host said which game it plays: find the same game here, on the same core, or say why not.
+    private func joined(_ wanted: PCNetplayGame) {
+        title = wanted.title
+        guard let system = GameSystem(rawValue: wanted.system), let kind = Self.crossPlayCores[system],
+              kind.rawValue.caseInsensitiveCompare(wanted.core) == .orderedSame else {
+            decline("their iPhone can't play this console or core with a PC yet",
+                    message: String(format: "%@ (%@) can't be played between a PC and an iPhone yet.".localized, wanted.title, wanted.core))
+            return
+        }
+        guard let library else {
+            decline("they don't have the game", message: String(format: "To join, add your own copy of %@ to your library.".localized, wanted.title))
+            return
+        }
+        stage = .checking
+        // The same size first: usually the right file, found without reading the others.
+        let all = library.games.filter { $0.system == system && !$0.isDemo }
+        let ordered = all.filter { $0.sizeBytes == wanted.size } + all.filter { $0.sizeBytes != wanted.size }
+        let candidates = ordered.map { (game: $0, file: library.fileURL(for: $0)) }
+        let current = attempt
+        Task.detached(priority: .userInitiated) {
+            var found: (game: Game, file: URL)?
+            for candidate in candidates {
+                guard let identity = try? Self.identity(of: candidate.file, cacheKey: candidate.game.id.uuidString) else { continue }
+                if (identity.sha256 != nil && identity.sha256 == wanted.sha256) || (identity.contentKey != nil && identity.contentKey == wanted.contentKey) {
+                    found = candidate
+                    break
+                }
+            }
+            let result = found
+            await MainActor.run {
+                guard current == self.attempt, self.stage == .checking else { return }
+                self.checked(result, wanted: wanted, kind: kind)
+            }
+        }
+    }
+
+    private func checked(_ found: (game: Game, file: URL)?, wanted: PCNetplayGame, kind: LibretroCore.Kind) {
+        guard let found else {
+            decline("they don't have the game", message: String(format: "To join, add your own copy of %@ to your library.".localized, wanted.title))
+            return
+        }
+        guard LibretroCore.Kind.forGame(found.game, file: found.file) == kind else {
+            decline("they play it with another emulator core",
+                    message: String(format: "Your friend plays this with another emulator core (%@). Choose the same one in the game's settings.".localized, wanted.core))
+            return
+        }
+        if let running = NetplayLobby.shared.runningGame, running != found.game.id {
+            decline("they're playing another game", message: "Close the game you're playing, then join again.".localized)
+            return
+        }
+        hostOptions = wanted.options
+        gameID = found.game.id
+        title = found.game.displayTitle
+        stage = .ready
+        gameToOpen = found.game.id
+    }
+
+    private func decline(_ why: String, message: String) {
+        let old = session
+        session = nil
+        stopStatus()
+        stage = .ended(message)
+        Task.detached { await old?.decline(why) }
+    }
+
+    // MARK: The game
+
+    /// What a game starting now plays with, when it is this room's game.
+    struct Attachment {
+        let session: PCNetplaySession
+        let isHost: Bool
+        /// A joiner's game plays with exactly these core options (the host's).
+        let hostOptions: [String: String]
+    }
+
+    func attachment(for gameID: UUID) -> Attachment? {
+        guard let session, !session.isClosed, self.gameID == gameID else { return nil }
+        switch stage {
+        case .hosting, .ready, .playing: break
+        default: return nil
+        }
+        return Attachment(session: session, isHost: isHost, hostOptions: hostOptions)
+    }
+
+    /// The game started with the room's session attached.
+    func gameStarted(_ gameID: UUID) {
+        guard self.gameID == gameID, session != nil else { return }
+        restarting = false
+        stage = .playing
+    }
+
+    /// The game on screen is about to restart into the room (PlayerView).
+    func keepForRestart() { restarting = true }
+
+    /// The game closed: the room closes with it.
+    func gameStopped(_ gameID: UUID) {
+        guard self.gameID == gameID, !restarting, session != nil else { return }
+        leave()
+    }
+
+    /// The game couldn't start: a joiner tells the host.
+    func gameFailed(_ gameID: UUID) {
+        guard self.gameID == gameID, session != nil else { return }
+        restarting = false
+        if isHost {
+            leave()
+        } else {
+            decline("the game didn't start on their iPhone", message: "The game didn't start, so you left the room.".localized)
+        }
+    }
+
+    // MARK: Leaving
+
+    func leave() {
+        attempt += 1
+        let old = session
+        session = nil
+        stopStatus()
+        old?.dispose()
+        stage = .idle
+        code = nil
+        status = nil
+        gameID = nil
+        restarting = false
+    }
+
+    func dismissEnded() {
+        if case .ended = stage { stage = .idle }
+    }
+
+    private var isEnded: Bool {
+        if case .ended = stage { return true }
+        return false
+    }
+
+    private func reset() {
+        leave()
+        isHost = false
+        title = nil
+        notice = nil
+        hostOptions = [:]
+        gameToOpen = nil
+    }
+
+    private func adopt(_ session: PCNetplaySession) {
+        self.session = session
+        session.onNotice = { [weak self, weak session] text in
+            guard let self, let session, self.session === session else { return }
+            self.notice = (text, Date())
+            self.refreshStatus()
+        }
+        session.onEnded = { [weak self, weak session] why in
+            guard let self, let session, self.session === session else { return }
+            self.session = nil
+            self.stopStatus()
+            self.status = nil
+            self.stage = .ended(why)
+        }
+        statusTimer?.invalidate()
+        statusTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in self?.refreshStatus() }
+        refreshStatus()
+    }
+
+    private func refreshStatus() {
+        let now = session?.status()
+        if now != status { status = now }
+    }
+
+    private func stopStatus() {
+        statusTimer?.invalidate()
+        statusTimer = nil
+    }
+
+    // MARK: Which game it is
+
+    /// How the PC tells games apart (LibraryStore.ContentKey and HashMissingAsync on the PC): the SHA-256 of files up to
+    /// 64 MB, and a content key, "crc:<CRC-32>:<size>" for files up to 512 MB or "ends:<SHA-256 of the first and last
+    /// megabyte>:<size>" for larger ones. The phone's library keeps unpacked files, which is what the PC's key for a
+    /// zipped game describes too (the CRC of the game inside).
+    struct Identity {
+        var sha256: String?
+        var contentKey: String?
+        var size: Int64
+    }
+
+    /// Cached per game, file size and date.
+    static func identity(of file: URL, cacheKey: String) throws -> Identity {
+        let values = try file.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey])
+        let size = Int64(values.fileSize ?? 0)
+        let stamp = "\(size):\(Int(values.contentModificationDate?.timeIntervalSince1970 ?? 0))"
+        let key = "pcNetplay.identity." + cacheKey
+        if let cached = UserDefaults.standard.string(forKey: key), cached.hasPrefix(stamp + "=") {
+            let parts = cached.dropFirst(stamp.count + 1).split(separator: "|", omittingEmptySubsequences: false).map(String.init)
+            if parts.count == 2 {
+                return Identity(sha256: parts[0].isEmpty ? nil : parts[0], contentKey: parts[1].isEmpty ? nil : parts[1], size: size)
+            }
+        }
+        let handle = try FileHandle(forReadingFrom: file)
+        defer { try? handle.close() }
+        var identity = Identity(sha256: nil, contentKey: nil, size: size)
+        if size <= 512 << 20 {
+            var crc = PCCrc32()
+            var sha = SHA256()
+            let hashes = size <= 64 << 20
+            while true {
+                let chunk = try autoreleasepool { try handle.read(upToCount: 4 << 20) } ?? Data()
+                if chunk.isEmpty { break }
+                chunk.withUnsafeBytes { crc.update($0) }
+                if hashes { sha.update(data: chunk) }
+            }
+            identity.contentKey = String(format: "crc:%08x:", crc.value) + String(size)
+            if hashes { identity.sha256 = sha.finalize().map { String(format: "%02x", $0) }.joined() }
+        } else {
+            let part = 1 << 20
+            var both = try handle.read(upToCount: part) ?? Data()
+            try handle.seek(toOffset: UInt64(size) - UInt64(part))
+            both.append(try handle.read(upToCount: part) ?? Data())
+            let digest = SHA256.hash(data: both).map { String(format: "%02x", $0) }.joined()
+            identity.contentKey = "ends:" + digest + ":" + String(size)
+        }
+        UserDefaults.standard.set(stamp + "=" + (identity.sha256 ?? "") + "|" + (identity.contentKey ?? ""), forKey: key)
+        return identity
+    }
+}
+
+// MARK: The sheet's section
+
+/// "Play with a PC" in the Play online sheet: host a room and give the PC its code, or join the PC's room.
+struct PCNetplaySection: View {
+    let game: Game
+    let file: URL
+    @State private var joinCode = ""
+    private var pc: PCNetplay { PCNetplay.shared }
+
+    var body: some View {
+        Section {
+            if !PCNetplay.supports(game, file: file) {
+                Label(PCNetplay.unsupportedReason(game, file: file), systemImage: "desktopcomputer")
+            } else {
+                rows
+            }
+        } header: {
+            Text("Play with a PC")
+        } footer: {
+            Text("With Kestrel Lab for Windows. One player hosts and gives the other the room code. Both need their own copy of exactly the same game, on the same emulator core. The host's game, settings and saves are used; the joiner's own saves aren't changed. Rewind, fast-forward, cheats and loading save states are off while you play.")
+        }
+    }
+
+    @ViewBuilder
+    private var rows: some View {
+        switch pc.stage {
+        case .opening, .joining, .checking:
+            HStack(spacing: 10) {
+                ProgressView()
+                Text(progressText)
+            }
+            Button("Cancel", role: .destructive) { pc.leave() }
+        case .hosting, .ready, .playing:
+            if pc.isHost, let code = pc.code {
+                roomCode(code)
+            }
+            statusRow
+            Button(pc.isHost ? "Close the room".localized : "Leave the room".localized, role: .destructive) { pc.leave() }
+        case .idle, .ended:
+            if case .ended(let message) = pc.stage {
+                Label(message, systemImage: "exclamationmark.triangle.fill")
+                    .foregroundStyle(.orange)
+            }
+            Button { pc.host(game: game, file: file) } label: { Label("Host, and give the PC a code", systemImage: "desktopcomputer") }
+            HStack {
+                TextField("Room code", text: $joinCode)
+                    .textInputAutocapitalization(.characters)
+                    .autocorrectionDisabled()
+                    .font(.body.monospaced())
+                    .submitLabel(.join)
+                    .onSubmit { pc.join(code: joinCode) }
+                Button("Join") { pc.join(code: joinCode) }
+                    .disabled(joinCode.trimmingCharacters(in: .whitespaces).count != 6)
+            }
+        }
+    }
+
+    private func roomCode(_ code: String) -> some View {
+        HStack {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Room code").font(.caption).foregroundStyle(.secondary)
+                Text(code).font(.title2.monospaced().weight(.semibold)).textSelection(.enabled)
+            }
+            Spacer()
+            Button {
+                UIPasteboard.general.string = code
+            } label: { Image(systemName: "doc.on.doc") }
+                .buttonStyle(.borderless)
+                .accessibilityLabel("Copy the room code")
+            ShareLink(item: code) { Image(systemName: "square.and.arrow.up") }
+                .buttonStyle(.borderless)
+        }
+    }
+
+    @ViewBuilder
+    private var statusRow: some View {
+        if let status = pc.status {
+            HStack(spacing: 10) {
+                Image(systemName: status.others.isEmpty ? "hourglass" : "checkmark.circle.fill")
+                    .foregroundStyle(status.others.isEmpty ? Color.secondary : Color.green)
+                Text(PCNetplayBadge.statusText(status, title: pc.title))
+                Spacer(minLength: 0)
+                if let trip = status.roundTrip { NetplayPing(seconds: trip / 1000) }
+            }
+            .font(.callout)
+        }
+        if let notice = pc.notice {
+            Text(notice.text).font(.caption).foregroundStyle(.secondary)
+        }
+    }
+
+    private var progressText: String {
+        switch pc.stage {
+        case .opening: "Opening a room…".localized
+        case .joining: "Joining the room…".localized
+        case .checking: "Looking for the game in your library…".localized
+        default: ""
+        }
+    }
+}
+
+// MARK: The in-game badge
+
+/// Over the game while it is in a room with a PC: the room code until someone joins, then who is playing, the
+/// connection and the latest news.
+struct PCNetplayBadge: View {
+    var onLeave: () -> Void
+    private var pc: PCNetplay { PCNetplay.shared }
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 1)) { context in
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 8) {
+                    Image(systemName: "desktopcomputer")
+                    if let status = pc.status {
+                        Text(Self.statusText(status, title: nil)).lineLimit(1)
+                        if let trip = status.roundTrip { NetplayPing(seconds: trip / 1000) }
+                    }
+                    Menu {
+                        Button(pc.isHost ? "Close the room".localized : "Leave the room".localized, role: .destructive, action: onLeave)
+                    } label: {
+                        Image(systemName: "ellipsis.circle")
+                    }
+                }
+                .font(.caption.weight(.semibold))
+                if let notice = pc.notice, context.date.timeIntervalSince(notice.at) < 5 {
+                    Text(notice.text).font(.caption)
+                }
+            }
+            .foregroundStyle(.white)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .background(.black.opacity(0.55), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        }
+    }
+
+    static func statusText(_ status: PCNetplaySession.Status, title: String?) -> String {
+        if status.others.isEmpty {
+            return status.isHost ? String(format: "Room %@ · waiting for a PC".localized, status.code) : "Connecting to the host…".localized
+        }
+        let names = status.others.joined(separator: ", ")
+        if status.syncing { return String(format: "%@ · sending the game".localized, names) }
+        return String(format: "Playing with %@ · Player %d".localized, names, status.localSlot + 1)
+    }
+}

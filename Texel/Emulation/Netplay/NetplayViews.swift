@@ -51,6 +51,9 @@ struct NetplaySheet: View {
                         }
                     }
                 }
+
+                // Kestrel Lab for Windows' own netplay, with a room code (PCNetplay).
+                PCNetplaySection(game: game, file: file)
             }
             .labelStyle(.tealIcon)
             .navigationTitle("Play online")
@@ -59,6 +62,7 @@ struct NetplaySheet: View {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") {
                         lobby.dismissEnded()
+                        PCNetplay.shared.dismissEnded()
                         dismiss()
                     }
                 }

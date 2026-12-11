@@ -249,7 +249,13 @@ struct PlayerView: View {
 
     /// Online play with a friend (Netplay) for this game's console.
     private var supportsNetplay: Bool {
-        !game.isDemo && Netplay.mode(for: game.system, kind: LibretroCore.Kind.forGame(game, file: nil)) != nil
+        !game.isDemo && (Netplay.mode(for: game.system, kind: LibretroCore.Kind.forGame(game, file: nil)) != nil
+            || PCNetplay.supports(game, file: nil))
+    }
+
+    /// This game is in a room with a PC now (PCNetplay).
+    private var inPCRoom: Bool {
+        PCNetplay.shared.gameID == game.id && PCNetplay.shared.stage == .playing
     }
 
     /// Adjust picture: in the layouts that draw the picture through `gamePicture`, and not while it is on a TV.
@@ -509,12 +515,21 @@ struct PlayerView: View {
             NetplaySheet(game: game, file: GameCubeDiscSet.launch(for: game, in: library).file)
         }.texelEnvironment() }
         .onChange(of: NetplayLobby.shared.gameToOpen) { _, id in startMatchIfReady(id) }
+        .onChange(of: PCNetplay.shared.gameToOpen) { _, id in startPCRoomIfReady(id) }
+        .onChange(of: PCNetplay.shared.stage) { old, stage in
+            if old == .playing, case .ended(let message) = stage, PCNetplay.shared.gameID == nil || PCNetplay.shared.gameID == game.id {
+                show(message + " " + "Playing on alone.".localized, seconds: 6)
+            }
+        }
         .onChange(of: NetplayLobby.shared.stage) { _, stage in
             if case .ended(let message) = stage, session.netplayMatch != nil { show(message, seconds: 6) }
         }
         .overlay(alignment: .top) {
             if session.netplayMatch != nil, NetplayLobby.shared.stage == .playing, !showMenu {
                 NetplayBadge(onLeave: leaveMatch)
+                    .padding(.top, 8)
+            } else if inPCRoom, !showMenu {
+                PCNetplayBadge(onLeave: leavePCRoom)
                     .padding(.top, 8)
             }
         }
@@ -926,7 +941,9 @@ struct PlayerView: View {
             }
             if game.system.cheatDirectory != nil { menuRow(.cheats, "Cheats", "list.bullet") }
             if supportsNetplay {
-                if session.netplayMatch == nil {
+                if inPCRoom {
+                    menuRow(.netplay, PCNetplay.shared.isHost ? "Close the room" : "Leave the room", "person.2.slash")
+                } else if session.netplayMatch == nil {
                     menuRow(.netplay, "Play online with a friend", "person.2.fill")
                 } else {
                     menuRow(.netplay, "Leave the online match", "person.2.slash")
@@ -1182,7 +1199,7 @@ struct PlayerView: View {
             // The game plays on in the window; its start closes this menu (GamePictureInPicture's setPlaying).
             GamePictureInPicture.shared.start { message in show(message, seconds: 6) }
         case .netplay:
-            if session.netplayMatch != nil { leaveMatch() } else { showNetplay = true }
+            if inPCRoom { leavePCRoom() } else if session.netplayMatch != nil { leaveMatch() } else { showNetplay = true }
         case .adjustPicture: beginPictureAdjust()
         case .resetPicture:
             picture.resetAll()
@@ -1213,6 +1230,29 @@ struct PlayerView: View {
     private func leaveMatch() {
         NetplayLobby.shared.leave(.left)
         show("You left the online match", seconds: 3)
+    }
+
+    private func leavePCRoom() {
+        let host = PCNetplay.shared.isHost
+        PCNetplay.shared.leave()
+        show(host ? "You closed the room" : "You left the room", seconds: 3)
+    }
+
+    /// A room with a PC is ready for this game while it is open: it starts again, in the room (a joiner's game takes the
+    /// host's state once connected).
+    private func startPCRoomIfReady(_ id: UUID?) {
+        guard let id, id == game.id, PCNetplay.shared.attachment(for: id) != nil else { return }
+        PCNetplay.shared.gameToOpen = nil
+        showNetplay = false
+        PCNetplay.shared.keepForRestart()
+        session.stop()
+        if showMenu {
+            showMenu = false
+            pad.suppressNavigation = true
+        }
+        let launch = GameCubeDiscSet.launch(for: game, in: library)
+        session.start(game: game, fileURL: launch.file, discNumbers: launch.discNumbers)
+        show(PCNetplay.shared.isHost ? "Room open: give the PC the code" : "Joining the PC's game…", seconds: 3)
     }
 
     /// Both players agreed on this game while it was open: it starts again, into the match, with the match's settings.
@@ -1380,7 +1420,7 @@ struct PlayerView: View {
     private func tickAutoSave() {
         let interval = rewindInterval
         let limit = RewindTimelineView.autoLimit
-        guard game.system.supportsAutoSave, interval > 0, session.phase == .running, !showMenu, !showRewind else { return }
+        guard game.system.supportsAutoSave, interval > 0, session.phase == .running, !showMenu, !showRewind, !session.joinedPCRoom else { return }
         secondsSinceAutoSave += 1
         guard secondsSinceAutoSave >= interval else { return }
         secondsSinceAutoSave = 0

@@ -195,6 +195,12 @@ private let netplayInputStateCallback: RetroInputState = { port, requested, inde
     return (port == 0 ? inputs.0 : inputs.1).value(device: requested & 0xFF, index: index, id: id)
 }
 
+/// In a room with a PC (`PCNetplaySession`), up to four players: the session has decided every port's inputs.
+private let pcNetplayInputStateCallback: RetroInputState = { port, requested, index, id in
+    guard let session = activeSession, port < UInt32(PCNetplaySession.maxPlayers) else { return 0 }
+    return session.pcInputs[Int(port)].value(device: requested & 0xFF, index: index, id: id)
+}
+
 private let inputStateCallback: RetroInputState = { port, requested, index, id in
     guard let session = activeSession else { return 0 }
     // A computer's keyboard and mouse, on whichever port the core reads them. Some computer cores (81) ask with the
@@ -444,7 +450,8 @@ final class EmulatorSession {
             : core.kind == .flycast && usesLightgun && index == 0 ? RetroDevice.lightgun
             : Computers.portDevice(core.kind, port: index, joystick: gamePreferences.computerJoystick) ?? core.kind.controllerDevice(for: system)
         if index == 0 && type == nil { return }
-        let connected = index == 0 || seats[index] != nil
+        // In a room with a PC every port keeps its pad, seated or not (`pcNetplay`).
+        let connected = index == 0 || seats[index] != nil || pcNetplay != nil
         core.setControllerPortDevice?(UInt32(index), connected ? type ?? RetroDevice.joypad : 0)
     }
 
@@ -636,6 +643,14 @@ final class EmulatorSession {
     @ObservationIgnored fileprivate var netplayInputs = (NetInput(), NetInput())
     /// The guest plays with the host's saves: nothing it saves during the match is kept.
     @ObservationIgnored private var netplayGuest = false
+    /// A room with Kestrel Lab for Windows (`PCNetplay`): the room this game started in (main thread), its session while
+    /// it runs (emulation thread; nil once it ends), every port's inputs for the frame, and the states it has loaded.
+    @ObservationIgnored private var pcAttachment: PCNetplay.Attachment?
+    @ObservationIgnored private var pcNetplay: PCNetplaySession?
+    @ObservationIgnored fileprivate var pcInputs = [NetInput](repeating: NetInput(), count: PCNetplaySession.maxPlayers)
+    @ObservationIgnored private var pcLoads = 0
+    /// Joined a PC's room: playing the host's game, whose automatic saves aren't kept here. Main thread.
+    var joinedPCRoom: Bool { pcAttachment.map { !$0.isHost } ?? false }
 
     /// A message for the player when run-ahead stepped back or stopped. The player shows it and clears it.
     private(set) var runAheadNotice: String?
@@ -875,10 +890,15 @@ final class EmulatorSession {
             if gamePreferences.hdTextures == true, TexturePacks.supports(game.system) { TexturePacks.linkFolders() }
             let online = OnlinePlay.Launch(system: game.system, kind: kind, game: game.id)
             let match = NetplayLobby.shared.match(for: game.id)
+            // A room with a PC, when this is its game (never together with a Game Center match).
+            let pcRoom = match == nil ? PCNetplay.shared.attachment(for: game.id) : nil
+            let pcJoiner = pcRoom.map { !$0.isHost } ?? false
             netplayMatch = match
             netplay = nil
-            netplayGuest = match.map { !$0.isHost } ?? false
-            onlineLocked = online.isOn || match != nil
+            pcAttachment = pcRoom
+            pcNetplay = nil
+            netplayGuest = match.map { !$0.isHost } ?? pcJoiner
+            onlineLocked = online.isOn || match != nil || pcRoom != nil
             speedFlag = onlineLocked ? 1 : max(1, speed)
             // The player turned rewind on before the game started; online it stays off.
             if onlineLocked { historyEnabled = false; history.clear() }
@@ -892,7 +912,10 @@ final class EmulatorSession {
                     .merging(match.settings.options.filter { !Netplay.isLocalOption($0.key) }) { _, host in host }
                     .merging(Netplay.forcedOptions(for: kind)) { _, forced in forced }
             }
-            LibretroHost.prepare(for: kind, overrides: overrides, netplay: match != nil)
+            // Joining a PC's room: exactly the host's core options, and the core's own defaults for the rest, as the PC
+            // runs them (it sends every option it sets).
+            if let pcRoom, pcJoiner { overrides = pcRoom.hostOptions }
+            LibretroHost.prepare(for: kind, overrides: overrides, netplay: match != nil || pcJoiner, exactOptions: pcJoiner)
             // Controller rumble: the core is offered the rumble interface only when it is on for this game.
             ControllerRumble.shared.begin(on: ControllerRumble.isOn(for: gamePreferences))
             online.apply(kind: kind)
@@ -1046,7 +1069,7 @@ final class EmulatorSession {
             if usesReportedAspect, reportedAspect <= 0 { reportedAspect = Double(av.aspectRatio) }
             frameSize = displaySize(width: Int(av.baseWidth), height: Int(av.baseHeight))
             runAheadAllowed = !stillPicture && game.system.supportsRunAhead && kind.supportsRunAhead
-                && !usesHardwareRender && openGLHooks == nil && match == nil
+                && !usesHardwareRender && openGLHooks == nil && match == nil && pcRoom == nil
             runAheadChoice = gamePreferences.runAhead(for: game.system).rawValue
             runAheadFrames = runAheadAllowed ? runAheadChoice : 0
             runAheadSlowFrames = 0
@@ -1054,7 +1077,7 @@ final class EmulatorSession {
             runAheadState = Data()
             self.core = core
             // Achievements count frames the engine may play twice, so they stay off in a match.
-            achievementsActive = match == nil && RetroAchievements.shared.gameLoaded(game, path: fileURL, core: core)
+            achievementsActive = match == nil && pcRoom == nil && RetroAchievements.shared.gameLoaded(game, path: fileURL, core: core)
             discCount = Int(LibretroHost.discs?.get_num_images?() ?? 0)
             discNumber = numberOnDisc(at: LibretroHost.discs?.get_image_index?() ?? 0)
             cheatCodesOn = 0
@@ -1073,6 +1096,28 @@ final class EmulatorSession {
                 core.setInputPoll(netplayInputPollCallback)
                 core.setInputState(netplayInputStateCallback)
                 NetplayLobby.shared.attach(engine)
+            }
+            if let pcRoom {
+                pcNetplay = pcRoom.session
+                pcLoads = 0
+                pcInputs = [NetInput](repeating: NetInput(), count: PCNetplaySession.maxPlayers)
+                core.setInputPoll(netplayInputPollCallback)
+                core.setInputState(pcNetplayInputStateCallback)
+                // A pad in every port, whoever sits here, as on the PC (which leaves the cores' own default): a port left
+                // empty on one side would make the two games read the controllers differently.
+                let device = kind.controllerDevice(for: game.system) ?? RetroDevice.joypad
+                for port in 0..<max(1, playerCount) { core.setControllerPortDevice?(UInt32(port), device) }
+                if pcRoom.isHost {
+                    // Every option's value as this game runs it, for whoever joins.
+                    var effective: [String: String] = [:]
+                    for option in LibretroHost.options.options {
+                        if let value = LibretroHost.options.value(for: option.key) { effective[option.key] = value }
+                    }
+                    pcRoom.session.attachHost(options: effective, fps: fps)
+                } else {
+                    pcRoom.session.accept()
+                }
+                PCNetplay.shared.gameStarted(game.id)
             }
             soundLatency = gamePreferences.soundLatency()
             audio.setLatency(milliseconds: soundLatency.milliseconds, sampleRate: av.sampleRate)
@@ -1102,6 +1147,11 @@ final class EmulatorSession {
         } catch {
             vitaSystemAccess = nil
             phase = .failed(error.localizedDescription)
+            // A room with a PC that this game was opening for: the other side hears it didn't start.
+            if pcAttachment != nil {
+                pcAttachment = nil
+                PCNetplay.shared.gameFailed(game.id)
+            }
         }
     }
 
@@ -1259,6 +1309,11 @@ final class EmulatorSession {
             netplayMatch = nil
             NetplayLobby.shared.gameStopped(gameID)
         }
+        if pcAttachment != nil {
+            // The session's own end (dispose) lets the emulation thread go on alone if it still runs a frame.
+            pcAttachment = nil
+            PCNetplay.shared.gameStopped(gameID)
+        }
         if activeSession === self { activeSession = nil }
         watchdog.stop()
         CheatFreezeWatch.ended(game: gameID)
@@ -1345,6 +1400,10 @@ final class EmulatorSession {
                         // A match: the engine decides what runs (nothing, one frame, or a rollback and one frame).
                         pollPlayers()
                         if case .ended = engine.step(localInput: NetInput(input)) { leaveNetplay(core) }
+                    } else if let room = pcNetplay {
+                        // A room with a PC: the session decides whether the next frame can run yet.
+                        pollPlayers()
+                        pcNetplayTick(core, room)
                     } else if runAheadFrames > 0 && steps == 1 {
                         // Not while fast-forwarding; pausing and rewinding stop the loop before this.
                         runAheadFrame(core)
@@ -2117,7 +2176,7 @@ final class EmulatorSession {
 
     func restart() {
         // Resetting one side of a match would split the two games apart.
-        guard let core, netplayMatch == nil else { return }
+        guard let core, netplayMatch == nil, pcAttachment == nil else { return }
         offMain {
             self.withCore {
                 self.history.clear()
@@ -2450,6 +2509,64 @@ extension EmulatorSession: NetplayHost {
             unsetenv("KESTREL_NETPLAY_RTC")
             unsetenv("KESTREL_NETPLAY_GCI_A")
         }
+    }
+}
+
+// MARK: Online play with a PC
+
+extension EmulatorSession: PCNetplayHost {
+    func pcNetplaySerialize() -> Data? { netplaySaveState() }
+
+    func pcNetplayUnserialize(_ state: Data) -> Bool {
+        // The first state the room's game takes: loaded, one frame run, loaded again, as the PC does (its
+        // EmulatorSession's INetplayGame.Unserialize), so the little a core keeps out of its states (sound timing)
+        // comes from the room's game and not from a game that has only just started.
+        if pcLoads == 0 {
+            pcLoads = 1
+            if let core, netplayLoadState(state) {
+                pcInputs = [NetInput](repeating: NetInput(), count: PCNetplaySession.maxPlayers)
+                presentFrame = false
+                mutesAudio = true
+                core.run()
+                presentFrame = true
+                mutesAudio = false
+            }
+        }
+        return netplayLoadState(state)
+    }
+
+    func pcNetplayLocalInput() -> NetInput { NetInput(input) }
+
+    var pcNetplayFps: Double { fps }
+
+    /// One pass of the emulation loop in a room: a frame when every player's buttons for it are here, and one more when
+    /// this game has fallen behind the others. Emulation thread, holding the core lock.
+    fileprivate func pcNetplayTick(_ core: LibretroCore, _ room: PCNetplaySession) {
+        for run in 0..<2 {
+            if room.isClosed {
+                leavePCNetplay(core)
+                return
+            }
+            guard room.beforeFrame(self) else { return }
+            // It may have ended just now (a state that didn't load): the game goes on alone from the next pass.
+            if room.isClosed {
+                leavePCNetplay(core)
+                return
+            }
+            pcInputs = room.frameInputs()
+            presentFrame = true
+            core.run()
+            room.afterFrame()
+            if run == 0 && !room.isBehind { return }
+        }
+    }
+
+    /// The room ended (or the player left it): the game carries on here, on this phone's controls alone.
+    fileprivate func leavePCNetplay(_ core: LibretroCore) {
+        pcNetplay = nil
+        pcInputs = [NetInput](repeating: NetInput(), count: PCNetplaySession.maxPlayers)
+        core.setInputPoll(inputPollCallback)
+        core.setInputState(inputStateCallback)
     }
 }
 

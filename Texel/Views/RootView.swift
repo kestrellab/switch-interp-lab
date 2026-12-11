@@ -179,9 +179,15 @@ struct RootView: View {
             guard let id, app.selectedGame?.id != id, let game = library.games.first(where: { $0.id == id }) else { return }
             app.selectedGame = game
         }
+        .onChange(of: PCNetplay.shared.gameToOpen) { _, id in
+            // A PC's room plays a game other than the page that joined it: open that game's page, which starts it.
+            guard let id, app.selectedGame?.id != id, let game = library.games.first(where: { $0.id == id }) else { return }
+            app.selectedGame = game
+        }
         .task {
             // Online play: a player who used it before is signed in to Game Center quietly, so invites reach them.
             NetplayLobby.shared.library = library
+            PCNetplay.shared.library = library
             NetplayLobby.shared.signInIfUsedBefore()
         }
         .task {

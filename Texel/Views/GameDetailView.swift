@@ -150,6 +150,13 @@ struct GameDetailView: View {
             // After the online sheet has gone, so the game can cover the page.
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { if playing == nil { play() } }
         }
+        .onChange(of: PCNetplay.shared.gameToOpen, initial: true) { _, id in
+            // A room with a PC is ready for this game: it starts here (a game already open restarts itself, PlayerView).
+            guard let id, id == gameID, playing == nil else { return }
+            PCNetplay.shared.gameToOpen = nil
+            showNetplay = false
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { if playing == nil { play() } }
+        }
         .sheet(isPresented: $showVitaSystemFiles) { Group {
             NavigationStack {
                 VitaSystemSettings()
@@ -486,7 +493,8 @@ struct GameDetailView: View {
     /// Online play with a friend (Netplay), for games whose console can play it.
     @ViewBuilder
     private func netplayButton(_ game: Game) -> some View {
-        if !game.isDemo, Netplay.mode(for: game.system, kind: LibretroCore.Kind.forGame(game, file: nil)) != nil {
+        if !game.isDemo, Netplay.mode(for: game.system, kind: LibretroCore.Kind.forGame(game, file: nil)) != nil
+            || PCNetplay.supports(game, file: nil) {
             Button { showNetplay = true } label: {
                 Label("Play online with a friend", systemImage: "person.2.fill")
                     .font(.callout.weight(.semibold))
