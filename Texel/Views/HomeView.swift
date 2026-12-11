@@ -289,7 +289,7 @@ struct HomeView: View {
                         .foregroundStyle(Theme.brand)
                         .opacity(current ? 1 : 0)
                     Text(game.displayTitle)
-                        .font(.system(.caption, design: .rounded, weight: .bold))
+                        .font(.system(.caption, design: .default, weight: .bold))
                         .lineLimit(1)
                     Text(game.system.tag)
                         .font(.caption2.weight(.semibold))
@@ -378,7 +378,7 @@ struct HomeView: View {
                         if mixed && !hideNames {
                             HStack(alignment: .firstTextBaseline, spacing: 6) {
                                 Text(game.displayTitle)
-                                    .font(.system(.caption, design: .rounded, weight: .semibold))
+                                    .font(.system(.caption, design: .default, weight: .semibold))
                                     .lineLimit(2, reservesSpace: true)
                                     .frame(maxWidth: .infinity, alignment: .leading)
                                 Text(game.system.tag)

@@ -206,7 +206,7 @@ private struct ComputerKeyboardKey: View {
 
     var body: some View {
         Text(key.label)
-            .font(.system(size: key.label.count > 3 ? 11 : 15, weight: .semibold, design: .rounded))
+            .font(.system(size: key.label.count > 3 ? 11 : 15, weight: .semibold, design: .default))
             .lineLimit(1)
             .minimumScaleFactor(0.6)
             .foregroundStyle(.white)

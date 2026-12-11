@@ -47,7 +47,7 @@ private struct JaguarKeypadKey: View {
 
     var body: some View {
         Text(label)
-            .font(.system(size: label.count > 1 ? 13 : 18, weight: .bold, design: .rounded))
+            .font(.system(size: label.count > 1 ? 13 : 18, weight: .bold, design: .default))
             .minimumScaleFactor(0.7)
             .foregroundStyle(.white)
             .frame(width: 46, height: 38)

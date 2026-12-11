@@ -18,7 +18,7 @@ struct CompatibilityCard: View {
                     Image(systemName: entry.status == .works ? "checkmark.seal.fill" : "exclamationmark.triangle.fill")
                         .foregroundStyle(entry.status == .works ? Theme.v : .orange)
                     Text(entry.status == .works ? "Tested: runs well" : "Tested: known issues")
-                        .font(.system(.headline, design: .rounded))
+                        .font(.system(.headline, design: .serif))
                 }
                 if let note = entry.note {
                     Text(note.localized).font(.subheadline).foregroundStyle(.white.opacity(0.75))
