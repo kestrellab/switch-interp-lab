@@ -35,7 +35,7 @@ struct HomeView: View {
     @State private var carouselWidth: CGFloat = 0
     /// How far the carousel has scrolled, in cards (1.5 is halfway from the second to the third), so the backdrop
     /// blends from one game's colours to the next as the finger moves rather than switching when a card settles.
-    @State private var carouselProgress: Double = 0
+    @State private var carouselScroll = CarouselScroll()
 
     /// The carousel's games: the recent ones, with a game picked on the shelf added in front when it isn't one of them.
     private var spotlightGames: [Game] {
@@ -84,7 +84,7 @@ struct HomeView: View {
                     }
                 }
             }
-            .background { SpotlightBackdrop(games: spotlightGames, progress: carouselProgress, fallback: focusedGame) }
+            .background { SpotlightBackdrop(games: spotlightGames, scroll: carouselScroll, fallback: focusedGame) }
             .toolbarBackground(.hidden, for: .navigationBar)
             // The title lives in the page, not the bar: with four buttons the bar has no room for it once it collapses.
             .navigationTitle("")
@@ -234,7 +234,9 @@ struct HomeView: View {
             .accessibilityAddTraits(.isHeader)
 
             ScrollView(.horizontal) {
-                LazyHStack(alignment: .center, spacing: wide ? Self.wideGap : 0) {
+                // Not lazy: a lazy stack doesn't keep zIndex between its cells, so a neighbour could be drawn over
+                // the front card. The row holds at most eleven games.
+                HStack(alignment: .center, spacing: wide ? Self.wideGap : 0) {
                     ForEach(Array(picks.enumerated()), id: \.element.id) { index, game in
                         if wide {
                             // Landscape: a centred card with its neighbours either side, turned away in depth like
@@ -272,7 +274,10 @@ struct HomeView: View {
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { carouselWidth = $0 }
             .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.x + $0.contentInsets.leading } action: { _, x in
                 let step = wide ? wideCardWidth + Self.wideGap : max(carouselWidth, 1)
-                carouselProgress = max(0, Double(x / step))
+                // Only the backdrop reads this, so scrolling redraws the backdrop and not the whole page. Steps of
+                // 1/50 of a card: smooth to the eye, and no redraw for a sub-pixel move.
+                let next = (max(0, Double(x / step)) * 50).rounded() / 50
+                if next != carouselScroll.progress { carouselScroll.progress = next }
             }
             .scrollTargetBehavior(.viewAligned(limitBehavior: .alwaysByOne))
             .scrollPosition(id: $carouselID, anchor: wide ? .center : nil)
@@ -1028,10 +1033,17 @@ private extension View {
 /// Behind the library: the spotlit game's own artwork, blurred into a wash of its colours and tinted toward the
 /// brand's violet and blue, so the whole screen takes on the game you're looking at. Still (no animation): it only
 /// changes, with a cross-fade, when another game is picked.
+/// How far the spotlight carousel has scrolled, in cards. Its own object so that scrolling redraws only the views
+/// that read it (the backdrop), not the page around them.
+@Observable final class CarouselScroll {
+    var progress: Double = 0
+}
+
 struct SpotlightBackdrop: View {
     /// The carousel's games, in order, and how far it has scrolled through them.
     let games: [Game]
-    let progress: Double
+    let scroll: CarouselScroll
+    private var progress: Double { scroll.progress }
     /// Shown when the carousel is empty.
     let fallback: Game?
 
