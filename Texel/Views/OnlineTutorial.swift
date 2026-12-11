@@ -301,8 +301,11 @@ enum OnlineGuide: String, CaseIterable, Identifiable {
             ]
         case .pc:
             [
-                TutorialStep("On the PC, start the game in Kestrel Lab for Windows and host an online game. It shows a room code.",
-                             .pc(title: "Kestrel Lab for Windows", lines: ["Host online game", "Room code", "LJ32LB"]), target: nil, hold: 2.8),
+                TutorialStep("On the PC, start the game in Kestrel Lab for Windows, pause it and choose Play online · friends join with a code.",
+                             .pc(title: "Kestrel Lab for Windows", lines: ["Paused", "Play online · friends join with a code", "Settings"]),
+                             target: nil, hold: 2.8),
+                TutorialStep("The PC opens a room and shows its code (it's copied, and it stays in the pause menu).",
+                             .pc(title: "Kestrel Lab for Windows", lines: ["Online · 1 playing", "Room code", "LJ32LB"]), target: nil, hold: 2.8),
                 TutorialStep("On your phone, open the same game's page and tap Play online with a friend.",
                              .page("Super Mario Bros.", rows: [.button("play.fill", "Play", prominent: true),
                                                                .button("person.2.fill", "Play online with a friend")]), target: 1),
@@ -314,7 +317,7 @@ enum OnlineGuide: String, CaseIterable, Identifiable {
                 TutorialStep("Type the room code from the PC and tap Join.",
                              .sheet("Join a PC", rows: [.field("Room code", typed: "LJ32LB"),
                                                         .button("arrow.right.circle.fill", "Join", prominent: true)]), target: 1, react: .typing),
-                TutorialStep("The phone connects to the PC and the game starts on both. You can also host on the phone and type its code on the PC.",
+                TutorialStep("The phone connects to the PC and the game starts on both. You can also host on the phone: on the PC, choose Settings › Playing › Online › Join a friend's game… and type the phone's code.",
                              .game(lines: ["CONNECTED TO PC", "2 players", "", "▶ START"]), target: nil, hold: 2.8),
             ]
         case .dreamcast:
@@ -589,8 +592,9 @@ private struct MockScreenView: View {
                 .background(Color(white: 0.16))
                 VStack(spacing: 12) {
                     Image(systemName: "desktopcomputer").font(.system(size: 44)).foregroundStyle(.white.opacity(0.85))
-                    ForEach(Array(lines.enumerated()), id: \.offset) { index, line in
-                        if index == lines.count - 1 {
+                    ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
+                        // A room code (six capitals and digits) is drawn large.
+                        if line.count == 6, line == line.uppercased(), !line.contains(" ") {
                             Text(line)
                                 .font(.system(size: 30, weight: .heavy, design: .monospaced))
                                 .tracking(3)
