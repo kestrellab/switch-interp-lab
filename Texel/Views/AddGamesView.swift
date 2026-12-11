@@ -13,6 +13,7 @@ struct AddGamesView: View {
     @State private var pickFolders = false
     @State private var installProblem: String?
     @State private var installNote: String?
+    @State private var showDrive = false
 
     var body: some View {
         ZStack {
@@ -37,6 +38,9 @@ struct AddGamesView: View {
             if case .success(let urls) = result {
                 Task { await session.scan(urls, library: library) }
             }
+        }
+        .sheet(isPresented: $showDrive) {
+            GoogleDriveGamesView { urls in Task { await session.scan(urls, library: library) } }
         }
         .task {
             let queued = app.pendingImports
@@ -140,6 +144,7 @@ struct AddGamesView: View {
     @ViewBuilder private func pickerButtonPair(prominent: Bool) -> some View {
         pickerButton("Choose files", systemImage: "doc.on.doc", prominent: prominent, primary: true) { pick(folders: false) }
         pickerButton("Choose a folder", systemImage: "folder", prominent: prominent, primary: false) { pick(folders: true) }
+        pickerButton("Google Drive", systemImage: "externaldrive.badge.icloud", prominent: prominent, primary: false) { showDrive = true }
     }
 
     private func pickerButton(_ title: String, systemImage: String, prominent: Bool, primary: Bool,

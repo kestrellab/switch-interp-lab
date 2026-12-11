@@ -148,6 +148,8 @@ jobs:
         run: xcodegen generate
 
       - name: Archive
+        env:
+          GOOGLE_IOS_CLIENT_PREFIX: ${{ secrets.GOOGLE_IOS_CLIENT_PREFIX }}
         run: |
           set -euo pipefail
           # Texel is built with the iOS 27.1 SDK; with an older one, its fold and TV-accessory code is left out.
@@ -157,8 +159,13 @@ jobs:
           if [[ "$ENGINE" == profile ]]; then conds+=' KESTREL_PROFILE'; fi
           if [[ "$ENGINE" == sample ]]; then conds+=' KESTREL_SAMPLE'; fi
           echo "iOS SDK $sdk, Swift conditions: $conds"
+          # Google Drive (Add games › Google Drive, and Cloud Sync): the iOS OAuth client's prefix, the part before
+          # .apps.googleusercontent.com (the GOOGLE_IOS_CLIENT_PREFIX secret). Without it Google Drive says it isn't set up.
+          google=$(printf '%s' "${GOOGLE_IOS_CLIENT_PREFIX:-}" | tr -d '[:space:]'); google=${google%.apps.googleusercontent.com}
+          extra=(); [[ -n "$google" ]] && extra+=("TEXEL_GOOGLE_CLIENT_PREFIX=$google")
+          echo "Google Drive: ${google:+client set}${google:-not set up}" >> "$GITHUB_STEP_SUMMARY"
           xcodebuild -project Texel.xcodeproj -scheme Texel -configuration Release \
-            SWIFT_ACTIVE_COMPILATION_CONDITIONS="$conds" \
+            SWIFT_ACTIVE_COMPILATION_CONDITIONS="$conds" ${extra[@]+"${extra[@]}"} \
             -sdk iphoneos -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/App.xcarchive" \
             DEVELOPMENT_TEAM="$APPLE_TEAM_ID" CODE_SIGN_STYLE=Automatic CODE_SIGNING_ALLOWED=NO \
             CURRENT_PROJECT_VERSION="$GITHUB_RUN_NUMBER" \

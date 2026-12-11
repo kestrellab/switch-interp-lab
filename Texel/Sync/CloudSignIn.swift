@@ -90,7 +90,8 @@ final class CloudSignIn: NSObject, ASWebAuthenticationPresentationContextProvidi
         UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first ?? ASPresentationAnchor()
     }
 
-    func connect(_ service: SyncService) async throws -> SyncConnection {
+    /// `scope` replaces the sync's own (Google Drive games ask to read the Drive); `id` is where the sign-in is kept.
+    func connect(_ service: SyncService, scope: String? = nil, id: UUID? = nil) async throws -> SyncConnection {
         guard service.configured else { throw SyncProblem(String(format: "Direct %@ sign-in needs a Kestrel Lab app registration.".localized, service.title)) }
         func nonce() throws -> String {
             var bytes = [UInt8](repeating: 0, count: 32)
@@ -103,7 +104,7 @@ final class CloudSignIn: NSObject, ASWebAuthenticationPresentationContextProvidi
                       "response_type": "code", "code_challenge_method": "S256",
                       "code_challenge": Data(SHA256.hash(data: Data(verifier.utf8))).base64URL]
         if service == .google {
-            fields["scope"] = "https://www.googleapis.com/auth/drive.appdata"
+            fields["scope"] = scope ?? "https://www.googleapis.com/auth/drive.appdata"
             fields["access_type"] = "offline"
             fields["prompt"] = "consent"
         } else {
@@ -131,7 +132,8 @@ final class CloudSignIn: NSObject, ASWebAuthenticationPresentationContextProvidi
         let token = try await CloudToken.request(service, fields: ["grant_type": "authorization_code", "code": code,
                                                      "code_verifier": verifier, "redirect_uri": service.redirect])
         guard let refresh = token.refresh_token else { throw SyncProblem("Allow offline access so Kestrel Lab can sync between sessions.") }
-        let connection = SyncConnection(service: service)
+        var connection = SyncConnection(service: service)
+        if let id { connection.id = id; SyncCredentials.forget(id) }
         try SyncCredentials.save(refresh, id: connection.id)
         return connection
     }
