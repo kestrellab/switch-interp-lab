@@ -517,6 +517,8 @@ targets:
       path: Texel/Resources/Info.plist
       properties:
         CFBundleDisplayName: Kestrel Lab
+        # Sign-in sheets ("… Wants to Use accounts.google.com to Sign In") show this name, not the display name.
+        CFBundleName: Kestrel Lab
         CFBundleShortVersionString: "1.0.6"
         CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
         UIAppFonts:

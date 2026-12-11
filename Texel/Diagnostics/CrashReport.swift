@@ -207,7 +207,7 @@ extension CrashReport {
         let name: String
         let binary: String?
         if game.system == .nintendoSwitch {
-            (name, binary) = ("TexelSwitch (Ryujinx-based, interpreter)", "TexelSwitch")
+            (name, binary) = ("Kestrel Switch (Ryujinx-based, interpreter)", "TexelSwitch")
         } else if game.system == .wiiu {
             (name, binary) = ("Cemu (Muffin, interpreter)", CemuCore.frameworkName)
         } else if game.usesWebPS2Core {
