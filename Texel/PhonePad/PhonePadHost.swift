@@ -101,7 +101,8 @@ final class PhonePadHost {
         parameters.includePeerToPeer = true
         do {
             // The PC's port when it's free; any port otherwise (Bonjour tells the other phone which).
-            let listener = (try? NWListener(using: parameters, on: 47820)) ?? (try NWListener(using: parameters))
+            let preferred = try? NWListener(using: parameters, on: 47820)
+            let listener = try preferred ?? NWListener(using: parameters)
             listener.service = NWListener.Service(name: name, type: "_kestrelpad._tcp",
                                                   txtRecord: NWTXTRecord(["v": "1", "id": Self.deviceID]))
             listener.newConnectionHandler = { [weak self] connection in
