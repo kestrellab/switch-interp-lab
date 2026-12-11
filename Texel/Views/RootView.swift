@@ -11,6 +11,8 @@ struct RootView: View {
     @Environment(MenuAudio.self) private var audio
     @Environment(SkinStore.self) private var skins
     @State private var showWhatsNew = false
+    /// The cloud sync's hold while a game started from the home screen runs.
+    @State private var homePlayToken = UUID()
     @State private var showOnboarding = false
     /// Games an earlier build unpacked from an arcade ZIP and filed under a console (`LibraryStore.suspectedArcadeChips`).
     @State private var arcadeChipSuspects: [Game] = []
@@ -106,6 +108,16 @@ struct RootView: View {
         .sheet(item: $app.selectedGame) { game in Group {
             GameDetailView(gameID: game.id)
         }.texelEnvironment() }
+        // Play on the home screen: the game itself, with no page opening first.
+        .fullScreenCover(item: $app.playingGame, onDismiss: {
+            cloudSync.endPlaying(homePlayToken)
+            CrashReporter.shared.gameEnded()
+            if PlaySessions.shared.end(reportCount: CrashReporter.shared.reports.count) == .rating {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1) { PlaySessions.requestRating() }
+            }
+        }) { game in GamePlayerScreen(game: game).texelEnvironment() }
+        // Sync waits while the game runs.
+        .onChange(of: app.playingGame?.id) { _, id in if id != nil { cloudSync.beginPlaying(homePlayToken) } }
         .sheet(item: $app.artworkSelection) { selection in Group {
             if let game = library.games.first(where: { $0.id == selection.id }) {
                 CoverPickerSheet(game: game, initialSlot: selection.slot)

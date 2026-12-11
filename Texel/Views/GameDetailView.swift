@@ -115,30 +115,7 @@ struct GameDetailView: View {
             if PlaySessions.shared.end(reportCount: CrashReporter.shared.reports.count) == .rating {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 1) { PlaySessions.requestRating() }
             }
-        }) { game in Group {
-            Group {
-                if ScreenshotMode.isOn {
-                    PlayerView(game: game)
-                } else if game.system == .nintendoSwitch {
-                    SwitchPlayerView(game: game)
-                } else if game.system == .wiiu {
-                    WiiUPlayerView(game: game)
-                } else if game.usesWebPS2Core {
-                    PS2WebPlayerView(game: game)
-                } else {
-                    PlayerView(game: game)
-                }
-            }
-            .gameExternalDisplay()
-            // Cleared when the game closes normally; left behind, it becomes a crash report at the next launch.
-            .onAppear { CrashReporter.shared.gameStarted(game, file: library.fileURL(for: game)) }
-            .onAppear { PlaySessions.shared.begin(reportCount: CrashReporter.shared.reports.count) }
-            .onAppear { menuAudio.setGamePlaying(true) }
-            .onDisappear { menuAudio.setGamePlaying(false) }
-            // No manual folder listing or automatic manual downloads while a game runs.
-            .onAppear { ManualLibrary.shared.gameRunning = true }
-            .onDisappear { ManualLibrary.shared.gameRunning = false }
-        }.texelEnvironment() }
+        }) { game in GamePlayerScreen(game: game).texelEnvironment() }
         .sheet(isPresented: $editingFacts) { Group {
             if let game { GameFactsEditor(game: game) }
         }.texelEnvironment() }
@@ -1047,9 +1024,8 @@ struct GameDetailView: View {
 
     /// A Neo Geo game whose BIOS zip isn't in System files (aes.zip or neogeo.zip; neocdz.zip for a CD).
     private func needsNeoGeoBIOS(_ game: Game) -> Bool {
-        guard game.system == .neoGeo || game.system == .neoGeoCD else { return false }
         _ = biosRevision
-        return NeoGeo.missingBIOS(cd: game.system == .neoGeoCD) != nil
+        return GameLaunch.needsNeoGeoBIOS(game)
     }
 
     /// The BIOS an Intellivision, ColecoVision or PC-FX game still needs, or nil. The Intellivision needs both its files.
@@ -1062,37 +1038,10 @@ struct GameDetailView: View {
 
     private func missingConsoleBIOS(_ game: Game) -> SystemFile? {
         _ = biosRevision
-        switch game.system {
-        case .intellivision: return SystemFile.intellivisionBIOS.installed.count < 2 ? .intellivisionBIOS : nil
-        case .colecoVision: return SystemFile.colecoBIOS.installed.isEmpty ? .colecoBIOS : nil
-        case .pcfx: return SystemFile.pcfxBIOS.installed.isEmpty ? .pcfxBIOS : nil
-        // VICE is built without Commodore's ROMs: every game needs the player's KERNAL, BASIC and character ROMs, disk
-        // games the 1541 drive ROM too.
-        case .c64: return Computers.missingC64ROMs(for: library.fileURL(for: game)).isEmpty ? nil : .c64ROMs
-        // The second set of computers that need the player's own ROMs (VICE's other machines, the Mac, X1, Apple II).
-        case let system where GameSystem.secondComputers.contains(system):
-            let missing = Computers.missingROMs(for: system, file: library.fileURL(for: game), model: GamePreferences.read(game.id).computerModel)
-            return missing.isEmpty ? nil : SystemFile.computerROMs(for: system)
-        // The third batch: O2EM, FreeChaF and EmuSCV start through the console's own BIOS, the CD32 through its own
-        // Kickstart and extended ROM, and Flycast's NAOMI and Atomiswave games through the board's BIOS set.
-        // Famicom Disk System games start through the Disk System's BIOS.
-        case .nes: return game.fileName.lowercased().hasSuffix(".fds") && SystemFile.fdsBIOS.installed.isEmpty ? .fdsBIOS : nil
-        case .odyssey2: return SystemFile.odyssey2BIOS.installed.contains("o2rom.bin") ? nil : .odyssey2BIOS
-        case .channelF: return SystemFile.channelFBIOS.installed.contains("sl31254.bin")
-            && !Set(SystemFile.channelFBIOS.installed).isDisjoint(with: ["sl31253.bin", "sl90025.bin"]) ? nil : .channelFBIOS
-        case .superCassetteVision: return SystemFile.scvBIOS.installed.isEmpty ? .scvBIOS : nil
-        case .cd32: return SystemFile.cd32ROMs.installed.count < 2 ? .cd32ROMs : nil
-        case .naomi: return NaomiSets.installedBIOS.contains { $0.hasPrefix("naomi") || !$0.hasPrefix("awbios") } ? nil : .naomiBIOS
-        case .atomiswave: return NaomiSets.installedBIOS.contains { $0.hasPrefix("awbios") } ? nil : .naomiBIOS
-        // The fourth batch: zcdi runs the CD-i's own BIOS, JollyCV the CreatiVision's.
-        case .cdi: return Set(SystemFile.cdiBIOS.installed).isDisjoint(with: ["cdi200.rom", "cdi220b.rom"]) ? .cdiBIOS : nil
-        case .creatiVision: return SystemFile.creatiVisionBIOS.installed.isEmpty ? .creatiVisionBIOS : nil
-        // The extras batch: Numero runs the player's own TI-83 ROM.
-        case .ti83: return SystemFile.ti83ROM.installed.isEmpty ? .ti83ROM : nil
-        default: return nil
-        }
+        return GameLaunch.missingConsoleBIOS(game, file: library.fileURL(for: game))
     }
 
+    private func needsSystemCard(_ game: Game) -> Bool { GameLaunch.needsSystemCard(game, file: library.fileURL(for: game)) }
     /// A PC Engine CD-ROM² game (a disc image, not a HuCard) with no System Card installed.
     /// For an arcade game: the disc images it still needs and whether it is a light-gun game. Nil when neither.
     private func arcadeNotice(_ game: Game) -> (set: String, support: [String], disks: [String], undumped: [String], imperfect: Bool, lightgun: Bool, preliminary: Bool)? {
@@ -1108,11 +1057,6 @@ struct GameDetailView: View {
             : (name, support, disks, set.undumpedDisks, imperfect, set.usesLightgun, set.s == "p")
     }
 
-    private func needsSystemCard(_ game: Game) -> Bool {
-        guard game.system == .pcEngine,
-              ["cue", "chd", "ccd", "img", "iso", "m3u"].contains(library.fileURL(for: game).pathExtension.lowercased()) else { return false }
-        return SystemFile.pceSystemCard.installed.isEmpty
-    }
 
     private func play() {
         guard let game else { return }
@@ -1382,5 +1326,99 @@ private struct ChipFlow: Layout {
             rows[rows.count - 1] = row
         }
         return rows
+    }
+}
+
+
+/// What the game page checks before playing, shared with the home screen's Play button, which starts a game straight
+/// away when none of it applies and opens the page (to explain) when something does.
+enum GameLaunch {
+    @MainActor static func hasCore(_ game: Game) -> Bool {
+        LibretroCore.Kind.forSystem(game.system) != nil || (game.system == .wiiu && CemuCore.isInstalled)
+            || (game.system == .nintendoSwitch && SwitchCore.isInstalled)
+    }
+
+    /// True when Play can start the game with no page in between: it has a core, needs no BIOS, card or decryption.
+    @MainActor static func startsDirectly(_ game: Game, file: URL) -> Bool {
+        if ScreenshotMode.isOn { return true }
+        guard hasCore(game), !game.isDemo else { return false }
+        if game.system == .ps2, LibretroCore.Kind.playStation2 == .play { return false }
+        if game.system == .vita || game.system == .n3ds { return false }
+        return !needsSystemCard(game, file: file) && !needsNeoGeoBIOS(game) && missingConsoleBIOS(game, file: file) == nil
+    }
+
+    static func needsNeoGeoBIOS(_ game: Game) -> Bool {
+        guard game.system == .neoGeo || game.system == .neoGeoCD else { return false }
+        return NeoGeo.missingBIOS(cd: game.system == .neoGeoCD) != nil
+    }
+
+    static func needsSystemCard(_ game: Game, file: URL) -> Bool {
+        guard game.system == .pcEngine,
+              ["cue", "chd", "ccd", "img", "iso", "m3u"].contains(file.pathExtension.lowercased()) else { return false }
+        return SystemFile.pceSystemCard.installed.isEmpty
+    }
+
+    static func missingConsoleBIOS(_ game: Game, file: URL) -> SystemFile? {
+        switch game.system {
+        case .intellivision: return SystemFile.intellivisionBIOS.installed.count < 2 ? .intellivisionBIOS : nil
+        case .colecoVision: return SystemFile.colecoBIOS.installed.isEmpty ? .colecoBIOS : nil
+        case .pcfx: return SystemFile.pcfxBIOS.installed.isEmpty ? .pcfxBIOS : nil
+        // VICE is built without Commodore's ROMs: every game needs the player's KERNAL, BASIC and character ROMs, disk
+        // games the 1541 drive ROM too.
+        case .c64: return Computers.missingC64ROMs(for: file).isEmpty ? nil : .c64ROMs
+        // The second set of computers that need the player's own ROMs (VICE's other machines, the Mac, X1, Apple II).
+        case let system where GameSystem.secondComputers.contains(system):
+            let missing = Computers.missingROMs(for: system, file: file, model: GamePreferences.read(game.id).computerModel)
+            return missing.isEmpty ? nil : SystemFile.computerROMs(for: system)
+        // The third batch: O2EM, FreeChaF and EmuSCV start through the console's own BIOS, the CD32 through its own
+        // Kickstart and extended ROM, and Flycast's NAOMI and Atomiswave games through the board's BIOS set.
+        // Famicom Disk System games start through the Disk System's BIOS.
+        case .nes: return game.fileName.lowercased().hasSuffix(".fds") && SystemFile.fdsBIOS.installed.isEmpty ? .fdsBIOS : nil
+        case .odyssey2: return SystemFile.odyssey2BIOS.installed.contains("o2rom.bin") ? nil : .odyssey2BIOS
+        case .channelF: return SystemFile.channelFBIOS.installed.contains("sl31254.bin")
+            && !Set(SystemFile.channelFBIOS.installed).isDisjoint(with: ["sl31253.bin", "sl90025.bin"]) ? nil : .channelFBIOS
+        case .superCassetteVision: return SystemFile.scvBIOS.installed.isEmpty ? .scvBIOS : nil
+        case .cd32: return SystemFile.cd32ROMs.installed.count < 2 ? .cd32ROMs : nil
+        case .naomi: return NaomiSets.installedBIOS.contains { $0.hasPrefix("naomi") || !$0.hasPrefix("awbios") } ? nil : .naomiBIOS
+        case .atomiswave: return NaomiSets.installedBIOS.contains { $0.hasPrefix("awbios") } ? nil : .naomiBIOS
+        // The fourth batch: zcdi runs the CD-i's own BIOS, JollyCV the CreatiVision's.
+        case .cdi: return Set(SystemFile.cdiBIOS.installed).isDisjoint(with: ["cdi200.rom", "cdi220b.rom"]) ? .cdiBIOS : nil
+        case .creatiVision: return SystemFile.creatiVisionBIOS.installed.isEmpty ? .creatiVisionBIOS : nil
+        // The extras batch: Numero runs the player's own TI-83 ROM.
+        case .ti83: return SystemFile.ti83ROM.installed.isEmpty ? .ti83ROM : nil
+        default: return nil
+        }
+    }
+}
+
+/// A running game, full screen: the right player for its console, with the bookkeeping around a session.
+struct GamePlayerScreen: View {
+    let game: Game
+    @Environment(LibraryStore.self) private var library
+    @Environment(MenuAudio.self) private var menuAudio
+
+    var body: some View {
+        Group {
+            if ScreenshotMode.isOn {
+                PlayerView(game: game)
+            } else if game.system == .nintendoSwitch {
+                SwitchPlayerView(game: game)
+            } else if game.system == .wiiu {
+                WiiUPlayerView(game: game)
+            } else if game.usesWebPS2Core {
+                PS2WebPlayerView(game: game)
+            } else {
+                PlayerView(game: game)
+            }
+        }
+        .gameExternalDisplay()
+        // Cleared when the game closes normally; left behind, it becomes a crash report at the next launch.
+        .onAppear { CrashReporter.shared.gameStarted(game, file: library.fileURL(for: game)) }
+        .onAppear { PlaySessions.shared.begin(reportCount: CrashReporter.shared.reports.count) }
+        .onAppear { menuAudio.setGamePlaying(true) }
+        .onDisappear { menuAudio.setGamePlaying(false) }
+        // No manual folder listing or automatic manual downloads while a game runs.
+        .onAppear { ManualLibrary.shared.gameRunning = true }
+        .onDisappear { ManualLibrary.shared.gameRunning = false }
     }
 }

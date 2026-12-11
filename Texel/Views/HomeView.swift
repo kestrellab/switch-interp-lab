@@ -491,8 +491,15 @@ struct HomeView: View {
 
     private func playButton(_ game: Game) -> some View {
         Button {
-            PlayRequest.request(game.id)
-            app.selectedGame = game
+            // Straight into the game. Only when something must be explained first (a missing BIOS, a game to
+            // decrypt) does its page open, and start it from there.
+            if GameLaunch.startsDirectly(game, file: library.fileURL(for: game)) {
+                library.markPlayed(game)
+                app.playingGame = game
+            } else {
+                PlayRequest.request(game.id)
+                app.selectedGame = game
+            }
         } label: {
             HStack(alignment: .center, spacing: 7) {
                 Image(systemName: "play.fill").font(.system(size: 14, weight: .black)).offset(x: 1)

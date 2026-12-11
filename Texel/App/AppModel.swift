@@ -31,6 +31,8 @@ final class AppModel {
     var showSkins = false
     var showMapping = false
     var selectedGame: Game?
+    /// A game started straight from the home screen (its Play button), shown over everything without its page.
+    var playingGame: Game?
     var artworkSelection: ArtworkSelection?
 
     init() {
