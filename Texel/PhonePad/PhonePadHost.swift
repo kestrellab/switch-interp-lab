@@ -1,4 +1,5 @@
 import Foundation
+import GameController
 import Network
 import UIKit
 
@@ -12,12 +13,25 @@ final class RemotePads: @unchecked Sendable {
         var bits: UInt32 = 0
         /// Left x, left y, right x, right y, -1...1, y positive down.
         var sticks = SIMD4<Float>(repeating: 0)
+        /// Where the phone points (Wii), 0...1 across the picture from its top left; nil while it isn't aiming.
+        var aim: SIMD2<Float>?
+        /// The phone's motion in its own axes: rotation in radians a second, acceleration with gravity in g.
+        var gyro: SIMD3<Float>?
+        var accel = SIMD3<Float>(repeating: 0)
     }
 
     private let lock = NSLock()
     private var pads: [Int: Pad] = [:]
 
     func set(_ port: Int, _ pad: Pad?) { lock.withLock { pads[port] = pad } }
+    /// Changes part of a port's pad (buttons, aim or motion), if a phone plays on it.
+    func update(_ port: Int, _ change: (inout Pad) -> Void) {
+        lock.withLock {
+            guard var pad = pads[port] else { return }
+            change(&pad)
+            pads[port] = pad
+        }
+    }
     func pad(_ port: Int) -> Pad? { lock.withLock { pads[port] } }
     func removeAll() { lock.withLock { pads.removeAll() } }
 }
@@ -83,7 +97,8 @@ final class PhonePadHost {
         let websocket = NWProtocolWebSocket.Options()
         websocket.autoReplyPing = true
         parameters.defaultProtocolStack.applicationProtocols.insert(websocket, at: 0)
-        parameters.includePeerToPeer = false
+        // Phones next to each other connect directly, with no Wi-Fi network around (Apple's peer-to-peer Wi-Fi).
+        parameters.includePeerToPeer = true
         do {
             // The PC's port when it's free; any port otherwise (Bonjour tells the other phone which).
             let listener = (try? NWListener(using: parameters, on: 47820)) ?? (try NWListener(using: parameters))
@@ -106,6 +121,9 @@ final class PhonePadHost {
             watchdog = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { _ in
                 Task { @MainActor in PhonePadHost.shared.dropSilent() }
             }
+            stand = Timer.scheduledTimer(withTimeInterval: 1 / 60, repeats: true) { _ in
+                Task { @MainActor in PhonePadHost.shared.updateStandIns() }
+            }
         } catch {
             problem = "Couldn't open this phone to other phones."
         }
@@ -118,6 +136,9 @@ final class PhonePadHost {
         listener = nil
         watchdog?.invalidate()
         watchdog = nil
+        stand?.invalidate()
+        stand = nil
+        standIns.removeAll()
         isOn = false
         RemotePads.shared.removeAll()
         revision += 1
@@ -147,6 +168,7 @@ final class PhonePadHost {
             }
             welcome(guests[index])
         }
+        for port in standIns.keys where !taken.contains(port) { standIns[port] = nil }
         return taken
     }
 
@@ -196,7 +218,24 @@ final class PhonePadHost {
             guests[index].lastHeard = Date()
             switch kind {
             case "pad":
-                if let port = guests[index].port { RemotePads.shared.set(port, Self.pad(from: message)) }
+                if let port = guests[index].port {
+                    let next = Self.pad(from: message)
+                    RemotePads.shared.update(port) { $0.bits = next.bits; $0.sticks = next.sticks }
+                }
+            case "aim":
+                if let port = guests[index].port {
+                    let x = (message["x"] as? Double).map(Float.init), y = (message["y"] as? Double).map(Float.init)
+                    RemotePads.shared.update(port) { $0.aim = x.flatMap { x in y.map { SIMD2(x, $0) } } }
+                }
+            case "motion":
+                if let port = guests[index].port, let g = message["g"] as? [Double], let a = message["a"] as? [Double],
+                   g.count == 3, a.count == 3 {
+                    let radians = Float.pi / 180
+                    RemotePads.shared.update(port) {
+                        $0.gyro = SIMD3(Float(g[0]), Float(g[1]), Float(g[2])) * radians
+                        $0.accel = SIMD3(Float(a[0]), Float(a[1]), Float(a[2]))
+                    }
+                }
             case "bye":
                 drop(joined)
                 return nil
@@ -263,6 +302,51 @@ final class PhonePadHost {
         if let port = guest.port { RemotePads.shared.set(port, nil) }
         guest.connection.cancel()
         revision += 1
+    }
+
+    // MARK: Stand-in controllers (Wii U)
+
+    /// Cemu takes Apple game controllers, not button bits: a joined phone plays a Wii U game through a software
+    /// controller (`GCController.withExtendedGamepad`) whose buttons are set from the phone 60 times a second.
+    private var standIns: [Int: GCController] = [:]
+    private var stand: Timer?
+
+    /// The stand-in controller for a port a phone plays on.
+    func standIn(port: Int) -> GCController {
+        if let controller = standIns[port] { return controller }
+        let controller = GCController.withExtendedGamepad()
+        standIns[port] = controller
+        return controller
+    }
+
+    private func updateStandIns() {
+        for (port, controller) in standIns {
+            guard let gamepad = controller.extendedGamepad else { continue }
+            let pad = RemotePads.shared.pad(port) ?? RemotePads.Pad()
+            func press(_ button: GCControllerButtonInput?, _ key: RetroPad) {
+                let value: Float = pad.bits & key.bit != 0 ? 1 : 0
+                if button?.value != value { button?.setValue(value) }
+            }
+            // Positions as on a real controller: libretro B is the bottom face button (GameController's A).
+            press(gamepad.buttonA, .b)
+            press(gamepad.buttonB, .a)
+            press(gamepad.buttonX, .y)
+            press(gamepad.buttonY, .x)
+            press(gamepad.leftShoulder, .l)
+            press(gamepad.rightShoulder, .r)
+            press(gamepad.leftTrigger, .l2)
+            press(gamepad.rightTrigger, .r2)
+            press(gamepad.buttonMenu, .start)
+            press(gamepad.buttonOptions, .select)
+            press(gamepad.leftThumbstickButton, .l3)
+            press(gamepad.rightThumbstickButton, .r3)
+            let dx: Float = (pad.bits & RetroPad.right.bit != 0 ? 1 : 0) - (pad.bits & RetroPad.left.bit != 0 ? 1 : 0)
+            let dy: Float = (pad.bits & RetroPad.up.bit != 0 ? 1 : 0) - (pad.bits & RetroPad.down.bit != 0 ? 1 : 0)
+            gamepad.dpad.setValueForXAxis(dx, yAxis: dy)
+            // GameController's sticks are y up.
+            gamepad.leftThumbstick.setValueForXAxis(pad.sticks[0], yAxis: -pad.sticks[1])
+            gamepad.rightThumbstick.setValueForXAxis(pad.sticks[2], yAxis: -pad.sticks[3])
+        }
     }
 
     /// A phone silent for 3 seconds has gone (its keep-alive comes every 200 ms).

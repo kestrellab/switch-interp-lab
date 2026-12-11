@@ -23,6 +23,8 @@ final class PhonePadClient {
         var id: String { name }
         let name: String
         let endpoint: NWEndpoint
+        /// Another phone (it advertises an id): reached directly, with or without a Wi-Fi network.
+        var isPhone = false
     }
 
     enum State: Equatable {
@@ -43,6 +45,10 @@ final class PhonePadClient {
     /// The console the PC is playing (a `GameSystem` raw value), nil in its menus.
     private(set) var system: GameSystem?
     var sendsMotion = false { didSet { updateMotion() } }
+    /// Wii games: the phone points like a Wii Remote and its motion goes along, whatever the Motion switch says.
+    private var playsWii: Bool { system == .wii }
+    private var lastAim: SIMD2<Float>?
+    private var aiming = false
 
     private var buttons: UInt32 = 0
     private var sticks = (lx: 0, ly: 0, rx: 0, ry: 0)
@@ -57,6 +63,8 @@ final class PhonePadClient {
 
     private var browser: NWBrowser?
     private var task: URLSessionWebSocketTask?
+    /// The connection to another phone (Network framework, so it can go over peer-to-peer Wi-Fi).
+    private var link: NWConnection?
     private let session = URLSession(configuration: .ephemeral)
     private var keepAlive: Timer?
     private let motion = CMMotionManager()
@@ -69,14 +77,20 @@ final class PhonePadClient {
 
     func startBrowsing() {
         guard browser == nil else { return }
-        let browser = NWBrowser(for: .bonjourWithTXTRecord(type: "_kestrelpad._tcp", domain: nil), using: .tcp)
+        let parameters = NWParameters.tcp
+        parameters.includePeerToPeer = true
+        let browser = NWBrowser(for: .bonjourWithTXTRecord(type: "_kestrelpad._tcp", domain: nil), using: parameters)
         let own = PhonePadHost.deviceID
         browser.browseResultsChangedHandler = { [weak self] results, _ in
             let found = results.compactMap { result -> PC? in
                 guard case let .service(name, _, _, _) = result.endpoint else { return nil }
                 // This phone itself, when it's open to other phones.
-                if case let .bonjour(txt) = result.metadata, txt["id"] == own { return nil }
-                return PC(name: name, endpoint: result.endpoint)
+                var isPhone = false
+                if case let .bonjour(txt) = result.metadata {
+                    if txt["id"] == own { return nil }
+                    isPhone = txt["id"] != nil
+                }
+                return PC(name: name, endpoint: result.endpoint, isPhone: isPhone)
             }
             Task { @MainActor in self?.pcs = found.sorted { $0.name < $1.name } }
         }
@@ -95,6 +109,10 @@ final class PhonePadClient {
     func connect(to pc: PC, code: String) {
         pcName = pc.name
         state = .connecting
+        if pc.isPhone {
+            openDirect(pc.endpoint, code: code)
+            return
+        }
         Task {
             do {
                 let url = try await Self.resolve(pc.endpoint)
@@ -153,7 +171,65 @@ final class PhonePadClient {
         }
     }
 
+    /// Another phone: a WebSocket over the Network framework straight to its Bonjour service, so two phones with no
+    /// Wi-Fi network between them still find each other.
+    private func openDirect(_ endpoint: NWEndpoint, code: String) {
+        close()
+        let parameters = NWParameters.tcp
+        let websocket = NWProtocolWebSocket.Options()
+        websocket.autoReplyPing = true
+        parameters.defaultProtocolStack.applicationProtocols.insert(websocket, at: 0)
+        parameters.includePeerToPeer = true
+        let link = NWConnection(to: endpoint, using: parameters)
+        self.link = link
+        link.stateUpdateHandler = { [weak self] state in
+            Task { @MainActor in
+                guard let self, self.link === link else { return }
+                switch state {
+                case .ready:
+                    let name = UIDevice.current.name.replacingOccurrences(of: "\"", with: "'")
+                    self.send(#"{"t":"hello","k":"\#(code)","name":"\#(name)","app":"kestrel-ios","v":1}"#)
+                    self.receive(on: link)
+                case .failed, .cancelled:
+                    self.lost()
+                default:
+                    break
+                }
+            }
+        }
+        link.start(queue: .main)
+        Task {
+            try? await Task.sleep(for: .seconds(8))
+            if self.link === link && state == .connecting {
+                close()
+                state = .failed("\(pcName) didn't answer. Check that Let other phones join is on there.")
+            }
+        }
+    }
+
+    private func receive(on link: NWConnection) {
+        link.receiveMessage { [weak self] data, _, _, error in
+            Task { @MainActor in
+                guard let self, self.link === link else { return }
+                if error != nil { self.lost(); return }
+                if let data, let text = String(data: data, encoding: .utf8) { self.handle(text) }
+                if self.link === link { self.receive(on: link) }
+            }
+        }
+    }
+
+    private func lost() {
+        let wasConnected = state == .connected
+        guard wasConnected || state == .connecting else { return }
+        close()
+        state = .failed(wasConnected ? "Lost the connection to \(pcName)." : "Couldn't connect to \(pcName).")
+    }
+
     private func close() {
+        link?.cancel()
+        link = nil
+        stopAiming()
+        system = nil
         keepAlive?.invalidate()
         keepAlive = nil
         touchTimer?.invalidate()
@@ -203,6 +279,8 @@ final class PhonePadClient {
                 touchInput.setTouchStick(0, x: 0, y: 0)
                 touchInput.setTouchStick(1, x: 0, y: 0)
                 if let next { touchInput.system = next }
+                if next == .wii { startAiming() } else { stopAiming() }
+                updateMotion()
                 buttons = 0
                 sticks = (0, 0, 0, 0)
                 triggers = (0, 0)
@@ -260,6 +338,7 @@ final class PhonePadClient {
 
     private func readTouchControls() {
         guard state == .connected, system != nil else { return }
+        if playsWii { sendAim() }
         let held = touchInput.touchBits
         var next: UInt32 = 0
         for (pad, bit) in Self.touchMap where held & pad.bit != 0 { next |= UInt32(1) << UInt32(bit.rawValue) }
@@ -322,7 +401,44 @@ final class PhonePadClient {
     }
 
     private func send(_ text: String) {
+        if let link {
+            let metadata = NWProtocolWebSocket.Metadata(opcode: .text)
+            let context = NWConnection.ContentContext(identifier: "pad", metadata: [metadata])
+            link.send(content: Data(text.utf8), contentContext: context, isComplete: true, completion: .idempotent)
+            return
+        }
         task?.send(.string(text)) { _ in }
+    }
+
+    // MARK: Pointing (Wii)
+
+    /// Point the top of the phone at the middle of the screen and recenter; turning it moves the Wii pointer.
+    /// Worked out here (the same aiming as a Wii game on this phone) and sent as a spot on the picture.
+    private func startAiming() {
+        WiiPhoneMotion.shared.configure(enabled: true)
+        WiiPhoneMotion.shared.setAiming(true)
+        aiming = true
+        lastAim = nil
+    }
+
+    private func stopAiming() {
+        guard aiming else { return }
+        aiming = false
+        WiiPhoneMotion.shared.setAiming(false)
+        WiiPhoneMotion.shared.configure(enabled: false)
+        lastAim = nil
+    }
+
+    func recenterAim() {
+        WiiPhoneMotion.shared.recenter()
+    }
+
+    private func sendAim() {
+        guard let aim = WiiPhoneMotion.shared.aim() else { return }
+        let spot = SIMD2(aim.x, aim.y)
+        if let lastAim, abs(lastAim.x - spot.x) < 0.001, abs(lastAim.y - spot.y) < 0.001 { return }
+        lastAim = spot
+        send(String(format: #"{"t":"aim","x":%.4f,"y":%.4f}"#, spot.x, spot.y))
     }
 
     // MARK: Motion (Wii)
@@ -330,7 +446,7 @@ final class PhonePadClient {
     /// Gyro in degrees a second and acceleration (gravity included) in g, both in the phone's own axes: x across
     /// the screen, y up the screen, z out of the screen. The PC turns them into its controller's axes.
     private func updateMotion() {
-        guard state == .connected, sendsMotion, motion.isDeviceMotionAvailable else {
+        guard state == .connected, sendsMotion || playsWii, motion.isDeviceMotionAvailable else {
             motion.stopDeviceMotionUpdates()
             return
         }

@@ -228,6 +228,16 @@ struct PhonePadView: View {
             Text("Playing on \(client.pcName)").font(Theme.display(17)).lineLimit(1)
             Text(system.name).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
             header
+            if system == .wii {
+                Button {
+                    client.recenterAim()
+                } label: {
+                    Label("Point at the middle, then tap to recenter", systemImage: "scope")
+                        .font(.caption.weight(.semibold))
+                }
+                .buttonStyle(.bordered)
+                .tint(Theme.v)
+            }
         }
         .padding(18)
         .frame(maxWidth: .infinity, maxHeight: .infinity)

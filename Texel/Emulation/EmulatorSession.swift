@@ -311,6 +311,8 @@ final class EmulatorSession {
             player.touchBits = pad.bits
             player.setTouchStick(0, x: pad.sticks[0], y: pad.sticks[1])
             player.setTouchStick(1, x: pad.sticks[2], y: pad.sticks[3])
+            // Wii: the friend's phone points like a Wii Remote.
+            if let aim = pad.aim { player.setPointer(x: aim.x, y: aim.y, pressed: true) }
             player.poll(nil)
         }
     }
