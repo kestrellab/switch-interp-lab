@@ -246,9 +246,9 @@ struct HomeView: View {
                                 .scrollTransition(.interactive, axis: .horizontal) { content, phase in
                                     let v = phase.value, d = min(abs(v), 1)
                                     return content
-                                        .rotation3DEffect(.degrees(reduceMotion ? 0 : -v * 40), axis: (x: 0, y: 1, z: 0),
+                                        .rotation3DEffect(.degrees(reduceMotion ? 0 : -v * 36), axis: (x: 0, y: 1, z: 0),
                                                           perspective: 0.5)
-                                        .scaleEffect(reduceMotion ? 1 : 1 - d * 0.14)
+                                        .scaleEffect(reduceMotion ? 1 : 1 - d * 0.2)
                                         .offset(x: reduceMotion ? 0 : -v * (Self.wideGap + wideCardWidth * 0.3))
                                         .brightness(-d * 0.22)
                                 }
