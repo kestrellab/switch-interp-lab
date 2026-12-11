@@ -39,9 +39,6 @@ struct HomeView: View {
     /// The landscape layout of the top row (Settings › Display, or the menu on its label).
     @AppStorage(TileStyle.key) private var tileStyleRaw = TileStyle.plain.rawValue
     @AppStorage(SpotlightDeck.Style.key) private var landscapeStyleRaw = SpotlightDeck.Style.spotlight.rawValue
-    /// Where the stacks, cinema or spines deck is, in games, and where a drag on it began.
-    @State private var deckPosition: Double = 0
-    @State private var deckDragStart: Double?
 
     private var landscapeStyle: SpotlightDeck.Style { SpotlightDeck.Style(rawValue: landscapeStyleRaw) ?? .spotlight }
 
@@ -92,7 +89,10 @@ struct HomeView: View {
                     }
                 }
             }
-            .background { SpotlightBackdrop(games: spotlightGames, scroll: carouselScroll, fallback: focusedGame) }
+            .background {
+                SpotlightBackdrop(games: spotlightGames, scroll: carouselScroll, fallback: focusedGame,
+                                  cinema: compact && landscapeStyle == .cinema)
+            }
             .toolbarBackground(.hidden, for: .navigationBar)
             // The title lives in the page, not the bar: with four buttons the bar has no room for it once it collapses.
             .navigationTitle("")
@@ -324,8 +324,6 @@ struct HomeView: View {
             focusedID = nil
             carouselID = nil
         }
-        .onChange(of: focusedID) { syncDeck(picks) }
-        .onChange(of: landscapeStyleRaw) { syncDeck(picks, animated: false) }
         .sensoryFeedback(.selection, trigger: carouselID)
     }
 
@@ -334,56 +332,16 @@ struct HomeView: View {
     private func deck(_ picks: [Game]) -> some View {
         let style = landscapeStyle
         let height: CGFloat = style == .cinema ? 250 : 236
-        return SpotlightDeck(position: deckPosition, style: style, games: picks, width: max(carouselWidth, 300),
-                             height: height,
-                             info: { game, size in AnyView(deckInfo(game, titleSize: size)) },
-                             open: { app.selectedGame = $0 },
-                             select: { settleDeck(Double($0), picks) })
+        // Its own view, holding its own position: a drag redraws the deck, not the whole home screen.
+        return DeckShelf(style: style, games: picks, width: max(carouselWidth, 300), height: height,
+                         selectedID: carouselID ?? focusedID, scroll: carouselScroll,
+                         info: { game, size in AnyView(deckInfo(game, titleSize: size)) },
+                         open: { app.selectedGame = $0 },
+                         settled: { id in if carouselID != id { carouselID = id } })
             .frame(maxWidth: .infinity, alignment: .leading)
             .frame(height: height)
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { carouselWidth = $0 }
-            .contentShape(Rectangle())
-            .gesture(
-                DragGesture(minimumDistance: 10)
-                    .onChanged { value in
-                        let start = deckDragStart ?? deckPosition
-                        if deckDragStart == nil { deckDragStart = deckPosition }
-                        let last = Double(max(picks.count - 1, 0))
-                        deckPosition = min(max(start - Double(value.translation.width / style.step), -0.35), last + 0.35)
-                        let blend = (min(max(deckPosition, 0), last) * 50).rounded() / 50
-                        if blend != carouselScroll.progress { carouselScroll.progress = blend }
-                    }
-                    .onEnded { value in
-                        let start = deckDragStart ?? deckPosition
-                        deckDragStart = nil
-                        let target = (start - Double(value.predictedEndTranslation.width / style.step)).rounded()
-                        settleDeck(min(max(target, 0), Double(max(picks.count - 1, 0))), picks)
-                    }
-            )
-            .onAppear { syncDeck(picks, animated: false) }
             .accessibilityIdentifier("quickPlayShelf")
-    }
-
-    /// Springs the deck to a game, which becomes the spotlit one.
-    private func settleDeck(_ target: Double, _ picks: [Game]) {
-        guard !picks.isEmpty else { return }
-        withAnimation(reduceMotion ? .easeInOut(duration: 0.2) : .spring(response: 0.5, dampingFraction: 0.84)) {
-            deckPosition = target
-        }
-        carouselScroll.progress = target
-        carouselID = picks[Int(target)].id
-    }
-
-    /// Moves the deck to the spotlit game when it was chosen elsewhere (the shelf, the page dots).
-    private func syncDeck(_ picks: [Game], animated: Bool = true) {
-        guard deckDragStart == nil, let id = carouselID ?? focusedID ?? picks.first?.id,
-              let index = picks.firstIndex(where: { $0.id == id }), Double(index) != deckPosition else { return }
-        if animated {
-            withAnimation(.spring(response: 0.5, dampingFraction: 0.84)) { deckPosition = Double(index) }
-        } else {
-            deckPosition = Double(index)
-        }
-        carouselScroll.progress = Double(index)
     }
 
     /// The console, title, facts and buttons, beside the art rather than on it.
@@ -1169,6 +1127,8 @@ struct SpotlightBackdrop: View {
     private var progress: Double { scroll.progress }
     /// Shown when the carousel is empty.
     let fallback: Game?
+    /// The Cinema layout: the game's own art, sharp, fills the top of the screen behind everything.
+    var cinema = false
 
     var body: some View {
         let lower = games.isEmpty ? 0 : min(Int(progress.rounded(.down)), games.count - 1)
@@ -1178,13 +1138,28 @@ struct SpotlightBackdrop: View {
         ZStack {
             Theme.graphite
             // The game in front, with the next one fading in over it as it slides toward the middle.
-            ZStack {
-                if let first { layer(first) }
-                if let next, blend > 0.001 { layer(next).opacity(blend) }
+            if cinema {
+                ZStack {
+                    if let first { hero(first) }
+                    if let next, blend > 0.001 { hero(next).opacity(blend) }
+                }
+                // Fades into the page at the bottom, and darkens on the left where the details sit.
+                .mask {
+                    LinearGradient(stops: [.init(color: .black, location: 0), .init(color: .black, location: 0.5),
+                                           .init(color: .clear, location: 0.82)], startPoint: .top, endPoint: .bottom)
+                }
+                LinearGradient(stops: [.init(color: Theme.graphite.opacity(0.85), location: 0), .init(color: Theme.graphite.opacity(0.35), location: 0.38),
+                                       .init(color: .clear, location: 0.6)], startPoint: .leading, endPoint: .trailing)
+                LinearGradient(colors: [Theme.violet.opacity(0.18), .clear], startPoint: .top, endPoint: .center)
+            } else {
+                ZStack {
+                    if let first { layer(first) }
+                    if let next, blend > 0.001 { layer(next).opacity(blend) }
+                }
+                .opacity(0.6)
+                LinearGradient(colors: [Theme.violet.opacity(0.42), Theme.u.opacity(0.2), Theme.graphite.opacity(0.88), Theme.graphite],
+                               startPoint: .topLeading, endPoint: .bottom)
             }
-            .opacity(0.6)
-            LinearGradient(colors: [Theme.violet.opacity(0.42), Theme.u.opacity(0.2), Theme.graphite.opacity(0.88), Theme.graphite],
-                           startPoint: .topLeading, endPoint: .bottom)
         }
         .clipped()
         .ignoresSafeArea()
@@ -1193,6 +1168,18 @@ struct SpotlightBackdrop: View {
         .animation(.smooth(duration: 0.45), value: first?.id)
         .allowsHitTesting(false)
         .accessibilityHidden(true)
+    }
+
+    /// One game's artwork, sharp, across the top of the screen (Cinema).
+    private func hero(_ game: Game) -> some View {
+        GeometryReader { geo in
+            GameArtwork(game: game, showsTitle: false, art: .wide, isMixedGrid: true)
+                .aspectRatio(contentMode: .fill)
+                .frame(width: geo.size.width, height: geo.size.height * 0.85)
+                .clipped()
+        }
+        .id(game.id)
+        .transition(.opacity)
     }
 
     /// One game's artwork as a soft wash of its colours. Drawn small and blurred there, then stretched: the same
@@ -1232,4 +1219,78 @@ struct PressableStyle: ButtonStyle {
 
 private extension String {
     var capitalizedFirst: String { prefix(1).capitalized + dropFirst() }
+}
+
+/// The stacks, cinema and spines deck with its drag. It keeps its own position, so following a finger redraws only
+/// the deck; the home screen hears only where it settles. A swipe moves one game, however fast.
+private struct DeckShelf: View {
+    let style: SpotlightDeck.Style
+    let games: [Game]
+    let width: CGFloat
+    let height: CGFloat
+    let selectedID: Game.ID?
+    let scroll: CarouselScroll
+    let info: (Game, CGFloat) -> AnyView
+    let open: (Game) -> Void
+    let settled: (Game.ID) -> Void
+
+    @State private var position: Double = 0
+    @State private var dragStart: Double?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    /// Finger travel for one game: about half the screen, so a short swipe stays on the next game.
+    private var step: CGFloat { max(width * 0.45, 180) }
+    private var last: Double { Double(max(games.count - 1, 0)) }
+
+    var body: some View {
+        SpotlightDeck(position: position, style: style, games: games, width: width, height: height,
+                      info: info, open: open, select: { settle(Double($0)) })
+            .contentShape(Rectangle())
+            .gesture(
+                DragGesture(minimumDistance: 12)
+                    .onChanged { value in
+                        let start = dragStart ?? position
+                        if dragStart == nil { dragStart = position }
+                        let base = start.rounded()
+                        // No further than the games either side of where the swipe began.
+                        let moved = start - Double(value.translation.width / step)
+                        position = min(max(moved, max(base - 1, -0.3)), min(base + 1, last + 0.3))
+                        let blend = (min(max(position, 0), last) * 50).rounded() / 50
+                        if blend != scroll.progress { scroll.progress = blend }
+                    }
+                    .onEnded { value in
+                        let start = dragStart ?? position
+                        dragStart = nil
+                        let moved = -Double(value.translation.width / step)
+                        let flick = -Double(value.predictedEndTranslation.width / step)
+                        let direction: Double = moved > 0.2 || (moved > 0.02 && flick > 0.5) ? 1
+                            : moved < -0.2 || (moved < -0.02 && flick < -0.5) ? -1 : 0
+                        settle(min(max(start.rounded() + direction, 0), last))
+                    }
+            )
+            .onAppear { sync(animated: false) }
+            .onChange(of: selectedID) { sync(animated: true) }
+            .onChange(of: style) { sync(animated: false) }
+    }
+
+    private func settle(_ target: Double) {
+        guard !games.isEmpty else { return }
+        withAnimation(reduceMotion ? .easeInOut(duration: 0.2) : .spring(response: 0.5, dampingFraction: 0.86)) {
+            position = target
+        }
+        withAnimation(.smooth(duration: 0.4)) { scroll.progress = target }
+        settled(games[Int(target)].id)
+    }
+
+    /// Follows a game chosen elsewhere (the shelf, the page dots).
+    private func sync(animated: Bool) {
+        guard dragStart == nil, let id = selectedID ?? games.first?.id,
+              let index = games.firstIndex(where: { $0.id == id }), Double(index) != position else { return }
+        if animated {
+            withAnimation(.spring(response: 0.5, dampingFraction: 0.86)) { position = Double(index) }
+        } else {
+            position = Double(index)
+        }
+        scroll.progress = Double(index)
+    }
 }

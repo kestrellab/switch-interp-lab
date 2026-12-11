@@ -90,7 +90,8 @@ struct SpotlightDeck: View, Animatable {
         let rx = width - w * small - 3 * 22 - 28
         let infoX = x0 + w + 26
         return ZStack(alignment: .topLeading) {
-            ForEach(Array(games.enumerated()), id: \.element.id) { index, game in
+            // Only the cards that can show: the rest are fully faded, and drawing them costs every frame.
+            ForEach(Array(games.enumerated()).filter { abs(Double($0.offset) - position) < 4.2 }, id: \.element.id) { index, game in
                 let t = stackPlace(Double(index) - position, x0: x0, y0: y0, rx: rx, small: small)
                 art(game, w, h)
                     .shadow(color: .black.opacity(0.5), radius: 14, y: 10)
@@ -146,36 +147,17 @@ struct SpotlightDeck: View, Animatable {
 
     // MARK: Cinema
 
-    /// The game's art fills the stage, fading into the page; its details sit over it on the left. The other games run
-    /// along a filmstrip on the right, the chosen one first and ringed.
+    /// The game's art fills the screen behind (SpotlightBackdrop draws it, edge to edge); its details sit over it on
+    /// the left. The other games run along a filmstrip on the right, the chosen one ringed.
     private var cinema: some View {
-        let lower = min(max(Int(position.rounded(.down)), 0), games.count - 1)
-        let blend = min(max(position - Double(lower), 0), 1)
         let tw: CGFloat = 116, th: CGFloat = 65, gap: CGFloat = 12
         let stripX = width * 0.5, stripY = height - th - 18
         return ZStack(alignment: .topLeading) {
-            ZStack {
-                hero(games[lower])
-                if lower + 1 < games.count, blend > 0.001 { hero(games[lower + 1]).opacity(blend) }
-            }
-            .frame(width: width, height: height)
-            .mask {
-                LinearGradient(stops: [.init(color: .clear, location: 0), .init(color: .black, location: 0.3)],
-                               startPoint: .leading, endPoint: .trailing)
-            }
-            .mask {
-                LinearGradient(stops: [.init(color: .black, location: 0.6), .init(color: .clear, location: 1)],
-                               startPoint: .top, endPoint: .bottom)
-            }
-            .allowsHitTesting(false)
-            LinearGradient(colors: [.black.opacity(0.55), .clear], startPoint: .leading, endPoint: .center)
-                .frame(width: width, height: height)
-                .allowsHitTesting(false)
             info(games[current], 28)
                 .frame(width: width * 0.44, alignment: .leading)
                 .offset(x: 20, y: height * 0.2)
                 .opacity(settled)
-            ForEach(Array(games.enumerated()), id: \.element.id) { index, game in
+            ForEach(Array(games.enumerated()).filter { abs(Double($0.offset) - position) < 6 }, id: \.element.id) { index, game in
                 let d = Double(index) - position
                 let near = max(0, 1 - abs(d))
                 art(game, tw, th, radius: 12)
@@ -197,14 +179,6 @@ struct SpotlightDeck: View, Animatable {
                     .accessibilityAddTraits(.isButton)
             }
         }
-    }
-
-    private func hero(_ game: Game) -> some View {
-        GameArtwork(game: game, showsTitle: false, art: .wide, isMixedGrid: true)
-            .aspectRatio(contentMode: .fill)
-            .frame(width: width, height: height)
-            .clipped()
-            .id(game.id)
     }
 
     // MARK: Spines

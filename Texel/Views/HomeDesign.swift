@@ -436,7 +436,28 @@ private struct HomeDesignPreview: View {
 
     private var landscapeScreen: some View {
         let list = Array(unique.prefix(7))
-        return VStack(alignment: .leading, spacing: 6) {
+        let shown = list.isEmpty ? nil : list[min(max(Int(deckPosition.rounded()), 0), list.count - 1)]
+        return ZStack(alignment: .topLeading) {
+            // Cinema: the game's art fills the screen behind, as on the home screen.
+            if landscape == .cinema, let shown {
+                GameArtwork(game: shown, showsTitle: false, art: .wide, isMixedGrid: true)
+                    .aspectRatio(contentMode: .fill)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .clipped()
+                    .mask { LinearGradient(colors: [.black, .black, .clear], startPoint: .top, endPoint: .bottom) }
+                    .overlay {
+                        LinearGradient(colors: [Color(hex: colors.graphite).opacity(0.85), .clear], startPoint: .leading, endPoint: .center)
+                    }
+                    .id(shown.id)
+                    .transition(.opacity)
+            }
+            landscapeContent(list)
+        }
+        .animation(.smooth(duration: 0.5), value: shown?.id)
+    }
+
+    private func landscapeContent(_ list: [Game]) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
             logo
             Text("JUMP BACK IN").font(.system(size: 8, weight: .heavy)).tracking(1.2).foregroundStyle(.white.opacity(0.7))
             GeometryReader { proxy in
