@@ -505,7 +505,7 @@ actor CoverArt {
         func tree(_ reference: String) async -> Tree? {
             guard let url = URL(string: "https://api.github.com/repos/libretro-thumbnails/\(repository(for: system))/git/trees/\(reference)") else { return nil }
             var request = URLRequest(url: url)
-            request.setValue("Texel", forHTTPHeaderField: "User-Agent")
+            request.setValue("KestrelLab", forHTTPHeaderField: "User-Agent")
             guard let (data, status) = await load(request, source: .libretro), status == 200 else { return nil }
             return try? JSONDecoder().decode(Tree.self, from: data)
         }
