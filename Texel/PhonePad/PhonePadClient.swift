@@ -69,10 +69,13 @@ final class PhonePadClient {
 
     func startBrowsing() {
         guard browser == nil else { return }
-        let browser = NWBrowser(for: .bonjour(type: "_kestrelpad._tcp", domain: nil), using: .tcp)
+        let browser = NWBrowser(for: .bonjourWithTXTRecord(type: "_kestrelpad._tcp", domain: nil), using: .tcp)
+        let own = PhonePadHost.deviceID
         browser.browseResultsChangedHandler = { [weak self] results, _ in
             let found = results.compactMap { result -> PC? in
                 guard case let .service(name, _, _, _) = result.endpoint else { return nil }
+                // This phone itself, when it's open to other phones.
+                if case let .bonjour(txt) = result.metadata, txt["id"] == own { return nil }
                 return PC(name: name, endpoint: result.endpoint)
             }
             Task { @MainActor in self?.pcs = found.sorted { $0.name < $1.name } }

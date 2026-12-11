@@ -1,10 +1,12 @@
 import SwiftUI
 import VisionKit
 
-/// Settings › Use as a PC controller: pick a PC on the network (or scan its QR code, or type its address), enter the
-/// code it shows, and the phone turns into a controller for it.
+/// Settings › Phone controllers. Use this phone as a controller for Kestrel Lab on a PC or on a friend's phone (pick
+/// it on the network, or scan its QR code, or type its address, then enter the code it shows), or let other phones
+/// join this one as players 2 to 4.
 struct PhonePadSetupView: View {
     private var client: PhonePadClient { PhonePadClient.shared }
+    private var host: PhonePadHost { PhonePadHost.shared }
     @State private var codeFor: PhonePadClient.PC?
     @State private var code = ""
     @State private var showScanner = false
@@ -17,9 +19,9 @@ struct PhonePadSetupView: View {
         Form {
             Section {
                 Label {
-                    Text("On the PC, open Kestrel Lab › Settings and turn on Phones as controllers. Then pick the PC here and type the code it shows, or scan its QR code.")
+                    Text("Play on a PC or a friend's phone with this phone as the controller. On the PC, turn on Phones as controllers in Kestrel Lab's settings; on the other phone, turn on Let other phones join below. Then pick it here and type the code it shows.")
                 } icon: {
-                    Image(systemName: "desktopcomputer")
+                    Image(systemName: "gamecontroller")
                 }
                 .font(.callout)
             }
@@ -39,7 +41,7 @@ struct PhonePadSetupView: View {
                     }
                 }
             } header: {
-                Text("PCs on your network")
+                Text("Use this phone as a controller")
             }
             Section {
                 if DataScannerViewController.isSupported {
@@ -54,8 +56,9 @@ struct PhonePadSetupView: View {
                     Label(reason, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange)
                 }
             }
+            hostSection
         }
-        .navigationTitle("Use as a PC controller")
+        .navigationTitle("Phone controllers")
         .navigationBarTitleDisplayMode(.inline)
         .onAppear { client.startBrowsing() }
         .onDisappear { client.stopBrowsing() }
@@ -89,6 +92,56 @@ struct PhonePadSetupView: View {
         }
         .fullScreenCover(isPresented: $showPad) { Group { PhonePadView() }.texelEnvironment() }
     }
+}
+
+extension PhonePadSetupView {
+    /// Let other phones join: this phone shows a code, and a friend's phone joins as the next free player.
+    @ViewBuilder
+    var hostSection: some View {
+        Section {
+            Toggle(isOn: Binding(get: { host.isOn }, set: { host.setOn($0) })) {
+                Label("Let other phones join", systemImage: "person.2")
+            }
+            .accessibilityIdentifier("phonePad.host")
+            if host.isOn {
+                VStack(spacing: 6) {
+                    Text("Code").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                    Text(host.code.chunked)
+                        .font(Theme.mono(34, weight: .heavy))
+                        .tracking(4)
+                        .foregroundStyle(Theme.brand)
+                        .textSelection(.enabled)
+                    Text("On the other phone: Settings › Phone controllers, pick \(host.name), type this code.")
+                        .font(.caption).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 6)
+                ForEach(host.guests) { guest in
+                    HStack {
+                        Label(guest.name, systemImage: "iphone")
+                        Spacer()
+                        Text(guest.port.map { "Player \($0 + 1)" } ?? "Waiting for a game")
+                            .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                        Button(role: .destructive) { host.remove(guest) } label: { Image(systemName: "xmark.circle.fill") }
+                            .buttonStyle(.borderless)
+                            .accessibilityLabel("Remove \(guest.name)")
+                    }
+                }
+            }
+            if let problem = host.problem {
+                Label(problem, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+            }
+        } header: {
+            Text("Let other phones join this phone")
+        } footer: {
+            Text("A friend without a controller can play with their phone: it shows the game's touch controls and plays as the next free player, after any controllers. Up to three phones; it stays on until you turn it off. Works with games on this phone's built-in emulators; Switch and Wii U games take controllers only.")
+        }
+    }
+}
+
+private extension String {
+    /// "123456" as "123 456".
+    var chunked: String { count == 6 ? String(prefix(3)) + " " + String(suffix(3)) : self }
 }
 
 /// The camera, reading the first QR code it sees.

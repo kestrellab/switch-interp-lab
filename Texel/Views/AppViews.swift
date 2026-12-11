@@ -168,7 +168,7 @@ struct SettingsView: View {
                     NavigationLink { RetroAchievementsView() } label: { Label("RetroAchievements", systemImage: "trophy") }
                     NavigationLink { OnlineSettingsView() } label: { Label("Online", systemImage: "globe") }
                         .accessibilityIdentifier("settings.online")
-                    NavigationLink { PhonePadSetupView() } label: { Label("Use as a PC controller", systemImage: "gamecontroller") }
+                    NavigationLink { PhonePadSetupView() } label: { Label("Phone controllers", systemImage: "iphone.gen3.radiowaves.left.and.right") }
                         .accessibilityIdentifier("settings.phonePad")
                 }
                 Section {
