@@ -29,11 +29,17 @@ struct OnlineSettingsView: View {
     @State private var wfcConfirmReset = false
     /// The console waiting for the player to read the note about community servers.
     @State private var pending: OnlinePlay.Console?
+    /// The "How to play online" walkthrough on screen.
+    @State private var tutorial: OnlineGuide?
 
     var body: some View {
         Form {
             Section {
                 Text("Online play is off until you turn it on, here for every game of a console or in a game's own settings. It uses servers run by volunteers, never Nintendo's or Sony's.")
+                Button { tutorial = .friend } label: {
+                    Label("How to play online", systemImage: "play.rectangle.fill")
+                }
+                .accessibilityIdentifier("online.tutorial")
             }
             dreamcastSection
             pspSection
@@ -44,6 +50,7 @@ struct OnlineSettingsView: View {
         }
         .labelStyle(.tealIcon)
         .navigationTitle("Online")
+        .sheet(item: $tutorial) { guide in OnlineTutorialView(guide: guide).texelEnvironment() }
         .alert(OnlinePlay.noticeTitle.localized, isPresented: Binding(get: { pending != nil }, set: { if !$0 { pending = nil } })) {
             Button("Turn on") {
                 noticeAccepted = true
@@ -89,8 +96,17 @@ struct OnlineSettingsView: View {
         }
     }
 
+    /// Opens the walkthrough for this console.
+    private func showMeHow(_ guide: OnlineGuide) -> some View {
+        Button { tutorial = guide } label: {
+            Label(guide == .ds || guide == .wii ? String(format: "Show me how (%@)".localized, guide.title.localized)
+                  : "Show me how".localized, systemImage: "play.circle.fill")
+        }
+    }
+
     private var dreamcastSection: some View {
         Section {
+            showMeHow(.dreamcast)
             toggle(.dreamcast)
             Toggle(isOn: $dreamcastBBA) {
                 Text("Broadband adapter instead of the modem")
@@ -105,6 +121,7 @@ struct OnlineSettingsView: View {
 
     private var pspSection: some View {
         Section {
+            showMeHow(.psp)
             toggle(.psp)
             Picker("Ad hoc server", selection: Binding(get: { pspServer.isEmpty ? OnlinePlay.pspServers[0].host : pspServer },
                                                      set: { pspServer = $0 })) {
@@ -136,6 +153,7 @@ struct OnlineSettingsView: View {
 
     private var switchSection: some View {
         Section {
+            showMeHow(.nintendoSwitch)
             toggle(.nintendoSwitch)
             Picker("LDN server", selection: Binding(get: { switchServer == OnlinePlay.custom ? OnlinePlay.custom : OnlinePlay.switchServers[0].host },
                                                     set: { switchServer = $0 })) {
@@ -168,6 +186,7 @@ struct OnlineSettingsView: View {
 
     private var gamecubeSection: some View {
         Section {
+            showMeHow(.gamecube)
             toggle(.gamecube)
             Picker("Adapter", selection: $gamecubeAdapter) {
                 ForEach(OnlinePlay.Adapter.allCases) { adapter in
@@ -204,6 +223,8 @@ struct OnlineSettingsView: View {
 
     private var wfcSection: some View {
         Section {
+            showMeHow(.ds)
+            showMeHow(.wii)
             Toggle(isOn: allBinding(.nds)) {
                 Text("Nintendo DS")
                 Text((NintendoWFC.dsCoreInstalled ? "For every DS game. A game's own setting wins."
