@@ -232,21 +232,24 @@ struct HomeView: View {
 
             ScrollView(.horizontal) {
                 LazyHStack(alignment: .center, spacing: wide ? Self.wideGap : 0) {
-                    ForEach(picks) { game in
+                    ForEach(Array(picks.enumerated()), id: \.element.id) { index, game in
                         if wide {
                             // Landscape: a centred card with its neighbours either side, turned away in depth like
                             // cards on a shelf; only the front one carries buttons.
+                            // Neighbours tuck partly behind the front card, angled, so the front game is always seen
+                            // whole: the card nearest the middle is drawn on top.
                             wideStage(game, front: game.id == current)
                                 .frame(width: wideCardWidth)
                                 .scrollTransition(.interactive, axis: .horizontal) { content, phase in
                                     let v = phase.value, d = min(abs(v), 1)
                                     return content
-                                        .scaleEffect(reduceMotion ? 1 : 1 - d * 0.1)
-                                        .rotation3DEffect(.degrees(reduceMotion ? 0 : -v * 32), axis: (x: 0, y: 1, z: 0),
-                                                          anchor: v < 0 ? .trailing : .leading, perspective: 0.55)
-                                        .brightness(-d * 0.18)
-                                        .opacity(1 - d * 0.3)
+                                        .rotation3DEffect(.degrees(reduceMotion ? 0 : -v * 40), axis: (x: 0, y: 1, z: 0),
+                                                          perspective: 0.5)
+                                        .scaleEffect(reduceMotion ? 1 : 1 - d * 0.14)
+                                        .offset(x: reduceMotion ? 0 : -v * (Self.wideGap + wideCardWidth * 0.16))
+                                        .brightness(-d * 0.22)
                                 }
+                                .zIndex(-Double(abs(index - (picks.firstIndex { $0.id == current } ?? 0))))
                         } else {
                             tallStage(game)
                                 .containerRelativeFrame(.horizontal)
@@ -265,7 +268,7 @@ struct HomeView: View {
             .contentMargins(.horizontal, wide ? max(20, (carouselWidth - wideCardWidth) / 2) : 0, for: .scrollContent)
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { carouselWidth = $0 }
             .scrollTargetBehavior(.viewAligned(limitBehavior: .alwaysByOne))
-            .scrollPosition(id: $carouselID)
+            .scrollPosition(id: $carouselID, anchor: wide ? .center : nil)
             // Only as tall as a page: otherwise it shares the screen's height with the shelf and leaves a gap above.
             .fixedSize(horizontal: false, vertical: true)
             .scrollIndicators(.hidden)
