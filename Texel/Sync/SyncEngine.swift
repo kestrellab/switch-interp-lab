@@ -797,7 +797,8 @@ final class SyncEngine {
                                 ByteCountFormatter.string(fromByteCount: early, countStyle: .file), checked, toCheck))
         }
         try await withThrowingTaskGroup(of: (CloudObject, Int64).self) { group in
-        for game in games where !game.isDemo && !skip.contains(game.id) {
+        // Smallest first: on a slow network most of the library has arrived before the first big disc holds it up.
+        for game in games.sorted(by: { $0.sizeBytes < $1.sizeBytes }) where !game.isDemo && !skip.contains(game.id) {
             checked += 1
             if last.isEmpty { await status(String(format: "Checking %@".localized, game.title)) } else { await report() }
             let (scanned, files) = try disk.rom(game)
