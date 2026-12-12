@@ -16,6 +16,7 @@ struct CloudSyncView: View {
     @State private var pairByAddress = false
     @State private var pcAddress = ""
     @State private var pcCode = ""
+    @State private var vpn = false
 
     var body: some View {
         Form {
@@ -42,6 +43,12 @@ struct CloudSyncView: View {
                         .disabled(sync.isWorking || sync.checkingICloud)
                 } footer: {
                     Text("Sync through Kestrel Lab's own iCloud folder, with nothing to choose on each device. Switch each of your devices. Your current folder isn't changed or deleted.")
+                }
+            }
+            if vpn, sync.connection?.service == .wifi {
+                Section {
+                    Label("A VPN is on. It can make Wi-Fi sync many times slower or stop it. Turn it off on both devices while they sync.", systemImage: "exclamationmark.triangle")
+                        .font(.callout)
                 }
             }
             if sync.waitsToStart {
@@ -216,6 +223,12 @@ struct CloudSyncView: View {
             do { let url = try result.get(); folderError = nil; sync.chooseFolder(url) }
             catch let error as CocoaError where error.code == .userCancelled {}
             catch { folderError = error.localizedDescription }
+        }
+        .task {
+            while !Task.isCancelled {
+                vpn = WifiSync.vpnIsOn
+                try? await Task.sleep(for: .seconds(3))
+            }
         }
         .confirmationDialog(String(format: "Forget %@?".localized, forgetting?.name ?? ""),
                             isPresented: Binding(get: { forgetting != nil }, set: { if !$0 { forgetting = nil } }),
