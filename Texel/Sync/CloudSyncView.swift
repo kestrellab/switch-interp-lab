@@ -126,7 +126,9 @@ struct CloudSyncView: View {
                                         .font(.caption).foregroundStyle(.secondary)
                                 }
                                 Spacer()
-                                if !device.isThis {
+                                if sync.forgetting.contains(device.id) {
+                                    Text("Goes at the next sync").font(.caption).foregroundStyle(.secondary)
+                                } else if !device.isThis {
                                     Button("Forget", role: .destructive) { forgetting = device }
                                         .buttonStyle(.borderless)
                                 }

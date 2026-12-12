@@ -43,6 +43,8 @@ final class CloudSync {
     /// of them when BIOS sync is on).
     private(set) var chosenFiles: Set<String> = []
     private(set) var sentFiles: Set<String>?
+    /// Devices the player forgot whose lists are still in the folder: the next sync that reaches it takes them out.
+    private(set) var forgetting: Set<UUID> = []
     /// Marked in the lists but not added yet (SyncOffer.id). Kept from one console's page to the next.
     private(set) var marks: Set<String> = []
     @ObservationIgnored private var sendingChanged = false
@@ -88,6 +90,7 @@ final class CloudSync {
         var cloudFiles: [CloudFile]?
         var chosenFiles: Set<String>?
         var sentFiles: Set<String>?
+        var forgetting: Set<UUID>?
     }
 
     private static var settingsURL: URL {
@@ -115,6 +118,7 @@ final class CloudSync {
             cloudFiles = saved.cloudFiles ?? []
             chosenFiles = saved.chosenFiles ?? []
             sentFiles = saved.sentFiles
+            forgetting = saved.forgetting ?? []
             lastResult = saved.lastResult
         } catch { problem = error.localizedDescription }
     }
@@ -128,7 +132,7 @@ final class CloudSync {
         let settings = Settings(connection: connection, automatic: automatic, lastSync: lastSync, chooseGames: chooseGames,
                                 chosenGames: chosenGames, chosenCloud: chosenCloud, cloudGames: cloudGames,
                                 lastResult: lastResult, devices: devices, cloudHere: cloudHere, cloudFiles: cloudFiles,
-                                chosenFiles: chosenFiles, sentFiles: sentFiles)
+                                chosenFiles: chosenFiles, sentFiles: sentFiles, forgetting: forgetting)
         try JSONEncoder().encode(settings).write(to: Self.settingsURL, options: .atomic)
     }
 
@@ -291,7 +295,7 @@ final class CloudSync {
         guard let old = connection, work == nil else { return }
         scheduled?.cancel()
         let date = lastSync
-        let picks = (chosenCloud, cloudGames, devices), files = (cloudHere, cloudFiles, chosenFiles)
+        let picks = (chosenCloud, cloudGames, devices), files = (cloudHere, cloudFiles, chosenFiles), leaving = forgetting
         connection = nil
         lastSync = nil
         // Cloud picks belong to that folder: a new connection starts with none.
@@ -299,9 +303,11 @@ final class CloudSync {
         cloudGames = []
         devices = []
         (cloudHere, cloudFiles, chosenFiles) = ([], [], [])
+        forgetting = []
         do { try persist() } catch {
             connection = old; lastSync = date; (chosenCloud, cloudGames, devices) = picks
             (cloudHere, cloudFiles, chosenFiles) = files
+            forgetting = leaving
             problem = error.localizedDescription; return
         }
         SyncCredentials.forget(old.id)
@@ -442,6 +448,7 @@ final class CloudSync {
         let games = library.games, root = library.gamesDirectory, device = UIDevice.current.name
         let skip = chooseGames ? Set(games.map(\.id)).subtracting(chosenGames) : []
         let allow: Set<String>? = chooseGames ? chosenCloud : nil
+        let leaving = forgetting
         let files = chooseGames ? SyncFileChoice(send: sentFiles ?? (SyncExtraKind.bios.isOn ? nil : []), get: chosenFiles) : nil
         // A long transfer keeps going: the screen stays on while syncing, and iOS gives a little time if the app is
         // put away. Pieces already sent are skipped next time, so an interrupted sync carries on where it stopped.
@@ -468,6 +475,11 @@ final class CloudSync {
             }
             do {
                 let result = try await Self.synchronize(connection, store: library, games: games, skip: skip, allow: allow, files: files,
+                                                        forget: leaving, forgot: { id in
+                                                            self.forgetting.remove(id)
+                                                            self.devices.removeAll { $0.id == id }
+                                                            try? self.persist()
+                                                        },
                                                         root: root, device: device, restore: restoreRemoved, choice: choice,
                                                         progress: { text, fraction in
                                                             if let text { self.status = text; WifiProgress.shared.text = text; self.note(text) }
@@ -511,7 +523,8 @@ final class CloudSync {
     }
 
     private nonisolated static func synchronize(_ connection: SyncConnection, store: LibraryStore, games: [Game],
-                                                skip: Set<UUID>, allow: Set<String>?, files: SyncFileChoice?, root: URL, device: String,
+                                                skip: Set<UUID>, allow: Set<String>?, files: SyncFileChoice?,
+                                                forget: Set<UUID>, forgot: @MainActor (UUID) -> Void, root: URL, device: String,
                                                 restore: Bool, choice: SyncChoice?,
                                                 progress: @escaping @MainActor (String?, Double?) -> Void,
                                                 installed: @MainActor (UUID) -> Void,
@@ -521,8 +534,14 @@ final class CloudSync {
         WiiUSession.finishWritesForSync()
         try Task.checkCancellation()
         let storage = try await makeStorage(connection)
-        let disk = try SyncDisk(support: .applicationSupportDirectory, games: root, writer: connection.id)
         let logged = LoggedSyncStorage(storage)
+        // Before this device's own records are read for the sync: forgetting writes to them.
+        for id in forget where id != connection.id {
+            try Task.checkCancellation()
+            try await removeLists(of: id, storage: logged, root: root, writer: connection.id)
+            await forgot(id)
+        }
+        let disk = try SyncDisk(support: .applicationSupportDirectory, games: root, writer: connection.id)
         let engine = SyncEngine(storage: logged, disk: disk, writer: connection.id, deviceName: device)
         engine.progress.report = progress
         engine.files = files
@@ -552,29 +571,21 @@ final class CloudSync {
     /// Forget a device: its sync lists leave the folder, so its games no longer show under From your other devices
     /// and its saves no longer count. Its game files stay (another device may share them), as do this device's
     /// games and saves. For a device that's gone, or this phone's own list from before it was paired again.
+    /// The request is kept until a sync has done it, so it isn't lost when the PC or the cloud can't be reached now.
     func forget(_ device: SyncDevice) {
-        guard let connection, let library, !device.isThis, work == nil else { return }
-        let root = library.gamesDirectory
-        isWorking = true
-        status = String(format: "Forgetting %@".localized, device.name)
-        work = Task {
-            do {
-                let storage = try await Self.makeStorage(connection)
-                let lists = try await storage.list().filter { SyncLayout.parseCatalog($0.name)?.id == device.id }
-                // Noted before anything is removed, so a sync that finds the list gone knows why.
-                try await Self.noteForgotten(device.id, lists: lists, storage: storage, root: root, writer: connection.id)
-                for object in lists { try await storage.remove(object) }
-                SyncLog.write("forgot device \(device.name) [\(device.id.uuidString)]")
-                devices.removeAll { $0.id == device.id }
-                try? persist()
-            } catch {
-                problem = String(format: "Couldn’t forget %@: %@".localized, device.name, ICloudContainer.explain(error).localizedDescription)
-            }
-            isWorking = false
-            status = ""
-            work = nil
-            syncNow()
-        }
+        guard connection != nil, !device.isThis else { return }
+        forgetting.insert(device.id)
+        try? persist()
+        if work == nil { syncNow() } else { again = true }
+    }
+
+    /// Takes a forgotten device's lists out of the folder.
+    private nonisolated static func removeLists(of id: UUID, storage: SyncStorage, root: URL, writer: UUID) async throws {
+        let lists = try await storage.list().filter { SyncLayout.parseCatalog($0.name)?.id == id }
+        // Noted before anything is removed, so a sync that finds the list gone knows why.
+        try await noteForgotten(id, lists: lists, storage: storage, root: root, writer: writer)
+        for object in lists { try await storage.remove(object) }
+        SyncLog.write("forgot device \(id.uuidString): \(lists.count) lists removed")
     }
 
     /// Remembers that a device's list is leaving on purpose, and how far it had got (SyncCatalog.forgotten).
