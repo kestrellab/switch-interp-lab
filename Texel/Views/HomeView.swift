@@ -613,7 +613,7 @@ struct HomeView: View {
     }
 
     /// The consoles as small tiles, like cartridges in a dock: the tag and how many games it holds. Compact is the
-    /// landscape bar's version: one line, shorter. The row fades at its edges instead of being cut off.
+    /// landscape bar's version: one line, shorter. Tiles fade as they leave the row instead of being cut off.
     private func consoleDock(compact: Bool) -> some View {
         let counts = Dictionary(grouping: library.games, by: \.system).mapValues(\.count)
         let inset: CGFloat = compact ? 10 : 20
@@ -631,13 +631,8 @@ struct HomeView: View {
             .padding(.vertical, (compact ? 4 : 8) + Self.glowRoom)
         }
         .scrollIndicators(.hidden)
-        .mask {
-            HStack(spacing: 0) {
-                LinearGradient(colors: [.clear, .black], startPoint: .leading, endPoint: .trailing).frame(width: inset)
-                Color.black
-                LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing).frame(width: inset * 2)
-            }
-        }
+        // No mask over the row: inside one, the tiles' glass has nothing behind it to blur. Each tile fades itself as
+        // it leaves (dockTile).
         // Touches in the extra room go to what's above and below, not to the row.
         .contentShape(VerticalInset(amount: Self.glowRoom))
         // The extra room overlaps what's above and below, so the row takes the same space as before.
@@ -655,7 +650,7 @@ struct HomeView: View {
                     HStack(alignment: .firstTextBaseline, spacing: 5) {
                         Text(title.localized).font(.system(size: 13, weight: .heavy, design: .rounded))
                         Text("\(count)").font(Theme.mono(10, weight: .bold))
-                            .foregroundStyle(selected ? .white.opacity(0.85) : .white.opacity(0.45))
+                            .foregroundStyle(.white.opacity(selected ? 0.85 : 0.7))
                     }
                     .padding(.horizontal, 11)
                     .frame(height: 32)
@@ -666,7 +661,7 @@ struct HomeView: View {
                             .minimumScaleFactor(0.7)
                         Text("\(count)")
                             .font(Theme.mono(10, weight: .bold))
-                            .foregroundStyle(selected ? .white.opacity(0.85) : .white.opacity(0.45))
+                            .foregroundStyle(.white.opacity(selected ? 0.85 : 0.7))
                     }
                     .frame(minWidth: 56)
                     .padding(.horizontal, 6)
@@ -681,10 +676,10 @@ struct HomeView: View {
                         // A lit top edge, so the chosen tile reads as raised.
                         .overlay { shape.fill(LinearGradient(colors: [.white.opacity(0.22), .clear], startPoint: .top, endPoint: .center)) }
                 } else {
-                    shape.fill(.white.opacity(0.08))
+                    dockGlass(shape)
                 }
             }
-            .overlay { shape.strokeBorder(.white.opacity(selected ? 0.4 : 0.14), lineWidth: 1) }
+            .overlay { shape.strokeBorder(.white.opacity(selected ? 0.4 : 0.22), lineWidth: 1) }
             .shadow(color: Theme.u.opacity(selected ? 0.6 : 0), radius: compact ? 8 : 12, y: 3)
             .scaleEffect(selected && !compact ? 1.06 : 1)
             .animation(.spring(response: 0.3, dampingFraction: 0.7), value: selected)
@@ -692,6 +687,20 @@ struct HomeView: View {
         .buttonStyle(PressableStyle())
         .accessibilityLabel("\(title.localized), \(count)")
         .accessibilityAddTraits(selected ? .isSelected : [])
+        .scrollTransition(.interactive, axis: .horizontal) { content, phase in
+            content.opacity(max(0, 1 - abs(phase.value) * 1.6))
+        }
+    }
+
+    /// A console tile's ground: the same glass as the bar's buttons, darkened a little so the white names read over
+    /// bright art.
+    @ViewBuilder
+    private func dockGlass(_ shape: RoundedRectangle) -> some View {
+        if #available(iOS 26.0, *) {
+            Color.clear.glassEffect(.regular.tint(.black.opacity(0.3)), in: shape)
+        } else {
+            shape.fill(.ultraThinMaterial).overlay { shape.fill(.black.opacity(0.25)) }
+        }
     }
 
     /// The covers. A tap puts a game in the spotlight; tapping the spotlit one again opens its page.
