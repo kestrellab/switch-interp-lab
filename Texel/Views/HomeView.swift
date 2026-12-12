@@ -631,6 +631,7 @@ struct HomeView: View {
             .padding(.horizontal, inset)
             // Room for the chosen tile's glow to fade out on its own: cut by the row's edge, it showed as a box.
             .padding(.vertical, (compact ? 4 : 8) + Self.glowRoom)
+            .background { dockGlow(tiles: library.systemsInLibrary.count + 1, inset: inset) }
         }
         .scrollIndicators(.hidden)
         // No mask over the row: inside one, the tiles' glass has nothing behind it to blur. Each tile fades itself as
@@ -642,6 +643,33 @@ struct HomeView: View {
     }
 
     private static let glowRoom: CGFloat = 18
+    private static let glowCurve: [Gradient.Stop] = {
+        let strengths: [Double] = [0, 0.04, 0.15, 0.36, 0.58, 0.7, 0.58, 0.36, 0.15, 0.04, 0]
+        return strengths.enumerated().map { Gradient.Stop(color: .black.opacity($0.element), location: CGFloat($0.offset) / 10) }
+    }()
+
+    /// The theme's colours glowing behind the tiles. One layer for the row: a glow for each tile would fall on the tile
+    /// beside it. It fades to nothing before the row's edges, so no edge of it shows, and it is gradients only, with no
+    /// blur to work out while scrolling.
+    private func dockGlow(tiles: Int, inset: CGFloat) -> some View {
+        // The colours come round again every few tiles, so a long row has all of them on the screen at once.
+        let sweep = [Theme.violet, Theme.u, Theme.v, Theme.u]
+        let colors = (0...max(2, tiles / 2)).map { sweep[$0 % sweep.count] }
+        let first = colors[0], last = colors[colors.count - 1]
+        let fade = inset + 14
+        return HStack(spacing: 0) {
+            LinearGradient(colors: [first.opacity(0), first], startPoint: .leading, endPoint: .trailing).frame(width: fade)
+            LinearGradient(colors: colors, startPoint: .leading, endPoint: .trailing)
+            LinearGradient(colors: [last, last.opacity(0)], startPoint: .leading, endPoint: .trailing).frame(width: fade)
+        }
+        .mask {
+            // A soft curve, strongest behind the tiles' middles.
+            LinearGradient(stops: Self.glowCurve, startPoint: .top, endPoint: .bottom)
+        }
+        .padding(.horizontal, -14)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
 
     private func dockTile(_ title: String, count: Int, selected: Bool, compact: Bool,
                           action: @escaping () -> Void) -> some View {
