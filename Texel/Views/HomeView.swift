@@ -448,10 +448,17 @@ struct HomeView: View {
     private static let wideGap: CGFloat = 26
 
     /// Half the row, so a good part of each neighbour shows, and never so big the card fills a tablet.
-    private var wideCardWidth: CGFloat {
+    private var wideFullWidth: CGFloat {
         guard carouselWidth > 0 else { return 460 }
         return min(max(carouselWidth * 0.5, 340), 620)
     }
+
+    /// As tall as wide art across that width would be.
+    private var wideArtHeight: CGFloat { (wideFullWidth - 20) / ArtKind.wide.aspectRatio() }
+
+    /// Narrower than wide art, so a cover fills more of the card; on a phone, still wide enough for its title and
+    /// buttons. With the card's 10 points either side.
+    private var wideCardWidth: CGFloat { max(wideArtHeight * 1.85, min(wideFullWidth - 20, 380)) + 20 }
 
     /// Landscape: the game's wide artwork as one card, with the console, title, facts and (on the front card) the
     /// buttons laid over its lower edge.
@@ -463,15 +470,16 @@ struct HomeView: View {
                 if front { app.selectedGame = game } else { withAnimation(.smooth(duration: 0.45)) { carouselID = game.id } }
             } label: {
                 GameArtwork(game: game, showsTitle: false, art: .wide, isMixedGrid: true)
-                    .aspectRatio(ArtKind.wide.aspectRatio(), contentMode: .fill)
-                    .frame(maxWidth: .infinity)
-                    .aspectRatio(ArtKind.wide.aspectRatio(), contentMode: .fit)
+                    .frame(width: wideCardWidth - 20, height: wideArtHeight)
                     .clipped()
             }
             .buttonStyle(.plain)
             .accessibilityLabel(front ? "Open \(game.displayTitle)" : "Show \(game.displayTitle)")
-            LinearGradient(stops: [.init(color: .clear, location: 0.25), .init(color: .black.opacity(0.55), location: 0.6),
-                                   .init(color: .black.opacity(0.9), location: 1)], startPoint: .top, endPoint: .bottom)
+            // Darker only where the words are, and only on the card in front, which is the one that shows them.
+            LinearGradient(stops: [.init(color: .clear, location: 0.42), .init(color: .black.opacity(0.5), location: 0.7),
+                                   .init(color: .black.opacity(0.8), location: 1)], startPoint: .top, endPoint: .bottom)
+                .opacity(front ? 1 : 0)
+                .animation(.smooth(duration: 0.25), value: front)
                 .allowsHitTesting(false)
             HStack(alignment: .bottom, spacing: 14) {
                 VStack(alignment: .leading, spacing: 5) {
@@ -485,6 +493,9 @@ struct HomeView: View {
                         .shadow(color: .black.opacity(0.5), radius: 6, y: 2)
                     factsLine(game)
                 }
+                .opacity(front ? 1 : 0)
+                .animation(.smooth(duration: 0.25), value: front)
+                .allowsHitTesting(false)
                 Spacer(minLength: 0)
                 HStack(spacing: 10) {
                     playButton(game)
@@ -1251,8 +1262,7 @@ struct SpotlightBackdrop: View {
             // The game in front, with the next one fading in over it as it slides toward the middle.
             if cinema {
                 ZStack {
-                    if let first { hero(first) }
-                    if let next, blend > 0.001 { hero(next).opacity(blend) }
+                    ForEach(shown(first, next, blend), id: \.game.id) { hero($0.game).opacity($0.share) }
                 }
                 // Fades into the page at the bottom, and darkens on the left where the details sit.
                 .mask {
@@ -1263,11 +1273,12 @@ struct SpotlightBackdrop: View {
                                        .init(color: .clear, location: 0.6)], startPoint: .leading, endPoint: .trailing)
                 LinearGradient(colors: [Theme.violet.opacity(0.18), .clear], startPoint: .top, endPoint: .center)
             } else {
-                ZStack {
-                    if let first { layer(first) }
-                    if let next, blend > 0.001 { layer(next).opacity(blend) }
+                // Together always 0.6 strong, shared evenly: the one underneath counts for what the other lets through,
+                // so nothing of it is left to vanish when the next game arrives.
+                let under = 0.6 * (1 - blend) / (1 - 0.6 * blend)
+                ForEach(shown(first, next, blend), id: \.game.id) {
+                    layer($0.game).opacity($0.game.id == first?.id ? under : 0.6 * $0.share)
                 }
-                .opacity(0.6)
                 LinearGradient(colors: [Theme.violet.opacity(0.42), Theme.u.opacity(0.2), Theme.graphite.opacity(0.88), Theme.graphite],
                                startPoint: .topLeading, endPoint: .bottom)
             }
@@ -1279,6 +1290,14 @@ struct SpotlightBackdrop: View {
         .animation(.smooth(duration: 0.45), value: first?.id)
         .allowsHitTesting(false)
         .accessibilityHidden(true)
+    }
+
+    /// The game in front and the one coming, by game: the next one stays the same view when it becomes the front one.
+    private func shown(_ first: Game?, _ next: Game?, _ blend: Double) -> [(game: Game, share: Double)] {
+        var list: [(game: Game, share: Double)] = []
+        if let first { list.append((first, 1)) }
+        if let next, blend > 0.001, next.id != first?.id { list.append((next, blend)) }
+        return list
     }
 
     /// One game's artwork, sharp, across the top of the screen (Cinema).

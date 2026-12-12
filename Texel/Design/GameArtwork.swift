@@ -14,6 +14,8 @@ struct GameArtwork: View {
     /// Landscape art in a landscape space and upright art in an upright one, whenever the game has it. Off where the
     /// player named the kind they want.
     var matchesSpace = true
+    /// Where the cover stands in a space it doesn't fill.
+    var standing: Alignment = .center
 
     private var seed: UInt64 {
         game.title.unicodeScalars.reduce(UInt64(1469598103934665603)) { ($0 ^ UInt64($1.value)) &* 1099511628211 }
@@ -58,7 +60,7 @@ struct GameArtwork: View {
     private func boxArt(_ cover: UIImage) -> some View {
         GeometryReader { geo in
             let aspect = geo.size.width / max(1, geo.size.height)
-            ZStack {
+            ZStack(alignment: standing) {
                 Theme.substrate
                 if isMixedGrid, CoverFiles.coverage(of: cover, in: aspect) < 0.98 {
                     Image(uiImage: CoverFiles.colorField(for: cover, game: game, slot: art))

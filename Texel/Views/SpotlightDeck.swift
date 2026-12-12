@@ -131,13 +131,11 @@ struct SpotlightDeck: View, Animatable {
 
     // MARK: Pieces
 
-    /// `window`: how much of the picture's middle shows, where that is less than all of it.
-    private func art(_ game: Game, _ w: CGFloat, _ h: CGFloat, radius: CGFloat = 16, window: CGFloat? = nil) -> some View {
+    private func art(_ game: Game, _ w: CGFloat, _ h: CGFloat, radius: CGFloat = 16) -> some View {
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
         return GameArtwork(game: game, showsTitle: false, art: .wide, isMixedGrid: true)
             .aspectRatio(contentMode: .fill)
             .frame(width: w, height: h)
-            .frame(width: window ?? w, height: h)
             .clipShape(shape)
             .overlay { shape.strokeBorder(LinearGradient(colors: [.white.opacity(0.38), .white.opacity(0.06)],
                                                          startPoint: .top, endPoint: .bottom), lineWidth: 1) }
@@ -278,12 +276,47 @@ struct SpotlightDeck: View, Animatable {
 
     // MARK: Spines
 
+    /// How an open book is laid out: its cover whole at the left, the words beside it.
+    private struct OpenBook {
+        let width: CGFloat
+        /// The whole width for a game without a cover, whose pattern fills the book.
+        let cover: CGFloat
+        let words: CGFloat
+
+        init(game: Game, width: CGFloat, height: CGFloat) {
+            self.width = width
+            // The picture GameArtwork picks for this space.
+            let image = CoverFiles.hasAny(for: game)
+                ? CoverFiles.image(for: game, preferring: .wide, fitting: ArtKind.wide.aspectRatio(), in: width / max(height, 1)) : nil
+            let shape = image.map { $0.size.width / max($0.size.height, 1) }
+            cover = shape.map { min(width, height * $0) } ?? width
+            // Never too narrow for Play and the two buttons beside it.
+            words = min(max(width - cover - 28, min(220, width * 0.6)), width * 0.66)
+        }
+
+        var shadeFrom: CGFloat { max(0, min(cover, width - words - 14 - 18)) }
+        /// How far into the picture a book this wide looks: a closed one shows the middle of the cover.
+        func offset(window: CGFloat) -> CGFloat { min(max(cover / 2 - window / 2, 0), max(width - window, 0)) }
+    }
+
+    /// The picture always as large as the open book, seen through a book as wide as it is now: opening uncovers more.
+    private func spineArt(_ game: Game, book: OpenBook, window: CGFloat, height h: CGFloat) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
+        return GameArtwork(game: game, showsTitle: false, art: .wide, isMixedGrid: true, standing: .leading)
+            .frame(width: book.width, height: h)
+            .offset(x: -book.offset(window: window))
+            .frame(width: window, height: h, alignment: .leading)
+            .clipShape(shape)
+            .overlay { shape.strokeBorder(LinearGradient(colors: [.white.opacity(0.38), .white.opacity(0.06)],
+                                                         startPoint: .top, endPoint: .bottom), lineWidth: 1) }
+    }
+
     /// The other games stand as slim spines with their titles up them; the chosen one opens out wide like a book
     /// drawn from the shelf, its details beside its art. Swiping opens the next spine as this one closes; the others
     /// stand still, but for the shelf's own slow slide when it is longer than the screen.
     private var spines: some View {
         let spine: CGFloat = 44, gap: CGFloat = 8
-        let openWidth = min(width * 0.56, 520), h = height - 10
+        let openWidth = min(width * 0.54, 470), h = height - 10
         let last = Double(games.count - 1)
         let at = min(max(position, 0), last)
         // One book's worth of opening is shared by two neighbours, so the widths always add up to the same.
@@ -298,13 +331,17 @@ struct SpotlightDeck: View, Animatable {
             ForEach(Array(games.enumerated()), id: \.element.id) { index, game in
                 let w = widths[index]
                 let e = Double((w - spine) / (openWidth - spine))
+                let book = OpenBook(game: game, width: openWidth, height: h)
                 ZStack(alignment: .topLeading) {
-                    // A spine is a window on the picture, which keeps its size as the book opens.
-                    art(game, openWidth, h, window: w)
-                        .overlay { dimmer(16).opacity((1 - e) * 0.4) }
+                    spineArt(game, book: book, window: w, height: h)
+                        .overlay { dimmer(16).opacity((1 - e) * 0.35) }
                         .allowsHitTesting(false)
-                    LinearGradient(stops: [.init(color: .clear, location: 0.3), .init(color: .black.opacity(0.9), location: 0.62)],
+                    // Darker only under the words: the cover keeps its own colours.
+                    LinearGradient(stops: [.init(color: .clear, location: book.shadeFrom / openWidth),
+                                           .init(color: .black.opacity(0.5), location: min(1, (book.shadeFrom + 18) / openWidth))],
                                    startPoint: .leading, endPoint: .trailing)
+                        .frame(width: openWidth, height: h)
+                        .frame(width: w, height: h, alignment: .trailing)
                         .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
                         .opacity(e)
                         .allowsHitTesting(false)
@@ -320,8 +357,8 @@ struct SpotlightDeck: View, Animatable {
                         .allowsHitTesting(false)
                     if e > 0.6 {
                         info(game, 21)
-                            .frame(width: openWidth * 0.42, alignment: .leading)
-                            .padding(.trailing, 18)
+                            .frame(width: book.words, alignment: .leading)
+                            .padding(.trailing, 14)
                             .frame(width: w, height: h, alignment: .trailing)
                             .opacity(pow((e - 0.6) / 0.4, 2))
                     }

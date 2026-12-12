@@ -60,6 +60,7 @@ extension WhatsNew {
         Item("Jump back in spins like a wheel: swipe faster to pass more games, or touch it to stop.", isNew: true),
         Item("Book stacks: the words no longer run into the covers.", isNew: true),
         Item("Spines: the other games stay still while one closes and the next opens.", isNew: true),
+        Item("Spotlight row and Spines show covers brighter, with shading only behind the words.", isNew: true),
         Item("Kestrel colors: twelve new controller finishes for every console.", isNew: true),
         Item("Menu music: seven built-in tracks, or up to three songs of your own.", isNew: true),
         Item("Screen effects show a live preview before you choose one.", isNew: true),
