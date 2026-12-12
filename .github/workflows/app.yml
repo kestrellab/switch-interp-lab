@@ -181,6 +181,17 @@ jobs:
           /usr/libexec/PlistBuddy -c "Print :CFBundleIcons:CFBundleAlternateIcons" "$app/Info.plist" \
             || { echo "::error::the alternate app icons are missing from the app"; exit 1; }
 
+      # Testers only ever get the whole app: with any engine file missing or empty, the job ends here, before signing.
+      - name: Check that the app is complete
+        if: env.ENGINE != 'none'
+        run: |
+          app=$(ls -d "$RUNNER_TEMP"/App.xcarchive/Products/Applications/*.app | head -1)
+          for f in TexelSwitch libavutil libavcodec libswresample; do
+            [ -s "$app/Frameworks/$f.framework/$f" ] || { echo "::error::$f is missing from the app: not sent to TestFlight"; exit 1; }
+          done
+          size=$(stat -f %z "$app/Frameworks/TexelSwitch.framework/TexelSwitch")
+          [ "$size" -gt 10000000 ] || { echo "::error::the engine is only $size bytes: not sent to TestFlight"; exit 1; }
+
       # The archive is unsigned (the team has no registered devices); the entitlements are stamped on with a stand-in
       # signature and Apple's cloud signing at export keeps them, as in the Crust Rush build.
       - name: Sign and send to TestFlight
