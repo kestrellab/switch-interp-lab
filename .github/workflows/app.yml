@@ -1,6 +1,6 @@
 # Builds Kestrel Lab (Texel's app, renamed, with this repository's Switch interpreter) on a GitHub Mac and sends it
 # to TestFlight for the team's internal testers only. Run by hand: Actions > App > Run workflow, or
-#   gh workflow run app.yml --repo kestrellab/switch-interp-lab --ref app
+#   gh workflow run app.yml --repo kestrellab/kestrel-iphone --ref app
 #
 # engine: "new" rebuilds the Switch core (MeloNX through .NET NativeAOT) with Tools/switch-core from this commit;
 #         "stock" keeps the prebuilt core from upstream Texel (to compare on the phone, or to test signing alone).

@@ -66,7 +66,7 @@ struct OpenSourceComponent: Identifiable, Hashable {
     static let texel = OpenSourceComponent(
         id: "texel",
         name: "Texel",
-        role: "iOS frontend and emulation host (Kestrel Lab is a modified build: github.com/samgoldsteinm/switch-interp-lab)",
+        role: "iOS frontend and emulation host (Kestrel Lab is a modified build: github.com/kestrellab/kestrel-iphone)",
         license: "GPL-3.0",
         sourceURL: "https://github.com/hernan0078/Texel",
         licenseFiles: []

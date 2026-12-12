@@ -42,7 +42,7 @@ enum NintendoWFC {
     static let defaultServerID = "wiilink"
 
     /// Kestrel Lab's own copy of the list, the only place a refresh downloads from.
-    static let refreshURL = URL(string: "https://raw.githubusercontent.com/kestrellab/switch-interp-lab/main/Texel/Resources/Online/wfc-servers.json")!
+    static let refreshURL = URL(string: "https://raw.githubusercontent.com/kestrellab/kestrel-iphone/main/Texel/Resources/Online/wfc-servers.json")!
 
     private static var onlineFolder: URL {
         URL.applicationSupportDirectory.appending(path: "Online", directoryHint: .isDirectory)
