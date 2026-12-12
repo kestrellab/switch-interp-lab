@@ -85,7 +85,7 @@ struct PauseLookPicker: View {
                         swatch(entry, selected: entry.id == selection).id(entry.id)
                     }
                 }
-                .padding(.horizontal, 2).padding(.vertical, 3)
+                .padding(.horizontal, 4).padding(.vertical, 5)
             }
             .onAppear { scroll.scrollTo(selection, anchor: .center) }
             // Only a controller's left/right follows the selection; a tapped swatch stays under the finger.
@@ -104,7 +104,11 @@ struct PauseLookPicker: View {
         } label: {
             VStack(spacing: 5) {
                 ZStack {
-                    shape.fill(shellFill(entry))
+                    // The selected skin sits inside its ring with a gap between them, so the ring shows even when the
+                    // theme's colour is the skin's own.
+                    RoundedRectangle(cornerRadius: selected ? 6 : 10, style: .continuous)
+                        .fill(shellFill(entry))
+                        .padding(selected ? 4 : 0)
                     if let style = entry.style {
                         // A d-pad and two face buttons in the finish's own colours.
                         let faces = style.faceFill.sorted { $0.key < $1.key }.map(\.value)
@@ -121,6 +125,15 @@ struct PauseLookPicker: View {
                 }
                 .frame(width: 64, height: 40)
                 .overlay { shape.strokeBorder(ring, lineWidth: selected ? 2 : 1) }
+                .overlay(alignment: .topTrailing) {
+                    if selected {
+                        Image(systemName: "checkmark.circle.fill")
+                            .font(.system(size: 15, weight: .bold))
+                            .symbolRenderingMode(.palette)
+                            .foregroundStyle(.black, .white)
+                            .offset(x: 4, y: -4)
+                    }
+                }
                 Text(entry.name.localized)
                     .font(.system(size: 10.5, weight: selected ? .bold : .medium, design: .rounded))
                     .foregroundStyle(selected ? .white : .white.opacity(0.7))
