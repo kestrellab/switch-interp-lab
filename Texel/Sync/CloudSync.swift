@@ -56,6 +56,8 @@ final class CloudSync {
     private(set) var marks: Set<String> = []
     @ObservationIgnored private var sendingChanged = false
     @ObservationIgnored private var again = false
+    /// The sync running now follows one that found a save changed under it: that happens once in a row.
+    @ObservationIgnored private var followsChange = false
     /// The devices with a sync list in the folder, as the last sync found them.
     private(set) var devices: [SyncDevice] = []
 
@@ -527,6 +529,9 @@ final class CloudSync {
                                                             self.chosenGames.insert(id)
                                                             try? self.persist()
                                                         }) { self.status = $0; WifiProgress.shared.text = $0; self.note($0) }
+                // A save that changed during the sync is recorded by another one, straight away.
+                followsChange = result.savesChanged && !followsChange
+                if followsChange { again = true }
                 conflicts = result.conflicts
                 cloudGames = result.cloudOnly
                 devices = result.devices
@@ -571,7 +576,7 @@ final class CloudSync {
                                                 progress: @escaping @MainActor (String?, Double?) -> Void,
                                                 installed: @MainActor (UUID) -> Void,
                                                 status: @MainActor (String) -> Void) async throws
-        -> (conflicts: [SyncConflict], warning: String?, cloudOnly: [CloudGame], cloudHere: [CloudGame], cloudFiles: [CloudFile], older: [String], offersLate: Bool, devices: [SyncDevice], counts: (sent: Int, sentBytes: Int64, received: Int, receivedBytes: Int64)) {
+        -> (conflicts: [SyncConflict], warning: String?, cloudOnly: [CloudGame], cloudHere: [CloudGame], cloudFiles: [CloudFile], older: [String], offersLate: Bool, savesChanged: Bool, devices: [SyncDevice], counts: (sent: Int, sentBytes: Int64, received: Int, receivedBytes: Int64)) {
         try SaveStateStore.finishWritesForSync()
         WiiUSession.finishWritesForSync()
         try Task.checkCancellation()
@@ -590,7 +595,7 @@ final class CloudSync {
         let conflicts = try await engine.run(store: store, games: games, skip: skip, allowDownload: allow,
                                              restoreRemoved: restore, choice: choice, installed: installed, status: status)
         let warning = ([(storage as? ICloudSyncStorage)?.warning].compactMap { $0 } + engine.warnings).joined(separator: "\n")
-        return (conflicts, warning.isEmpty ? nil : warning, engine.cloudOnly, engine.cloudHere, engine.cloudFiles, engine.olderDevices, engine.offersLate,
+        return (conflicts, warning.isEmpty ? nil : warning, engine.cloudOnly, engine.cloudHere, engine.cloudFiles, engine.olderDevices, engine.offersLate, engine.savesChanged,
                 engine.devices, logged.summary)
     }
 

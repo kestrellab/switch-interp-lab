@@ -72,6 +72,7 @@ extension WhatsNew {
     ]
 
     private static let saveItems: [Item] = [
+        Item("A save you import or restore while a sync is running is never replaced by an older one.", isNew: true),
         Item("Cloud Sync through iCloud is automatic for new installs; folder users can switch in one tap.", isNew: true),
         Item("Get all missing manuals at once from ScreenScraper.", isNew: true),
         Item("Manuals: a Manuals folder, a row on each game's page and a reader in the pause menu."),

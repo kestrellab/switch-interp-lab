@@ -55,6 +55,9 @@ final class SyncEngine {
     private(set) var olderDevices: [String] = []
     /// A device's offers haven't all arrived: what it offered before may be missing from the lists.
     private(set) var offersLate = false
+    /// A save changed here after it was looked at (one imported or restored meanwhile): it was left alone, and the next
+    /// pass records it before anything takes its place.
+    private(set) var savesChanged = false
 
     init(storage: SyncStorage, disk: SyncDisk, writer: UUID, deviceName: String) {
         self.storage = storage
@@ -1139,9 +1142,17 @@ final class SyncEngine {
                     defer { try? fm.removeItem(at: staging) }
                     let id = ids[key]
                     let version = winner
-                    try await MainActor.run {
+                    let placed = try await MainActor.run {
                         try Task.checkCancellation()
+                        // The save is still the one this pass looked at and recorded. One that can't be read is being written.
+                        guard let now = try? disk.slot(name, for: id), now == current else { return false }
                         try disk.installSlot(name, gameID: id, revision: version, staged: staging)
+                        return true
+                    }
+                    guard placed else {
+                        SyncLog.write("left alone, changed during the sync: \(name)")
+                        savesChanged = true
+                        continue
                     }
                     disk.journal.seen[key, default: [:]][name] = winner
                     try disk.saveJournal()

@@ -189,6 +189,33 @@ final class SyncDisk {
 
     func consoleSlots() throws -> [String: SyncFiles] { try fileSlots(ConsoleSave.rules) }
 
+    /// One slot's files as they are now. Files that haven't changed since the scan aren't read again.
+    func slot(_ name: String, for gameID: UUID?) throws -> [String: SyncBlob] {
+        var files = SyncFiles()
+        let rules = gameID.map { ConsoleSave.gameRules(for: $0) } ?? ConsoleSave.rules
+        if let (rule, _) = ConsoleSave.location(name, in: rules) {
+            try rule.enumerate(in: support) { slot, url in
+                guard slot == name else { return }
+                if rule.singleFile { try include(url, as: "save", into: &files) }
+                else { files = try tree(url, extdata: SyncSlot.is3DSExtdata(slot)) }
+            }
+            return files.blobs
+        }
+        guard let gameID else { return [:] }
+        if name == "battery" {
+            let battery = batteryURL(gameID)
+            if fm.fileExists(atPath: battery.path) { try include(battery, as: "sav", into: &files) }
+        } else {
+            let base = stateDirectory(gameID).appendingPathComponent(name)
+            let state = base.appendingPathExtension("state"), thumb = base.appendingPathExtension("png")
+            if fm.fileExists(atPath: state.path) {
+                try include(state, as: "state", into: &files)
+                if fm.fileExists(atPath: thumb.path) { try include(thumb, as: "png", into: &files) }
+            }
+        }
+        return files.blobs
+    }
+
     private func fileSlots(_ rules: [ConsoleSave]) throws -> [String: SyncFiles] {
         var slots: [String: SyncFiles] = [:]
         for rule in rules {
