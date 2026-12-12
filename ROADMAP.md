@@ -98,6 +98,16 @@ Ideas to add over time, in the order agreed. Checked items are done; the rest ar
 - [x] Settings icons sometimes turned system blue instead of teal (build 95)
 - [x] CPS3 asked to install every launch (build 134)
 
+## Builds 317-320 (exp/reskin, December 12)
+
+- 317: softer Home glow; the Home design preview shows the real layout.
+- 318: sync on request (rules 0-9): other devices see the list and ask for what they want. Console totals in the sync
+  lists. One copy per device: local iCloud copies and old scratch folders are cleared.
+- 319: Wi-Fi sync sends three pieces at once, smallest games first, while it is still checking the rest.
+- 320: Send (rule 10): a paper plane sends a game or system file to every device, which adds it by itself. A note when a
+  VPN is on: one on the tablet slowed a real sync about 15 times.
+- Not yet tried on real devices: 318-320 with Android build 31 or Windows build 376.
+
 ## Build 313 (exp/reskin)
 - Cloud Sync: "Forget device" no longer leaves other devices waiting for the forgotten one's list (`forgotten` in catalog.json), and a save that only the forgotten device had listed isn't replaced by an older one. Compiled, not tested on a device. A phone stuck from an earlier Forget must disconnect and reconnect once.
 - Cloud Sync: file names stay within Android's 255-byte limit.
