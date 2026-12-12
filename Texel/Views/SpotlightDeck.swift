@@ -196,7 +196,7 @@ struct SpotlightDeck: View, Animatable {
             .overlay { ring }
             .overlay { dimmer(12).opacity((1 - near) * 0.12) }
             .background { lift(12, opacity: 0.45, radius: 8, y: 5) }
-            .scaleEffect(1 + Self.filmGrowth * near, anchor: .bottomLeading)
+            .scaleEffect(1 + Self.filmGrowth * CGFloat(near), anchor: .bottomLeading)
             .offset(x: x, y: y)
             .opacity(fade)
             .onTapGesture { index == current ? open(game) : select(index) }
