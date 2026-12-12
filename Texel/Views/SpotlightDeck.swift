@@ -162,7 +162,8 @@ struct SpotlightDeck: View, Animatable {
     /// The game's art fills the screen behind (SpotlightBackdrop draws it, edge to edge); its details sit over it on
     /// the left. The other games run along a filmstrip on the right, the chosen one ringed.
     private var cinema: some View {
-        let tw: CGFloat = 116, th: CGFloat = 65, gap: CGFloat = 12
+        // The one in front is 4% larger (128 x 72); its ring does most of the work of marking it.
+        let tw: CGFloat = 123, th: CGFloat = 69, gap: CGFloat = 12
         let stripX = width * 0.5, stripY = height - th - 18
         return ZStack(alignment: .topLeading) {
             info(games[current], 28)
@@ -173,11 +174,14 @@ struct SpotlightDeck: View, Animatable {
                 let d: Double = Double(index) - position
                 // The one in front grows to the right and has a ring (4 points out, scaled with it): those after it
                 // move over by as much, so the gap stays the same.
-                let room: CGFloat = CGFloat(min(1, max(0, d))) * (tw * 0.1 + 4.4)
+                let room: CGFloat = CGFloat(min(1, max(0, d))) * (tw * Self.filmGrowth + 4 * (1 + Self.filmGrowth))
                 filmThumb(game, index: index, d: d, w: tw, h: th, x: stripX + CGFloat(d) * (tw + gap) + room, y: stripY)
             }
         }
     }
+
+    /// How much larger the filmstrip's front tile is than the others.
+    private static let filmGrowth: CGFloat = 0.04
 
     /// One filmstrip thumbnail (its own function: inline, the expression was too much for the compiler).
     private func filmThumb(_ game: Game, index: Int, d: Double, w: CGFloat, h: CGFloat, x: CGFloat, y: CGFloat) -> some View {
@@ -192,7 +196,7 @@ struct SpotlightDeck: View, Animatable {
             .overlay { ring }
             .overlay { dimmer(12).opacity((1 - near) * 0.12) }
             .background { lift(12, opacity: 0.45, radius: 8, y: 5) }
-            .scaleEffect(1 + 0.1 * near, anchor: .bottomLeading)
+            .scaleEffect(1 + Self.filmGrowth * near, anchor: .bottomLeading)
             .offset(x: x, y: y)
             .opacity(fade)
             .onTapGesture { index == current ? open(game) : select(index) }
