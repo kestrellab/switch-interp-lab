@@ -302,6 +302,7 @@ struct SpotlightDeck: View, Animatable {
                     // A spine is a window on the picture, which keeps its size as the book opens.
                     art(game, openWidth, h, window: w)
                         .overlay { dimmer(16).opacity((1 - e) * 0.4) }
+                        .allowsHitTesting(false)
                     LinearGradient(stops: [.init(color: .clear, location: 0.3), .init(color: .black.opacity(0.9), location: 0.62)],
                                    startPoint: .leading, endPoint: .trailing)
                         .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
@@ -327,6 +328,8 @@ struct SpotlightDeck: View, Animatable {
                 }
                 .frame(width: w, height: h)
                 .background { lift(16, opacity: 0.5, radius: 12, y: 8) }
+                // Only the book itself takes a tap, not the part of its picture that is cut off.
+                .contentShape(Rectangle())
                 .offset(x: xs[index] + shift, y: 4)
                 .zIndex(e)
                 .onTapGesture { index == current ? open(game) : select(index) }
