@@ -57,8 +57,9 @@ final class SkinStore {
     func selection(for system: GameSystem) -> String {
         _ = revision
         let saved = UserDefaults.standard.string(forKey: key(system)) ?? "builtin:original"
-        // The Game Boy keeps its original housing, except for the Kestrel colors, which are new and opt-in.
-        if system == .gb, saved.hasPrefix("builtin:"), !saved.hasPrefix("builtin:kc-") { return "builtin:original" }
+        // The Game Boy wears its original housing, its translucent shells and the Kestrel colors. A pick from the older
+        // themes it no longer offers counts as the original.
+        if system == .gb, saved.hasPrefix("builtin:"), !saved.hasPrefix("builtin:kc-"), !saved.hasPrefix("builtin:clear-") { return "builtin:original" }
         return saved
     }
 
