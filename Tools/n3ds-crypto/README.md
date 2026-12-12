@@ -1,7 +1,7 @@
 # n3ds-crypto
 
-A C library that decrypts encrypted Nintendo 3DS games on the iPhone with the
-`aes_keys.txt` the player imports (Settings › System files › Nintendo 3DS).
+A C library that decrypts encrypted 3DS games on the iPhone with the
+`aes_keys.txt` the player imports (Settings › System files › 3DS).
 Texel's 3DS engine (Azahar) refuses encrypted NCCH content ("Encrypted NCCH
 are not supported"), so Play decrypts the game once and then starts it
 (`Texel/Import/N3DSDecryption.swift`).
