@@ -45,6 +45,8 @@ final class CloudSync {
     private(set) var sentFiles: Set<String>?
     /// Devices the player forgot whose lists are still in the folder: the next sync that reaches it takes them out.
     private(set) var forgetting: Set<UUID> = []
+    /// Devices with an older version, for which everything shared is uploaded straight away.
+    private(set) var olderDevices: [String] = []
     /// Marked in the lists but not added yet (SyncOffer.id). Kept from one console's page to the next.
     private(set) var marks: Set<String> = []
     @ObservationIgnored private var sendingChanged = false
@@ -497,10 +499,17 @@ final class CloudSync {
                 devices = result.devices
                 cloudHere = result.cloudHere
                 cloudFiles = result.cloudFiles
-                chosenFiles.formIntersection(cloudFiles.filter { !$0.here }.map(\.id))
-                marks.formIntersection(offers.filter { !$0.here }.map(\.id))
-                // Picks of games no longer offered (a forgotten device's, or ones already downloaded) are dropped.
-                chosenCloud.formIntersection(Set(cloudGames.map(\.key)))
+                olderDevices = result.older
+                if result.offersLate {
+                    // Some offers are still on their way: a pick that isn't listed now may be among them.
+                    chosenFiles.subtract(cloudFiles.filter { $0.here }.map(\.id))
+                    chosenCloud.subtract(cloudHere.map(\.key))
+                } else {
+                    chosenFiles.formIntersection(cloudFiles.filter { !$0.here }.map(\.id))
+                    marks.formIntersection(offers.filter { !$0.here }.map(\.id))
+                    // Picks of games no longer offered (a forgotten device's, or ones already downloaded) are dropped.
+                    chosenCloud.formIntersection(Set(cloudGames.map(\.key)))
+                }
                 lastSync = Date()
                 lastResult = Self.describe(result.counts)
                 SyncLog.write("sync done: " + (lastResult ?? "") + (result.warning.map { "; warnings: " + $0 } ?? ""))
@@ -529,7 +538,7 @@ final class CloudSync {
                                                 progress: @escaping @MainActor (String?, Double?) -> Void,
                                                 installed: @MainActor (UUID) -> Void,
                                                 status: @MainActor (String) -> Void) async throws
-        -> (conflicts: [SyncConflict], warning: String?, cloudOnly: [CloudGame], cloudHere: [CloudGame], cloudFiles: [CloudFile], devices: [SyncDevice], counts: (sent: Int, sentBytes: Int64, received: Int, receivedBytes: Int64)) {
+        -> (conflicts: [SyncConflict], warning: String?, cloudOnly: [CloudGame], cloudHere: [CloudGame], cloudFiles: [CloudFile], older: [String], offersLate: Bool, devices: [SyncDevice], counts: (sent: Int, sentBytes: Int64, received: Int, receivedBytes: Int64)) {
         try SaveStateStore.finishWritesForSync()
         WiiUSession.finishWritesForSync()
         try Task.checkCancellation()
@@ -548,7 +557,8 @@ final class CloudSync {
         let conflicts = try await engine.run(store: store, games: games, skip: skip, allowDownload: allow,
                                              restoreRemoved: restore, choice: choice, installed: installed, status: status)
         let warning = ([(storage as? ICloudSyncStorage)?.warning].compactMap { $0 } + engine.warnings).joined(separator: "\n")
-        return (conflicts, warning.isEmpty ? nil : warning, engine.cloudOnly, engine.cloudHere, engine.cloudFiles, engine.devices, logged.summary)
+        return (conflicts, warning.isEmpty ? nil : warning, engine.cloudOnly, engine.cloudHere, engine.cloudFiles, engine.olderDevices, engine.offersLate,
+                engine.devices, logged.summary)
     }
 
     private nonisolated static func makeStorage(_ connection: SyncConnection) async throws -> SyncStorage {
@@ -581,10 +591,13 @@ final class CloudSync {
 
     /// Takes a forgotten device's lists out of the folder.
     private nonisolated static func removeLists(of id: UUID, storage: SyncStorage, root: URL, writer: UUID) async throws {
-        let lists = try await storage.list().filter { SyncLayout.parseCatalog($0.name)?.id == id }
+        let all = try await storage.list()
+        let lists = all.filter { SyncLayout.parseCatalog($0.name)?.id == id }
         // Noted before anything is removed, so a sync that finds the list gone knows why.
         try await noteForgotten(id, lists: lists, storage: storage, root: root, writer: writer)
         for object in lists { try await storage.remove(object) }
+        // The small files beside them last: a catalog still there would be waiting for them.
+        for object in all where SyncLayout.parseSide(object.name)?.id == id { try await storage.remove(object) }
         SyncLog.write("forgot device \(id.uuidString): \(lists.count) lists removed")
     }
 

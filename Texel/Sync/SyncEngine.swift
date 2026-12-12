@@ -38,6 +38,22 @@ final class SyncEngine {
     private var playCatalogs: [UUID: SyncPlayCatalog] = [:]
     private let playDevice = SyncPlayCatalog.thisDevice
     private var own: SyncCatalog
+    /// The small files beside the catalogs (SyncOnRequest): the newest of each device's, and where this device's are.
+    private var wants: [UUID: SyncWants] = [:]
+    private var offers: [UUID: SyncOffers] = [:]
+    private var heldSaves: [UUID: SyncHeldSaves] = [:]
+    private var ownSides: [(kind: SyncLayout.SideKind, path: String)] = []
+    /// This device's saves.json as it was before this pass.
+    private var ownHeld: SyncHeldSaves?
+    /// Games here that are offered and not sent, and system files the same.
+    private var offeredGames: [String: SyncedGame] = [:]
+    private var offeredFiles: [String: SyncBlob] = [:]
+    /// Whether files are held back until another device asks for them.
+    private var holding = false
+    /// Devices whose version doesn't know how to ask, so everything chosen is uploaded for them.
+    private(set) var olderDevices: [String] = []
+    /// A device's offers haven't all arrived: what it offered before may be missing from the lists.
+    private(set) var offersLate = false
 
     init(storage: SyncStorage, disk: SyncDisk, writer: UUID, deviceName: String) {
         self.storage = storage
@@ -74,7 +90,7 @@ final class SyncEngine {
     }
 
     private func saveNaming(key: String, slot: String, date: Date) -> Naming {
-        let game = key == SyncSlot.consoleKey ? nil : (own.games[key] ?? catalogs.values.lazy.compactMap { $0.games[key] }.first)
+        let game = key == SyncSlot.consoleKey ? nil : (own.games[key] ?? offeredGames[key] ?? catalogs.values.lazy.compactMap { $0.games[key] }.first)
         let device = deviceName
         return { file, blob in
             SyncLayout.save(system: game?.system, title: game?.title ?? "Console storage", slot: slot, file: file,
@@ -101,6 +117,14 @@ final class SyncEngine {
                 try Task.checkCancellation()
                 objects[object.name] = object
                 continue
+            }
+            if let (kind, id) = SyncLayout.parseSide(object.name) {
+                if id == writer { ownSides.append((kind, object.name)) }
+                switch kind {
+                case .wants: if let file: SyncWants = try await readSide(object, from: id, newerThan: wants[id]) { wants[id] = file }
+                case .offers: if let file: SyncOffers = try await readSide(object, from: id, newerThan: offers[id]) { offers[id] = file }
+                case .saves: if let file: SyncHeldSaves = try await readSide(object, from: id, newerThan: heldSaves[id]) { heldSaves[id] = file }
+                }
             }
             if let (kind, id) = SyncLayout.parseCatalog(object.name) {
                 catalogObjects.append((kind, id, object.name))
@@ -148,6 +172,7 @@ final class SyncEngine {
                               isThis: catalog.writer == writer)
         }
         .sorted { ($0.isThis ? 0 : 1, $0.name) < ($1.isThis ? 0 : 1, $1.name) }
+        try joinSides()
         for (id, catalog) in catalogs { disk.journal.generations[id] = catalog.generation }
         for (id, generation) in disk.journal.miiGenerations ?? [:] where (sidecars[id]?.generation ?? 0) < generation {
             throw SyncProblem("The cloud provider is still catching up with Wii Mii changes. Try again shortly.")
@@ -170,7 +195,129 @@ final class SyncEngine {
         }
         if !extdataCatalogs.isEmpty { disk.journal.extdataGenerations = extdataCatalogs.mapValues(\.generation) }
         if let previous = catalogs[writer] { own = previous }
+        if let ownHeld { own.saves = SyncHeldSaves.join(own.saves, ownHeld.saves, writer: writer) }
         if let mine = disk.journal.forgotten { own.forgotten = (own.forgotten ?? [:]).merging(mine, uniquingKeysWith: max) }
+    }
+
+    /// Reads one of the small files. One that can't be read counts as missing; an older copy of one already read is skipped.
+    private func readSide<File: SyncSideFile>(_ object: CloudObject, from id: UUID, newerThan known: File?) async throws -> File? {
+        let copy = temp()
+        guard (try? await storage.download(object, to: copy)) != nil, let data = try? Data(contentsOf: copy),
+              let file = try? JSONDecoder().decode(File.self, from: data), file.format == 1, file.writer == id, file.valid else {
+            try Task.checkCancellation()
+            SyncLog.write("couldn't read \(object.name)")
+            return nil
+        }
+        if let known, known.generation >= file.generation { return nil }
+        return file
+    }
+
+    /// Fits the small files to the catalogs they go with. Only the saves hold a sync up: comparing versions without them
+    /// could go wrong. Called with the main catalogs read and before the sidecars join them.
+    private func joinSides() throws {
+        for (id, catalog) in catalogs where id != writer {
+            guard let numbers = catalog.onRequest else {
+                olderDevices.append(name(of: id))
+                wants[id] = nil
+                offers[id] = nil
+                continue
+            }
+            if let number = numbers.saves {
+                guard let file = heldSaves[id], file.generation >= number else {
+                    throw SyncProblem("The cloud provider is still catching up with a previous sync. Try again shortly.")
+                }
+                catalogs[id]?.saves = SyncHeldSaves.join(catalog.saves, file.saves, writer: id)
+            }
+            if let number = numbers.wants, (wants[id]?.generation ?? 0) < number { wants[id] = nil }
+            // Offers that are late show as last seen.
+            if let number = numbers.offers, (offers[id]?.generation ?? 0) < number { offersLate = true }
+        }
+        for id in Set(wants.keys).union(offers.keys) where id != writer && catalogs[id] == nil {
+            wants[id] = nil
+            offers[id] = nil
+        }
+        olderDevices = Set(olderDevices).sorted()
+        // With no list but this device's, everything chosen is uploaded: whoever joins later may not know how to ask.
+        holding = files != nil && olderDevices.isEmpty && catalogs.keys.contains { $0 != writer }
+        ownHeld = [heldSaves[writer], disk.journal.held].compactMap { $0 }.filter { $0.writer == writer }
+            .max { $0.generation < $1.generation }
+    }
+
+    /// Whether another device asks for this game, or for this file with these bytes.
+    private func isWanted(_ game: String) -> Bool {
+        wants.contains { id, list in id != writer && list.games.contains(game) }
+    }
+
+    private func isWanted(_ path: String, _ blob: SyncBlob) -> Bool {
+        wants.contains { id, list in id != writer && list.bios[path] == blob.hash }
+    }
+
+    /// The other devices' offers, always in the same order.
+    private var otherOffers: [SyncOffers] {
+        offers.values.filter { $0.writer != writer }.sorted { $0.writer.uuidString < $1.writer.uuidString }
+    }
+
+    private func name(of device: UUID) -> String { devices.first { $0.id == device }?.name ?? "" }
+
+    /// Looks again at what is in the folder, before sending something another device may have sent meanwhile.
+    private func lookAgain() async throws {
+        for object in try await storage.list() where objects[object.name] == nil && !object.name.hasPrefix(SyncLayout.devices + "/") {
+            register(object)
+        }
+    }
+
+    /// Publishes one of this device's small files if it has changed, is missing, or is older than its catalog says.
+    /// Returns the generation that is in the folder.
+    private func publishSide<File: SyncSideFile>(_ new: File, was: File?, number: UInt64?) async throws -> UInt64 {
+        let path = SyncLayout.deviceFolder(name: deviceName, id: writer) + "/" + File.kind.file
+        var file = new
+        if let was, ownSides.contains(where: { $0.path == path }), was.generation >= number ?? 0 {
+            file.generation = was.generation
+            if file == was { return was.generation }
+        }
+        let last = disk.journal.sideGenerations?[File.kind.rawValue] ?? 0
+        file.generation = max(last, was?.generation ?? 0, number ?? 0, own.generation) + 1
+        try await publish(file, named: path)
+        if !ownSides.contains(where: { $0.path == path }) { ownSides.append((File.kind, path)) }
+        var generations = disk.journal.sideGenerations ?? [:]
+        generations[File.kind.rawValue] = file.generation
+        disk.journal.sideGenerations = generations
+        if let held = file as? SyncHeldSaves { disk.journal.held = held }
+        try disk.saveJournal()
+        return file.generation
+    }
+
+    /// What this device asks for: what the player picked, or with everything syncing, all that the others only offer.
+    /// `here`: the games on this device.
+    private func ownWants(here: Set<String>, allow: Set<String>?, restoreRemoved: Bool) -> SyncWants {
+        var result = SyncWants(writer: writer)
+        var games = Set<String>()
+        if let allow { games = allow.subtracting(here) } else {
+            for offer in otherOffers {
+                for (key, game) in offer.games where !here.contains(key) && GameSystem(rawValue: game.system) != nil {
+                    if restoreRemoved || disk.journal.installed[key] == nil { games.insert(key) }
+                }
+            }
+        }
+        result.games = games.sorted()
+        guard syncs(.bios) else { return result }
+        // The firmware whole, from one device: one whose files are all in the folder, if there is one.
+        var firmware: [[String: SyncBlob]] = []
+        for catalog in catalogs.values.sorted(by: { $0.writer.uuidString < $1.writer.uuidString }) where catalog.writer != writer {
+            let listed = catalog.extras?.bios ?? [:], offered = offers[catalog.writer]?.extras.bios ?? [:]
+            var set: [String: SyncBlob] = [:]
+            for (path, blob) in listed.merging(offered, uniquingKeysWith: { first, _ in first }) where SyncExtraKind.bios.includes(path) {
+                if let files, !files.get.contains(SyncExtraKind.group(path)) { continue }
+                if SyncExtraKind.isSwitchFirmware(path) { set[path] = blob }
+                else if result.bios[path] == nil, !fm.fileExists(atPath: SyncExtraKind.bios.localURL(path).path) { result.bios[path] = blob.hash }
+            }
+            if !set.isEmpty { firmware.append(set) }
+        }
+        if !SyncExtraKind.hasSwitchFirmware {
+            let ready = firmware.first { set in set.values.allSatisfy { !missing($0) } }
+            for (path, blob) in ready ?? firmware.first ?? [:] { result.bios[path] = blob.hash }
+        }
+        return result
     }
 
     private func publish<Catalog: Encodable>(_ catalog: Catalog, named name: String) async throws {
@@ -378,6 +525,15 @@ final class SyncEngine {
                     kept[path] = earlier?.bios[path]
                 }
             }
+            if kind == .bios, holding {
+                for (path, blob) in files.blobs where missing(blob) && !isWanted(path, blob) {
+                    files.blobs[path] = nil
+                    offeredFiles[path] = blob
+                    // An earlier version of this file that is listed stays so, as for one left out.
+                    kept[path] = earlier?.bios[path]
+                }
+                if files.blobs.values.contains(where: { missing($0) }) { try await lookAgain() }
+            }
             let waiting = files.blobs.filter { missing($0.value) }
             let switchFiles = files.blobs.keys.filter { $0.hasPrefix(SyncExtraKind.switchPrefix) }.count
             SyncLog.write("extras: \(kind.rawValue) \(files.blobs.count) files (\(switchFiles) Switch), \(waiting.count) to send")
@@ -443,29 +599,47 @@ final class SyncEngine {
     /// What the other devices have of the player's system files, as things to choose: the Switch's firmware is one, as one
     /// device has it. Files that haven't reached the folder yet are left out.
     private func listCloudFiles() -> [CloudFile] {
-        var sizes: [String: Int64] = [:], here: [String: Bool] = [:]
+        var sizes: [String: Int64] = [:], here: [String: Bool] = [:], from: [String: String] = [:]
         var seen = Set<String>(), firmwareDone = false
         for catalog in catalogs.values.sorted(by: { $0.writer.uuidString < $1.writer.uuidString }) where catalog.writer != writer {
             let bios = (catalog.extras?.bios ?? [:]).filter { SyncExtraKind.bios.includes($0.key) }
-            let firmware = bios.filter { SyncExtraKind.isSwitchFirmware($0.key) }
+            let offered = (offers[catalog.writer]?.extras.bios ?? [:]).filter { SyncExtraKind.bios.includes($0.key) }
+            let all = bios.merging(offered, uniquingKeysWith: { first, _ in first })
+            let firmware = all.filter { SyncExtraKind.isSwitchFirmware($0.key) }
             if !firmwareDone, !firmware.isEmpty {
                 let installed = SyncExtraKind.hasSwitchFirmware
-                if installed || firmware.values.allSatisfy({ locate($0) != nil }) {
+                let ready = firmware.values.allSatisfy { locate($0) != nil }
+                if installed || ready || firmware.allSatisfy({ locate($0.value) != nil || offered[$0.key] != nil }) {
+                    if !installed, !ready { from[SyncExtraKind.firmwareGroup] = name(of: catalog.writer) }
                     sizes[SyncExtraKind.firmwareGroup] = firmware.values.reduce(0) { $0 + $1.size }
                     here[SyncExtraKind.firmwareGroup] = installed
                     firmwareDone = true
                 }
             }
-            for (path, blob) in bios where firmware[path] == nil && !seen.contains(path) {
+            for (path, blob) in all where firmware[path] == nil && !seen.contains(path) {
                 let installed = fm.fileExists(atPath: SyncExtraKind.bios.localURL(path).path)
-                guard installed || locate(blob) != nil else { continue }
-                seen.insert(path)
+                if installed || locate(blob) != nil {
+                    // One that is in the folder is better than one that has to be asked for.
+                    from[path] = nil
+                    seen.insert(path)
+                } else {
+                    guard offered[path] != nil, from[path] == nil else { continue }
+                    from[path] = name(of: catalog.writer)
+                }
                 sizes[path] = blob.size
                 here[path] = installed
             }
         }
-        return sizes.map { CloudFile(id: $0.key, size: $0.value, here: here[$0.key] ?? false) }
+        return sizes.map { CloudFile(id: $0.key, size: $0.value, here: here[$0.key] ?? false, from: from[$0.key]) }
             .sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
+    }
+
+    /// Whether another device's firmware is all in the folder, with none of it still only offered.
+    private func hasWholeFirmware(_ catalog: SyncCatalog) -> Bool {
+        guard catalog.writer != writer else { return false }
+        let set = (catalog.extras?.bios ?? [:]).filter { SyncExtraKind.isSwitchFirmware($0.key) }
+        let offered = offers[catalog.writer]?.extras.bios.keys.contains(where: SyncExtraKind.isSwitchFirmware) ?? false
+        return !set.isEmpty && !offered && set.values.allSatisfy { locate($0) != nil }
     }
 
     private func installSwitchFirmware(have: [String: SyncBlob]) async throws {
@@ -473,9 +647,8 @@ final class SyncEngine {
         let registered = SyncExtraKind.bios.localURL(String(SyncExtraKind.firmwarePrefix.dropLast()))
         if let installed = try? fm.contentsOfDirectory(atPath: registered.path), installed.contains(where: { $0.hasSuffix(".nca") }) { return }
         guard let source = catalogs.values.sorted(by: { $0.writer.uuidString < $1.writer.uuidString })
-            .first(where: { $0.writer != writer && ($0.extras?.bios.keys.contains(where: SyncExtraKind.isSwitchFirmware) ?? false) }),
-              let files = source.extras?.bios.filter({ SyncExtraKind.isSwitchFirmware($0.key) }),
-              files.values.allSatisfy({ locate($0) != nil }) else { return }
+            .first(where: { hasWholeFirmware($0) }),
+              let files = source.extras?.bios.filter({ SyncExtraKind.isSwitchFirmware($0.key) }) else { return }
         let staging = registered.deletingLastPathComponent().appendingPathComponent("kestrel-sync-firmware", isDirectory: true)
         try? fm.removeItem(at: staging)
         defer { try? fm.removeItem(at: staging) }
@@ -510,7 +683,7 @@ final class SyncEngine {
         for (id, catalog) in catalogs {
             for (key, group) in catalog.saves {
                 guard let target = games[key], let local = target.dreamcastELFName,
-                      let remote = catalog.games[key]?.dreamcastELFName, remote != local else { continue }
+                      let remote = (catalog.games[key] ?? offers[id]?.games[key])?.dreamcastELFName, remote != local else { continue }
                 var slots = group
                 for port in ["A1", "A2", "B1", "B2", "C1", "C2", "D1", "D2"] {
                     let old = "dc-vmu/" + remote + "." + port + ".bin"
@@ -522,7 +695,7 @@ final class SyncEngine {
                 catalogs[id]?.saves[key] = slots
                 if id == writer {
                     own.saves[key] = slots
-                    own.games[key] = target
+                    if own.games[key] != nil { own.games[key] = target }
                 }
             }
         }
@@ -577,25 +750,41 @@ final class SyncEngine {
             claimed.insert(entry.key)
             scans.append((game, entry, files))
         }
-        let sending = scans.filter { $0.files.blobs.values.contains(where: { missing($0) }) }
+        // With every other device able to ask, a game that isn't in the folder is offered until one of them wants it.
+        var elsewhere = Set<String>()
+        for catalog in catalogs.values where catalog.writer != writer { elsewhere.formUnion(catalog.games.keys) }
+        for offer in otherOffers { elsewhere.formUnion(offer.games.keys) }
+        if holding {
+            for scan in scans where library[scan.entry.key] == nil && !isWanted(scan.entry.key) {
+                if scan.files.blobs.values.contains(where: { missing($0) }) { offeredGames[scan.entry.key] = scan.entry }
+            }
+        }
+        let sending = scans.filter { offeredGames[$0.entry.key] == nil && $0.files.blobs.values.contains(where: { missing($0) }) }
         progress.begin("Uploading %@", games: sending.count,
                        bytes: sending.reduce(0) { $0 + $1.files.blobs.values.filter { missing($0) }.reduce(0) { $0 + $1.size } })
         for (game, entry, files) in scans {
             let key = entry.key
-            if files.blobs.values.contains(where: { missing($0) }) {
-                await progress.next(entry.title)
-                try await upload(files.blobs, urls: files.urls, naming: gameNaming(entry))
+            let offered = offeredGames[key] != nil
+            if !offered {
+                if files.blobs.values.contains(where: { missing($0) }) {
+                    await progress.next(entry.title)
+                    if holding { try await lookAgain() }
+                    try await upload(files.blobs, urls: files.urls, naming: gameNaming(entry))
+                }
+                try await moveIntoPlace(files.blobs, naming: gameNaming(entry))
+                if library[key] == nil {
+                    own.games[key] = entry
+                    library[key] = entry
+                }
+                // Its saves were listed beside the catalog while it was only offered: they go with it now.
+                if own.games[key] == nil, own.saves[key] != nil { own.games[key] = library[key] }
             }
-            try await moveIntoPlace(files.blobs, naming: gameNaming(entry))
-            if library[key] == nil {
-                own.games[key] = entry
-                library[key] = entry
-            }
-            if entry.dreamcastELFName != nil { library[key] = entry }
+            if entry.dreamcastELFName != nil, !offered { library[key] = entry }
             if disk.journal.installed[key] != game.id { disk.journal.seen[key] = nil }
             ids[key] = game.id
             disk.journal.installed[key] = game.id
-            local[key] = try disk.slots(for: game.id)
+            // The saves of a game no other device has stay here with it until one asks for the game.
+            if !offered || elsewhere.contains(key) { local[key] = try disk.slots(for: game.id) }
         }
         await progress.end()
         try disk.saveJournal()
@@ -619,12 +808,20 @@ final class SyncEngine {
                 local[key] = [:]
             }
         }
+        var listedOnly = Set(cloudOnly.map(\.key))
+        for offer in otherOffers {
+            for (key, entry) in offer.games where library[key] == nil && ids[key] == nil && disk.journal.installed[key] == nil {
+                guard GameSystem(rawValue: entry.system) != nil, listedOnly.insert(key).inserted else { continue }
+                cloudOnly.append(CloudGame(key: key, entry: entry, from: name(of: offer.writer)))
+            }
+        }
         self.cloudOnly = cloudOnly.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
-        matchDreamcastVMUs(to: library)
+        matchDreamcastVMUs(to: library.merging(offeredGames, uniquingKeysWith: { first, _ in first }))
         local[SyncSlot.consoleKey] = try disk.consoleSlots()
         var allSlots: [String: Set<String>] = [:]
         for (key, slots) in local {
             var names = Set(slots.keys)
+            if let listed = own.saves[key] { names.formUnion(listed.keys) }
             for catalog in catalogs.values { if let remote = catalog.saves[key] { names.formUnion(remote.keys) } }
             if let previous = disk.journal.seen[key] { names.formUnion(previous.keys) }
             allSlots[key] = names
@@ -654,7 +851,7 @@ final class SyncEngine {
                    !alreadyPublished, !versions.contains(where: { $0.files == current.blobs }) {
                     await status(String(format: "Uploading %@".localized, SyncSlot.title(name)))
                     try await upload(current.blobs, urls: current.urls, naming: naming)
-                    own.games[key] = library[key]
+                    if offeredGames[key] == nil { own.games[key] = library[key] }
                     own.saves[key, default: [:]][name] = record(current.blobs, date: current.blobs.isEmpty ? Date() : current.date,
                                                               key: key, slot: name, parents: [base].compactMap { $0 })
                 }
@@ -664,7 +861,7 @@ final class SyncEngine {
                           let selected = versions.first(where: { $0.id == choice.versionID }) else { continue }
                     // The chosen version's files stay where they are: this catalog now names their hashes too, and a
                     // file is removed only once no device's catalog names it.
-                    own.games[key] = library[key]
+                    if offeredGames[key] == nil { own.games[key] = library[key] }
                     own.saves[key, default: [:]][name] = record(selected.files, date: selected.date, key: key, slot: name, parents: versions)
                 }
             }
@@ -706,10 +903,43 @@ final class SyncEngine {
                 try await moveIntoPlace(revision.files, naming: saveNaming(key: key, slot: slot, date: revision.date))
             }
         }
-        if own.ordinary != original.ordinary || ownInlineMiis != nil || (catalogs[writer] != nil && original.format != SyncCatalog.currentFormat) || legacyCatalog(.main) {
+        // The small files, then the catalog last: the others take its arrival as the end of this sync. A save whose game
+        // has just moved into the catalog stays beside it until that catalog is in the folder.
+        var listed = own, held = SyncHeldSaves(writer: writer)
+        listed.saves = own.saves.filter { key, _ in key == SyncSlot.consoleKey || own.games[key] != nil }
+        held.saves = own.saves.filter { key, _ in key != SyncSlot.consoleKey && own.games[key] == nil }
+        for (key, slots) in ownHeld?.saves ?? [:] where held.saves[key] == nil {
+            let moving = slots.filter { slot, _ in original.saves[key]?[slot] == nil }
+            if !moving.isEmpty { held.saves[key] = moving }
+        }
+        var numbers = SyncRequestNumbers()
+        let before = original.onRequest
+        if !held.saves.isEmpty { numbers.saves = try await publishSide(held, was: heldSaves[writer], number: before?.saves) }
+        var offering = SyncOffers(writer: writer)
+        offering.games = offeredGames
+        offering.extras.bios = offeredFiles
+        numbers.offers = try await publishSide(offering, was: offers[writer], number: before?.offers)
+        let present = Set(ids.keys).union(disk.journal.installed.filter { existing.contains($0.value) }.keys)
+        let asking = ownWants(here: present, allow: allowDownload, restoreRemoved: restoreRemoved)
+        numbers.wants = try await publishSide(asking, was: wants[writer], number: before?.wants)
+        SyncLog.write("on request: holding \(holding), offers \(offeredGames.count) games and \(offeredFiles.count) files, asks for \(asking.games.count) and \(asking.bios.count), \(held.saves.count) games' saves beside the list")
+        own.onRequest = numbers
+        listed.onRequest = numbers
+        if listed.ordinary != original.ordinary || ownInlineMiis != nil || (catalogs[writer] != nil && original.format != SyncCatalog.currentFormat) || legacyCatalog(.main) {
             own.generation += 1
-            try await publish(own.ordinary, kind: .main)
+            listed.generation = own.generation
+            try await publish(listed.ordinary, kind: .main)
             disk.journal.generations[writer] = own.generation
+            try disk.saveJournal()
+        }
+        // Small files in an earlier folder of this device, and a saves.json with nothing left in it, go once no catalog
+        // counts on them.
+        let ownFolder = SyncLayout.deviceFolder(name: deviceName, id: writer) + "/"
+        for side in ownSides where side.path != ownFolder + side.kind.file || (side.kind == .saves && held.saves.isEmpty) {
+            if let object = objects[side.path] { try await storage.remove(object); objects[side.path] = nil }
+        }
+        if held.saves.isEmpty, disk.journal.held != nil {
+            disk.journal.held = nil
             try disk.saveJournal()
         }
         // Play history never holds back saves: a failure here is left for the next pass.
@@ -742,7 +972,7 @@ final class SyncEngine {
                 guard var winner = versions.first else { continue }
                 let current = local[key]?[name]?.blobs ?? [:]
                 if !versions.allSatisfy({ $0.files == winner.files }) {
-                    let title = library[key]?.title ?? "Console storage"
+                    let title = (library[key] ?? offeredGames[key])?.title ?? "Console storage"
                     conflicts.append(SyncConflict(game: key, slot: name, title: title, versions: versions))
                     if let match = versions.first(where: { $0.files == current }) { disk.journal.seen[key, default: [:]][name] = match }
                     continue
@@ -774,10 +1004,10 @@ final class SyncEngine {
             if files != nil { warn(String(format: "Some system files weren't added: %@".localized, error.localizedDescription)) }
         }
         // What the other devices have, as it stands after this pass: what just arrived is here now.
-        let theirs = Set(catalogs.values.filter { $0.writer != writer }.flatMap { $0.games.keys })
         self.cloudOnly.removeAll { ids[$0.key] != nil }
-        cloudHere = library.filter { key, entry in
-            theirs.contains(key) && GameSystem(rawValue: entry.system) != nil
+        let everything = otherOffers.reduce(into: library) { $0.merge($1.games) { first, _ in first } }
+        cloudHere = everything.filter { key, entry in
+            elsewhere.contains(key) && GameSystem(rawValue: entry.system) != nil
                 && (ids[key] != nil || disk.journal.installed[key].map(existing.contains) ?? false)
         }
         .map { CloudGame(key: $0.key, entry: $0.value) }
@@ -793,6 +1023,7 @@ final class SyncEngine {
             Set(catalog.saves.values.flatMap { slots in slots.values.flatMap { $0.files.values.map(\.hash) } })
         }
         var previous = hashes(original).union(original.extras?.hashes ?? [])
+        previous.formUnion(ownHeld?.hashes ?? [])
         if let inline = ownInlineMiis { previous.formUnion(inline.files.values.map(\.hash)) }
         var used = hashes(own).union(own.extras?.hashes ?? [])
         for (id, catalog) in catalogs where id != writer {
@@ -800,6 +1031,7 @@ final class SyncEngine {
             used.formUnion(catalog.extras?.hashes ?? [])
             used.formUnion(catalog.games.values.flatMap { $0.files.values.map(\.hash) })
         }
+        for (id, file) in heldSaves where id != writer { used.formUnion(file.hashes) }
         for catalog in sidecars.values.map({ $0 }) + extdataCatalogs.values.map({ $0 }) { used.formUnion(hashes(catalog)) }
         let retired = previous.subtracting(used)
         for object in Array(objects.values) {
@@ -834,12 +1066,14 @@ struct CloudGame: Codable, Hashable, Identifiable {
     let title: String
     let system: String
     let size: Int64
+    /// The device that has it, while its files aren't in the folder. Nil once they are.
+    var from: String?
     var id: String { key }
 }
 
 extension CloudGame {
-    init(key: String, entry: SyncedGame) {
-        self.init(key: key, title: entry.title, system: entry.system, size: entry.files.values.reduce(0) { $0 + $1.size })
+    init(key: String, entry: SyncedGame, from: String? = nil) {
+        self.init(key: key, title: entry.title, system: entry.system, size: entry.files.values.reduce(0) { $0 + $1.size }, from: from)
     }
 }
 
@@ -848,6 +1082,8 @@ struct CloudFile: Codable, Hashable, Identifiable {
     let id: String
     let size: Int64
     let here: Bool
+    /// The device that has it, while it isn't in the folder.
+    var from: String?
     var title: String { SyncExtraKind.title(id) }
 }
 
@@ -862,17 +1098,21 @@ struct SyncOffer: Identifiable, Hashable {
     let system: GameSystem?
     /// Already on this device.
     let here: Bool
+    /// The device that has to send it first. Nil when it is in the folder.
+    let from: String?
 
     init(_ game: CloudGame, here: Bool) {
         (id, key, isFile, title, size) = ("game:" + game.key, game.key, false, game.title, game.size)
         system = GameSystem(rawValue: game.system)
         self.here = here
+        from = game.from
     }
 
     init(_ file: CloudFile) {
         (id, key, isFile, title, size) = ("file:" + file.id, file.id, true, file.title, file.size)
         system = SyncExtraKind.system(of: file.id)
         here = file.here
+        from = file.from
     }
 }
 

@@ -133,6 +133,8 @@ struct SyncCatalog: Codable, Equatable {
     /// Devices the player forgot, by ID, and their lists' last generation: tells every other device that a missing list
     /// was removed on purpose and isn't still on its way. Nil in older catalogs; older readers skip it.
     var forgotten: [String: UInt64]?
+    /// The small files beside this catalog (SyncOnRequest). Nil in older versions' catalogs; older readers skip it.
+    var onRequest: SyncRequestNumbers?
     var name: String { "device-\(writer.uuidString).json" }
     var miiCatalogName: String { "wii-miis-\(writer.uuidString).json" }
     var miis: SaveRevision? { saves[SyncSlot.consoleKey]?[SyncSlot.wiiMiis] }
@@ -190,6 +192,7 @@ struct SyncCatalog: Codable, Equatable {
         let wiiMiis: SaveRevision?
         var extras: SyncExtras?
         var forgotten: [String: UInt64]?
+        var onRequest: SyncRequestNumbers?
     }
 
     init(writer: UUID) { self.writer = writer }
@@ -203,6 +206,7 @@ struct SyncCatalog: Codable, Equatable {
         saves = wire.saves
         extras = wire.extras
         forgotten = wire.forgotten
+        onRequest = wire.onRequest
         if let miis = wire.wiiMiis {
             guard saves[SyncSlot.consoleKey]?[SyncSlot.wiiMiis] == nil else {
                 throw SyncProblem("The cloud library contains duplicate Wii Mii data.")
@@ -216,7 +220,7 @@ struct SyncCatalog: Codable, Equatable {
         let miis = legacySaves[SyncSlot.consoleKey]?.removeValue(forKey: SyncSlot.wiiMiis)
         try Wire(format: format, generation: generation, writer: writer, games: games, saves: legacySaves,
                  wiiMiis: miis, extras: extras?.isEmpty == false ? extras : nil,
-                 forgotten: forgotten?.isEmpty == false ? forgotten : nil).encode(to: encoder)
+                 forgotten: forgotten?.isEmpty == false ? forgotten : nil, onRequest: onRequest).encode(to: encoder)
     }
 
     /// `kind` and `id` come from where the catalog was found (SyncLayout.parseCatalog).

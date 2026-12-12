@@ -83,7 +83,7 @@ struct CloudSyncView: View {
                     Text("Games and system files")
                 } footer: {
                     Text(sync.chooseGames
-                         ? "Pick games, BIOS and firmware console by console. Only what you pick is sent from this device or added to it; saves follow the games you pick. What's already in the cloud stays there."
+                         ? "Pick games, BIOS and firmware console by console. Your other devices see what you share, and only what one of you picks is sent or added; saves follow the games you pick. What's already in the cloud stays there."
                          : "Every game on this device is sent, and games from your other devices are downloaded here.")
                 }
                 Section {

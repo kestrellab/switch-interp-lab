@@ -33,6 +33,12 @@ enum SyncLayout {
         }
     }
 
+    /// The small files beside a catalog (SyncOnRequest).
+    enum SideKind: String, CaseIterable {
+        case wants, offers, saves
+        var file: String { rawValue + ".json" }
+    }
+
     static let readMe = "Read me.txt"
     static let devices = "Devices"
     static let games = "Games"
@@ -87,6 +93,15 @@ enum SyncLayout {
         let text = String(parts[1][open.upperBound...].dropLast())
         guard let id = UUID(uuidString: text), text == id.uuidString else { return nil }
         return (kind, id)
+    }
+
+    /// Which of the small files beside a catalog a listed path is, or nil.
+    static func parseSide(_ path: String) -> (kind: SideKind, id: UUID)? {
+        guard let slash = path.lastIndex(of: "/") else { return nil }
+        let file = String(path[path.index(after: slash)...])
+        guard let kind = SideKind.allCases.first(where: { $0.file == file }),
+              let catalog = parseCatalog(String(path[..<slash]) + "/" + CatalogKind.main.file) else { return nil }
+        return (kind, catalog.id)
     }
 
     /// A blob's path without a `.part-<n>` suffix, and the part number if it had one.

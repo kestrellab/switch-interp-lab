@@ -77,7 +77,7 @@ struct SyncGetView: View {
                         }
                     }
                 } footer: {
-                    Text("Open a console and mark what you want on this device. Your marks stay while you look at other consoles.")
+                    Text("Open a console and mark what you want on this device. Your marks stay while you look at other consoles. If something is waiting for another device, sync that device, then this one.")
                 }
             }
         }
@@ -146,6 +146,9 @@ private struct SyncGetConsoleView: View {
 
     private func detail(_ offer: SyncOffer) -> String {
         if offer.here { return fileSize(offer.size) + " · " + "On this device".localized }
+        if sync.isAsked(offer), !sync.isWorking, let from = offer.from {
+            return fileSize(offer.size) + " · " + String(format: "Waiting for %@".localized, from)
+        }
         if sync.isAsked(offer) {
             return fileSize(offer.size) + " · " + (sync.isWorking ? "Being added" : "Comes with the next sync").localized
         }
@@ -229,7 +232,12 @@ struct SyncSendView: View {
                         }
                     }
                 } footer: {
-                    Text("Open a console and turn on what your other devices may have. It's sent when you go back to Cloud Sync, or at the next sync.")
+                    if sync.olderDevices.isEmpty {
+                        Text("Open a console and turn on what your other devices may have. They see it after the next sync, and it's sent once one of them asks for it.")
+                    } else {
+                        Text(String(format: "Open a console and turn on what your other devices may have. It's all uploaded at the next sync, because %@ can't ask for single games yet. Update Kestrel Lab there and sync it, or forget it in Cloud Sync if it's gone.".localized,
+                                    sync.olderDevices.formatted(.list(type: .and))))
+                    }
                 }
             }
         }

@@ -6,6 +6,10 @@ struct SyncJournal: Codable {
     var extdataGenerations: [UUID: UInt64]?
     /// Devices forgotten here, and how far each one's list had got: published in this device's catalog.
     var forgotten: [String: UInt64]?
+    /// This device's last saves.json, and the last generation of each of its small files (SyncOnRequest), in case one is
+    /// deleted from the folder.
+    var held: SyncHeldSaves?
+    var sideGenerations: [String: UInt64]?
     var installed: [String: UUID] = [:]
     var seen: [String: [String: SaveRevision]] = [:]
     var fingerprints: [String: Fingerprint] = [:]
