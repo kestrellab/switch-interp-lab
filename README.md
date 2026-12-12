@@ -11,7 +11,7 @@ name and icon, and doesn't use Texel's name, logo or artwork.
 
 ## What's in this repository
 
-- `main`: the interpreter lab (`lab/`). These are experiments on the speed of the Switch core's CPU interpreter,
+- `main`: the interpreter lab (`lab/`). These are experiments on the speed of a CPU interpreter,
   tested with `.github/workflows/lab.yml`.
 - `app`: the Kestrel Lab app, built by `.github/workflows/app.yml`.
 - `feature/*`, `cores/*` and `lab/*` branches: work in progress.

@@ -65,13 +65,13 @@ python3 Tools/boot-tests/run.py --runner build/boot_runner --udid "$udid" --only
 | `segacd-240psuite.iso.gz`, `segacd-240psuite.cue` | Sega CD | 240p Test Suite 1.21 (Sega CD, USA data track; the cue is ours and leaves out the two audio tracks) | https://sourceforge.net/projects/testsuite240p/files/OldFiles/Sega_Genesis-MegaDrive-SegaCD_MegaCD/240pSuite-SegaCD-1.21.zip | GPL-2.0-or-later |
 | `pce-240psuite.pce.gz` | PC Engine | 240p Test Suite 1.10 (HuCard) by Artemio Urbina | https://sourceforge.net/projects/testsuite240p/files/OldFiles/PCE-TG16-SCD/240pSuite_1.10_HuCard.zip | GPL-2.0-or-later |
 | `dc-240psuite.cdi.gz` | Dreamcast | 240p Test Suite 1.25 (PVR) by Artemio Urbina | https://sourceforge.net/projects/testsuite240p/files/OldFiles/Dreamcast/240p-DC-PVR-1.25.zip | GPL-2.0-or-later |
-| `n64-libdragon-rdpqdemo.z64.gz` | N64 | libdragon example `rdpqdemo` (with libdragon's own open IPL3 boot code, no Nintendo code) | `roms` artifact of libdragon's CI for commit 881a157c61aed6418dd28e0b03880dcdb9a7eb55 (https://github.com/DragonMinded/libdragon) | Unlicense (public domain) |
+| `n64-libdragon-rdpqdemo.z64.gz` | N64 | libdragon example `rdpqdemo` (with libdragon's own open IPL3 boot code) | `roms` artifact of libdragon's CI for commit 881a157c61aed6418dd28e0b03880dcdb9a7eb55 (https://github.com/DragonMinded/libdragon) | Unlicense (public domain) |
 | `n3ds-yahtzee3ds.3dsx.gz` | 3DS | Yahtzee3DS v1.0.1 by LiquidFenrir | https://github.com/LiquidFenrir/Yahtzee3DS/releases/tag/v1.0.1 (`Yahtzee3DS.3dsx`) | GPL-3.0 |
 | `ws-144p-test.wsc.gz` | WonderSwan Color | 144p Test Suite for WS v0.2.4 by asie | https://github.com/asiekierka/240p-test-ws/releases/tag/v0.2.4 (`144p-test-ws.wsc`) | GPL-3.0 |
 | `gc-240psuite.dol.gz` | GameCube | 240p Test Suite 1.10b (GameCube) by Artemio Urbina | https://sourceforge.net/projects/testsuite240p/files/OldFiles/Gamecube/GameCube-240pSuite-1.10b.zip | GPL-2.0-or-later |
 | `ps1-animated-triangle.exe.gz` | PS1 | `gpu/animated-triangle` from ps1-tests build-158 by Jakub Czekański | https://github.com/JaCzekanski/ps1-tests/releases/tag/build-158 (`tests.zip`) | MIT |
 | `jaguar-jag_ball.j64.gz` | Atari Jaguar | `jag_ball` from JaguarDemos by Bastian Schick (42Bastian), the demo Virtual Jaguar's own CI boots under its HLE BIOS | https://codeberg.org/42Bastian/JaguarDemos at commit 36afa5572757471470b7a12ff1d856648d47591f (`jag_ball/jag_ball.j64`, source `jag_ball_68k.S` beside it) | Unlicense (public domain; asks for credit), in `content/LICENSE-JaguarDemos-Unlicense.txt` |
-| `stripes.a26`, `stripes.sms`, `stripes.nds.gz` | Atari 2600, Master System, Nintendo DS | colour stripes (and a tone on 2600 and Master System), written for these tests | `content/make_homebrew.py` (the source) | CC0-1.0 |
+| `stripes.a26`, `stripes.sms`, `stripes.nds.gz` | Atari 2600, Master System, DS | colour stripes (and a tone on 2600 and Master System), written for these tests | `content/make_homebrew.py` (the source) | CC0-1.0 |
 | `stripes.a78.gz`, `stripes.a52.gz`, `blank.min.gz` | Atari 7800, Atari 5200, Pokémon Mini | colour stripes and a tone (7800, 5200); an empty cartridge on which PokeMini's free BIOS shows its logo (Pokémon Mini), written for these tests | `content/make_homebrew.py` (the source) | CC0-1.0 |
 | `stripes-msx.rom`, `stripes-c64.prg`, `stripes-amiga.adf.gz`, `stripes-dos.zip` | MSX (on C-BIOS), Commodore 64, Amiga (on AROS), DOS | colour stripes and text (and a SID tone on the C64), written for these tests | `content/make_computers.py` (the source; the ADF is committed gzipped) | CC0-1.0 |
 | `scummvm-launcher.scummvm` | ScummVM | a ScummVM hook file naming no installed game, so the core opens its own launcher | written for these tests | CC0-1.0 |
@@ -112,6 +112,6 @@ repositories (240p-test-mini at tag v0.23; 240pTestSuite on GitHub), and the GPL
   sources carry a GPL homebrew game (open-content/4-Tris), usable once a free Executive replacement exists.
 - **Lynx, Neo Geo Pocket, Virtual Boy**: the cores are in place; no freely licensed test program was found yet. A
   small hand-written program like `make_homebrew.py`'s would do (Handy boots `.lnx`/BS93 files without a BIOS).
-- **Switch (TexelSwitch), Wii U (Cemu)**: not libretro cores. Switch has its own lab tests (`lab.yml`).
+- **Wii U (Cemu)**: not a libretro core.
 - Frame hashes: `results.json` records `last_hash` for each test. A test can be made stricter by pinning it, but
   core updates legitimately change pictures, so the default checks are deliberately looser.
