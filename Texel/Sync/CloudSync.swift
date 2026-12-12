@@ -32,6 +32,8 @@ final class CloudSync {
     private(set) var conflicts: [SyncConflict] = []
     /// Off: every game syncs. On: only the games the player picks (chosenGames here, chosenCloud to download).
     private(set) var chooseGames = false
+    /// Connected, and nothing synced yet: the player starts the first sync, so a whole library isn't sent by surprise.
+    private(set) var waitsToStart = false
     private(set) var chosenGames: Set<UUID> = []
     private(set) var chosenCloud: Set<String> = []
     /// Cloud games not on this device, as the last sync found them.
@@ -83,6 +85,7 @@ final class CloudSync {
         var automatic: Bool
         var lastSync: Date?
         var chooseGames: Bool?
+        var waitsToStart: Bool?
         var chosenGames: Set<UUID>?
         var chosenCloud: Set<String>?
         var cloudGames: [CloudGame]?
@@ -112,6 +115,7 @@ final class CloudSync {
             automatic = saved.automatic
             lastSync = saved.lastSync
             chooseGames = saved.chooseGames ?? false
+            waitsToStart = saved.waitsToStart ?? false
             chosenGames = saved.chosenGames ?? []
             chosenCloud = saved.chosenCloud ?? []
             cloudGames = saved.cloudGames ?? []
@@ -131,7 +135,7 @@ final class CloudSync {
         var values = URLResourceValues()
         values.isExcludedFromBackup = true
         try directory.setResourceValues(values)
-        let settings = Settings(connection: connection, automatic: automatic, lastSync: lastSync, chooseGames: chooseGames,
+        let settings = Settings(connection: connection, automatic: automatic, lastSync: lastSync, chooseGames: chooseGames, waitsToStart: waitsToStart,
                                 chosenGames: chosenGames, chosenCloud: chosenCloud, cloudGames: cloudGames,
                                 lastResult: lastResult, devices: devices, cloudHere: cloudHere, cloudFiles: cloudFiles,
                                 chosenFiles: chosenFiles, sentFiles: sentFiles, forgetting: forgetting)
@@ -190,7 +194,7 @@ final class CloudSync {
 
     private func schedule() {
         scheduled?.cancel()
-        guard active, automatic, connection != nil, players.isEmpty else { return }
+        guard active, automatic, connection != nil, !waitsToStart, players.isEmpty else { return }
         scheduled = Task {
             do { try await Task.sleep(for: .seconds(1)) } catch { return }
             if work != nil { retry = true } else { syncNow() }
@@ -288,17 +292,20 @@ final class CloudSync {
         connection = new
         lastSync = nil
         lastResult = nil
-        do { try persist() } catch { connection = nil; throw error }
+        // iCloud is the automatic one: it starts by itself, as its switch says.
+        waitsToStart = new.service != .icloud
+        do { try persist() } catch { connection = nil; waitsToStart = false; throw error }
         problem = nil
-        syncNow()
+        if !waitsToStart { syncNow() }
     }
 
     func disconnect() {
         guard let old = connection, work == nil else { return }
         scheduled?.cancel()
         let date = lastSync
-        let picks = (chosenCloud, cloudGames, devices), files = (cloudHere, cloudFiles, chosenFiles), leaving = forgetting
+        let picks = (chosenCloud, cloudGames, devices), files = (cloudHere, cloudFiles, chosenFiles), leaving = forgetting, waiting = waitsToStart
         connection = nil
+        waitsToStart = false
         lastSync = nil
         // Cloud picks belong to that folder: a new connection starts with none.
         chosenCloud = []
@@ -310,6 +317,7 @@ final class CloudSync {
             connection = old; lastSync = date; (chosenCloud, cloudGames, devices) = picks
             (cloudHere, cloudFiles, chosenFiles) = files
             forgetting = leaving
+            waitsToStart = waiting
             problem = error.localizedDescription; return
         }
         SyncCredentials.forget(old.id)
@@ -435,12 +443,14 @@ final class CloudSync {
     func applySending() {
         guard sendingChanged else { return }
         sendingChanged = false
+        guard !waitsToStart else { return }
         if work == nil { syncNow() } else { again = true }
     }
 
     func syncNow(restoreRemoved: Bool = false, choice: SyncChoice? = nil) {
         guard let connection, let library, work == nil, players.isEmpty else { return }
         scheduled?.cancel()
+        if waitsToStart { waitsToStart = false; try? persist() }
         isWorking = true
         problem = nil
         stopReason = nil

@@ -28,6 +28,30 @@ private func amount(games: Int, files: Int) -> String {
     return parts.joined(separator: " · ")
 }
 
+/// "16 items · 1.2 GB"
+private func total(_ count: Int, _ bytes: Int64) -> String {
+    (count == 1 ? "1 item".localized : String(format: "%d items".localized, count)) + " · " + fileSize(bytes)
+}
+
+/// The row at the top of a console's page: everything on it at once, and the space that takes.
+private struct SyncAllRow: View {
+    let title: String
+    let detail: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 10) {
+                Text(title.localized).fontWeight(.semibold).foregroundStyle(Theme.v)
+                Spacer(minLength: 0)
+                Text(detail).font(.subheadline).foregroundStyle(.secondary)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+}
+
 private struct SyncConsoleRow: View {
     let name: String
     let detail: String
@@ -72,7 +96,8 @@ struct SyncGetView: View {
                         let marked = offers.filter { sync.marks.contains($0.id) || sync.isAsked($0) }.count
                         NavigationLink { SyncGetConsoleView(console: console) } label: {
                             SyncConsoleRow(name: console.name,
-                                           detail: amount(games: offers.filter { !$0.isFile }.count, files: offers.filter(\.isFile).count),
+                                           detail: amount(games: offers.filter { !$0.isFile }.count, files: offers.filter(\.isFile).count)
+                                               + " · " + space(offers),
                                            badge: marked > 0 ? String(format: "%d marked".localized, marked) : nil)
                         }
                     }
@@ -84,6 +109,12 @@ struct SyncGetView: View {
         .navigationTitle("From your other devices")
         .navigationBarTitleDisplayMode(.inline)
         .safeAreaInset(edge: .bottom, spacing: 0) { SyncMarkedBar() }
+    }
+
+    /// The space it takes to add all that isn't here yet.
+    private func space(_ offers: [SyncOffer]) -> String {
+        let open = offers.filter { !$0.here }
+        return open.isEmpty ? "All on this device".localized : fileSize(open.reduce(0) { $0 + $1.size })
     }
 }
 
@@ -97,18 +128,20 @@ private struct SyncGetConsoleView: View {
         let open = offers.filter { !$0.here }
         let allMarked = open.allSatisfy { isOn($0) }
         Form {
+            Section {
+                if open.isEmpty {
+                    Text("All on this device").foregroundStyle(.secondary)
+                } else {
+                    SyncAllRow(title: allMarked ? "Unmark all" : "Mark all", detail: total(open.count, open.reduce(0) { $0 + $1.size })) {
+                        sync.mark(open, !allMarked)
+                    }
+                }
+            }
             section("BIOS and firmware", offers.filter(\.isFile))
             section("Games", offers.filter { !$0.isFile })
         }
         .navigationTitle(console.name)
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            if !open.isEmpty {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button(allMarked ? "Unmark all" : "Mark all") { sync.mark(open, !allMarked) }
-                }
-            }
-        }
         .safeAreaInset(edge: .bottom, spacing: 0) { SyncMarkedBar() }
     }
 
@@ -227,7 +260,8 @@ struct SyncSendView: View {
                         let mine = games[console.system] ?? [], system = held[console.system] ?? []
                         let sent = mine.filter { sync.chosenGames.contains($0.id) }.count + system.filter { sync.isSending($0) }.count
                         NavigationLink { SyncSendConsoleView(console: console, files: files) } label: {
-                            SyncConsoleRow(name: console.name, detail: amount(games: mine.count, files: system.count),
+                            SyncConsoleRow(name: console.name, detail: amount(games: mine.count, files: system.count) + " · "
+                                               + fileSize(mine.reduce(0) { $0 + $1.sizeBytes } + system.reduce(0) { $0 + $1.size }),
                                            badge: sent > 0 ? String(format: "%d shared".localized, sent) : nil)
                         }
                     }
@@ -260,7 +294,14 @@ private struct SyncSendConsoleView: View {
             .sorted { $0.displayTitle.localizedStandardCompare($1.displayTitle) == .orderedAscending }
         let held = files.filter { $0.system == console.system }
         let allOn = mine.allSatisfy { sync.chosenGames.contains($0.id) } && held.allSatisfy { sync.isSending($0) }
+        let size = mine.reduce(0) { $0 + $1.sizeBytes } + held.reduce(0) { $0 + $1.size }
         Form {
+            Section {
+                SyncAllRow(title: allOn ? "Turn all off" : "Turn all on", detail: total(mine.count + held.count, size)) {
+                    if !mine.isEmpty { sync.setSending(mine.map(\.id), !allOn) }
+                    if !held.isEmpty { sync.setSending(held, !allOn, all: files) }
+                }
+            }
             if !held.isEmpty {
                 Section("BIOS and firmware") {
                     ForEach(held) { file in
@@ -286,14 +327,6 @@ private struct SyncSendConsoleView: View {
         }
         .navigationTitle(console.name)
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                Button(allOn ? "Turn all off" : "Turn all on") {
-                    if !mine.isEmpty { sync.setSending(mine.map(\.id), !allOn) }
-                    if !held.isEmpty { sync.setSending(held, !allOn, all: files) }
-                }
-            }
-        }
     }
 
     private func label(_ title: String, _ size: Int64) -> some View {

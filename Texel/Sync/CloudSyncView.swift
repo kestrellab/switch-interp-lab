@@ -44,6 +44,19 @@ struct CloudSyncView: View {
                     Text("Sync through Kestrel Lab's own iCloud folder, with nothing to choose on each device. Switch each of your devices. Your current folder isn't changed or deleted.")
                 }
             }
+            if sync.waitsToStart {
+                Section {
+                    Button { sync.syncNow() } label: {
+                        Label(sync.chooseGames ? "Start the first sync" : "Sync everything", systemImage: "arrow.triangle.2.circlepath")
+                    }
+                } header: {
+                    Text("Nothing has been sent yet")
+                } footer: {
+                    Text(sync.chooseGames
+                         ? "Open To your other devices below and turn off what you don't want to share, then start the first sync."
+                         : "This sends every game on this device and adds your other devices' games here. To pick them instead, turn on Choose what syncs below first.")
+                }
+            }
             if let connection = sync.connection {
                 Section {
                     if connection.service != .icloud { LabeledContent("Service", value: connection.service.title) }
@@ -61,7 +74,7 @@ struct CloudSyncView: View {
                             HStack { ProgressView(); Text(sync.status.localized) }
                         }
                         Button("Stop sync") { sync.stop() }
-                    } else {
+                    } else if !sync.waitsToStart {
                         Button("Sync now") { sync.syncNow() }
                     }
                     if SyncLog.exists {
