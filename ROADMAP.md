@@ -98,6 +98,12 @@ Ideas to add over time, in the order agreed. Checked items are done; the rest ar
 - [x] Settings icons sometimes turned system blue instead of teal (build 95)
 - [x] CPS3 asked to install every launch (build 134)
 
+## Build 313 (exp/reskin)
+- Cloud Sync: "Forget device" no longer leaves other devices waiting for the forgotten one's list (`forgotten` in catalog.json), and a save that only the forgotten device had listed isn't replaced by an older one. Compiled, not tested on a device. A phone stuck from an earlier Forget must disconnect and reconnect once.
+- Cloud Sync: file names stay within Android's 255-byte limit.
+- [ ] Next build: forgetting a device also keeps the devices it had forgotten itself (8ee57b3, not compiled yet).
+- Android app (kestrel-android, its own chat): PSP core build, netplay design, Wi-Fi sync review and design review handed over.
+
 ## Builds 263-272
 - [x] Wii: aim the pointer by pointing the iPhone (Aim with iPhone + Recenter) (build 265)
 - **Build 272: up to four controllers on screen.** A badge per player on the home bar and pause card (shrinks as more connect), tap to make any controller Player 1, and a Player 1 row in the pause menu that rotates it. Untested on device; may not reach Switch games (the engine reads controllers itself).
