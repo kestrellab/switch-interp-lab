@@ -84,9 +84,106 @@ enum SyncExtraKind: String, Codable, CaseIterable {
         }
     }
 
+    /// This device's files of this kind, by path relative to the kind's folder. Links aren't followed, except the kind's
+    /// own folder.
+    func files() throws -> [(path: String, url: URL)] {
+        let fm = FileManager.default
+        var files: [(path: String, url: URL)] = []
+        let root = localRoot.resolvingSymlinksInPath()
+        let installed = self == .bios ? Self.installedBIOSNames() : nil
+        func walk(_ directory: URL, prefix: String, depth: Int) throws {
+            try Task.checkCancellation()
+            guard depth < 8, let items = try? fm.contentsOfDirectory(at: directory, includingPropertiesForKeys: [.isSymbolicLinkKey, .isDirectoryKey],
+                                                                     options: [.skipsHiddenFiles]) else { return }
+            for url in items {
+                let name = prefix + url.lastPathComponent
+                guard let values = try? url.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey]), values.isSymbolicLink != true else { continue }
+                if values.isDirectory == true { try walk(url, prefix: name + "/", depth: depth + 1) }
+                else if includes(name, installed: installed) { files.append((name, url)) }
+            }
+        }
+        try walk(root, prefix: "", depth: 0)
+        if self == .bios {
+            // The Switch's keys and installed firmware, from its own folder.
+            for path in Self.switchKeys where fm.fileExists(atPath: localURL(path).path) { files.append((path, localURL(path))) }
+            for item in (try? fm.contentsOfDirectory(at: localURL(Self.firmwareGroup), includingPropertiesForKeys: [.isDirectoryKey])) ?? [] {
+                let name = item.lastPathComponent
+                guard name.hasSuffix(".nca"), !name.hasPrefix(".") else { continue }
+                let isFolder = (try? item.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true
+                let path = Self.firmwarePrefix + name + (isFolder ? "/00" : "")
+                let url = isFolder ? item.appendingPathComponent("00") : item
+                if Self.isSwitchFirmware(path), fm.fileExists(atPath: url.path) { files.append((path, url)) }
+            }
+        }
+        return files
+    }
+
+    // MARK: Choosing system files
+
+    /// The Switch's firmware is hundreds of files that only work together: one thing to choose, sent and taken whole.
+    static let firmwareGroup = String(firmwarePrefix.dropLast())
+    /// What a system file is chosen as: itself, or the firmware it is part of.
+    static func group(_ path: String) -> String { isSwitchFirmware(path) ? firmwareGroup : path }
+    static func title(_ group: String) -> String { group == firmwareGroup ? "Firmware".localized : (group as NSString).lastPathComponent }
+
+    /// Whether this device has Switch firmware installed.
+    static var hasSwitchFirmware: Bool {
+        ((try? FileManager.default.contentsOfDirectory(atPath: SyncExtraKind.bios.localURL(firmwareGroup).path)) ?? []).contains { $0.hasSuffix(".nca") }
+    }
+
+    /// The console a system file is for, by its place in the System folder or its name. Nil when neither says.
+    static func system(of path: String) -> GameSystem? {
+        if let slash = path.firstIndex(of: "/") {
+            switch path[..<slash] {
+            case "pcsx2": return .ps2
+            case "Azahar": return .n3ds
+            case "vita": return .vita
+            case "Switch": return .nintendoSwitch
+            default: return nil
+            }
+        }
+        if let known = BIOSDrop.system(named: path) { return known }
+        let name = path.lowercased()
+        if let found = nameStarts.first(where: { name.hasPrefix($0.0) }) { return found.1 }
+        return [".zip", ".7z", ".chd"].contains(where: name.hasSuffix) ? .arcade : nil
+    }
+
+    /// The start of a file's name, in small letters, for names BIOSDrop doesn't know. The first that fits counts.
+    private static let nameStarts: [(String, GameSystem)] = [
+        ("scph", .ps1), ("syscard", .pcEngine), ("gexpress", .pcEngine), ("dc_", .dreamcast), ("aes.", .neoGeo), ("neogeo.", .neoGeo),
+        ("neocd", .neoGeoCD), ("naomi", .naomi), ("hod2bios", .naomi), ("f355", .naomi), ("airlbios", .naomi), ("awbios", .atomiswave),
+        ("msx", .msx), ("kick", .amiga), ("cdi", .cdi), ("ti83", .ti83), ("pcfx", .pcfx),
+    ]
+
     /// Names Settings › System files shows as installed, at the top of the System folder.
     static func installedBIOSNames() -> Set<String> {
         Set(SystemFile.allCases.flatMap(\.installed)).filter { !$0.contains("/") }
+    }
+}
+
+/// The system files the player chose one by one, as `SyncExtraKind.group` names them.
+struct SyncFileChoice {
+    /// Sent from this device. Nil: every one it has.
+    var send: Set<String>?
+    /// Taken from the other devices.
+    var get: Set<String>
+}
+
+/// A system file on this device, for choosing what is sent.
+struct SyncLocalFile: Identifiable, Hashable {
+    let id: String
+    let size: Int64
+    var title: String { SyncExtraKind.title(id) }
+    var system: GameSystem? { SyncExtraKind.system(of: id) }
+
+    /// Reads folders: call off the main thread.
+    static func all() -> [SyncLocalFile] {
+        var sizes: [String: Int64] = [:]
+        for file in (try? SyncExtraKind.bios.files()) ?? [] {
+            let size = (try? file.url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+            sizes[SyncExtraKind.group(file.path), default: 0] += Int64(size)
+        }
+        return sizes.map { SyncLocalFile(id: $0.key, size: $0.value) }.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
     }
 }
 

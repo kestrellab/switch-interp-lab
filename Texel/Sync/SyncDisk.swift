@@ -133,37 +133,9 @@ final class SyncDisk {
     /// for the top folder only (the texture-pack folders are links into Documents); anything unreadable is skipped.
     func extras(_ kind: SyncExtraKind) throws -> SyncFiles {
         var files = SyncFiles()
-        let root = kind.localRoot.resolvingSymlinksInPath()
-        guard fm.fileExists(atPath: root.path) else { return files }
-        let installed = kind == .bios ? SyncExtraKind.installedBIOSNames() : nil
-        func walk(_ directory: URL, prefix: String, depth: Int) throws {
+        for file in try kind.files() {
             try Task.checkCancellation()
-            guard depth < 8, let items = try? fm.contentsOfDirectory(at: directory, includingPropertiesForKeys: [.isSymbolicLinkKey, .isDirectoryKey],
-                                                                     options: [.skipsHiddenFiles]) else { return }
-            for url in items {
-                let name = prefix + url.lastPathComponent
-                guard let values = try? url.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey]), values.isSymbolicLink != true else { continue }
-                if values.isDirectory == true { try walk(url, prefix: name + "/", depth: depth + 1) }
-                else if kind.includes(name, installed: installed) { includeIfReadable(url, as: name, into: &files) }
-            }
-        }
-        try walk(root, prefix: "", depth: 0)
-        if kind == .bios {
-            // The Switch's keys and installed firmware, from its own folder.
-            let switchRoot = SwitchCore.dataDirectory.resolvingSymlinksInPath()
-            for path in SyncExtraKind.switchKeys {
-                let url = switchRoot.appendingPathComponent(String(path.dropFirst(SyncExtraKind.switchPrefix.count)))
-                if fm.fileExists(atPath: url.path) { includeIfReadable(url, as: path, into: &files) }
-            }
-            let registered = switchRoot.appendingPathComponent(String(SyncExtraKind.firmwarePrefix.dropFirst(SyncExtraKind.switchPrefix.count)))
-            for item in (try? fm.contentsOfDirectory(at: registered, includingPropertiesForKeys: [.isDirectoryKey])) ?? [] {
-                let name = item.lastPathComponent
-                guard name.hasSuffix(".nca"), !name.hasPrefix(".") else { continue }
-                let isFolder = (try? item.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true
-                let path = SyncExtraKind.firmwarePrefix + name + (isFolder ? "/00" : "")
-                let url = isFolder ? item.appendingPathComponent("00") : item
-                if SyncExtraKind.isSwitchFirmware(path), fm.fileExists(atPath: url.path) { includeIfReadable(url, as: path, into: &files) }
-            }
+            includeIfReadable(file.url, as: file.path, into: &files)
         }
         return files
     }

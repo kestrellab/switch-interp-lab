@@ -1,0 +1,297 @@
+import SwiftUI
+
+// Choosing what syncs: a list of consoles, then what one of them has, its system files first and its games below. The
+// Windows and Android apps have the same two lists.
+
+/// A console in the lists. Nil: system files whose console their name doesn't tell.
+private struct SyncConsole: Identifiable, Hashable {
+    let system: GameSystem?
+    var id: String { system?.rawValue ?? "other" }
+    var name: String { system?.name ?? "Other system files".localized }
+
+    /// By name, with what fits nowhere last.
+    static func sorted(_ systems: some Sequence<GameSystem?>) -> [SyncConsole] {
+        Set(systems).map { SyncConsole(system: $0) }.sorted {
+            if ($0.system == nil) != ($1.system == nil) { return $1.system == nil }
+            return $0.name.localizedStandardCompare($1.name) == .orderedAscending
+        }
+    }
+}
+
+private func fileSize(_ bytes: Int64) -> String { ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file) }
+
+/// "12 games · 2 system files"
+private func amount(games: Int, files: Int) -> String {
+    var parts: [String] = []
+    if games > 0 { parts.append(games == 1 ? "1 game".localized : String(format: "%d games".localized, games)) }
+    if files > 0 { parts.append(files == 1 ? "1 system file".localized : String(format: "%d system files".localized, files)) }
+    return parts.joined(separator: " · ")
+}
+
+private struct SyncConsoleRow: View {
+    let name: String
+    let detail: String
+    let badge: String?
+
+    var body: some View {
+        HStack(spacing: 10) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(name)
+                Text(detail).font(.caption).foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 0)
+            if let badge {
+                Text(badge)
+                    .font(.caption.weight(.bold))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 4)
+                    .background(Theme.brand, in: Capsule())
+            }
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
+
+// MARK: From the other devices
+
+/// The consoles the other devices have something for.
+struct SyncGetView: View {
+    @Environment(CloudSync.self) private var sync
+
+    var body: some View {
+        let all = Dictionary(grouping: sync.offers, by: \.system)
+        Form {
+            if all.isEmpty {
+                Text("Nothing yet. Sync your other devices, then sync this one, and what they have shows up here.")
+                    .foregroundStyle(.secondary)
+            } else {
+                Section {
+                    ForEach(SyncConsole.sorted(all.keys)) { console in
+                        let offers = all[console.system] ?? []
+                        let marked = offers.filter { sync.marks.contains($0.id) || sync.isAsked($0) }.count
+                        NavigationLink { SyncGetConsoleView(console: console) } label: {
+                            SyncConsoleRow(name: console.name,
+                                           detail: amount(games: offers.filter { !$0.isFile }.count, files: offers.filter(\.isFile).count),
+                                           badge: marked > 0 ? String(format: "%d marked".localized, marked) : nil)
+                        }
+                    }
+                } footer: {
+                    Text("Open a console and mark what you want on this device. Your marks stay while you look at other consoles.")
+                }
+            }
+        }
+        .navigationTitle("From your other devices")
+        .navigationBarTitleDisplayMode(.inline)
+        .safeAreaInset(edge: .bottom, spacing: 0) { SyncMarkedBar() }
+    }
+}
+
+/// What the other devices have for one console.
+private struct SyncGetConsoleView: View {
+    let console: SyncConsole
+    @Environment(CloudSync.self) private var sync
+
+    var body: some View {
+        let offers = sync.offers.filter { $0.system == console.system }
+        let open = offers.filter { !$0.here }
+        let allMarked = open.allSatisfy { isOn($0) }
+        Form {
+            section("BIOS and firmware", offers.filter(\.isFile))
+            section("Games", offers.filter { !$0.isFile })
+        }
+        .navigationTitle(console.name)
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if !open.isEmpty {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button(allMarked ? "Unmark all" : "Mark all") { sync.mark(open, !allMarked) }
+                }
+            }
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) { SyncMarkedBar() }
+    }
+
+    private func isOn(_ offer: SyncOffer) -> Bool { sync.marks.contains(offer.id) || sync.isAsked(offer) }
+
+    @ViewBuilder
+    private func section(_ title: String, _ offers: [SyncOffer]) -> some View {
+        if !offers.isEmpty {
+            Section(title.localized) {
+                // What can be added first, then what is here already.
+                ForEach(offers.filter { !$0.here } + offers.filter(\.here)) { row($0) }
+            }
+        }
+    }
+
+    private func row(_ offer: SyncOffer) -> some View {
+        let on = isOn(offer)
+        return Button { sync.mark([offer], !on) } label: {
+            HStack(spacing: 12) {
+                Image(systemName: offer.here ? "checkmark.circle" : on ? "checkmark.circle.fill" : "circle")
+                    .font(.title3)
+                    .foregroundStyle(on && !offer.here ? AnyShapeStyle(Theme.brand) : AnyShapeStyle(.secondary))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(offer.title).foregroundStyle(offer.here ? .secondary : .primary)
+                    Text(detail(offer)).font(.caption).foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 0)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(offer.here)
+        .accessibilityAddTraits(on ? .isSelected : [])
+    }
+
+    private func detail(_ offer: SyncOffer) -> String {
+        if offer.here { return fileSize(offer.size) + " · " + "On this device".localized }
+        if sync.isAsked(offer) {
+            return fileSize(offer.size) + " · " + (sync.isWorking ? "Being added" : "Comes with the next sync").localized
+        }
+        return fileSize(offer.size)
+    }
+}
+
+/// Everything marked, on every console's page, with one button to add it.
+private struct SyncMarkedBar: View {
+    @Environment(CloudSync.self) private var sync
+
+    var body: some View {
+        let marked = sync.offers.filter { sync.marks.contains($0.id) }
+        if !marked.isEmpty || sync.isWorking {
+            HStack(spacing: 12) {
+                VStack(alignment: .leading, spacing: 2) {
+                    if !marked.isEmpty {
+                        let consoles = Set(marked.map(\.system)).count
+                        Text(String(format: "%d marked".localized, marked.count) + " · " + fileSize(marked.reduce(0) { $0 + $1.size }))
+                            .font(.subheadline.weight(.bold))
+                        Text(consoles == 1 ? "From 1 console".localized : String(format: "From %d consoles".localized, consoles))
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                    if sync.isWorking {
+                        Text(sync.status.localized).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                    }
+                }
+                Spacer(minLength: 0)
+                if marked.isEmpty {
+                    ProgressView()
+                } else {
+                    Button("Clear") { sync.mark(marked, false) }
+                        .buttonStyle(.plain)
+                        .font(.subheadline.weight(.semibold))
+                        .padding(.horizontal, 6)
+                        .frame(minHeight: 44)
+                    Button { sync.addMarked() } label: {
+                        Text("Add")
+                            .font(Theme.display(16))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 20)
+                            .frame(height: 44)
+                            .background(Theme.brand, in: Capsule())
+                    }
+                    .buttonStyle(PressableStyle())
+                }
+            }
+            .padding(.leading, 18)
+            .padding(.trailing, 10)
+            .padding(.vertical, 8)
+            .glassCard(cornerRadius: 28)
+            .padding(.horizontal, 16)
+            .padding(.bottom, 8)
+        }
+    }
+}
+
+// MARK: To the other devices
+
+/// The consoles this device has something for.
+struct SyncSendView: View {
+    @Environment(CloudSync.self) private var sync
+    @Environment(LibraryStore.self) private var library
+    @State private var files: [SyncLocalFile] = []
+
+    var body: some View {
+        let games = Dictionary(grouping: library.games.filter { !$0.isDemo }, by: { Optional($0.system) })
+        let held = Dictionary(grouping: files, by: \.system)
+        let consoles = SyncConsole.sorted(Array(games.keys) + Array(held.keys))
+        Form {
+            if consoles.isEmpty {
+                Text("There are no games or system files on this device yet.").foregroundStyle(.secondary)
+            } else {
+                Section {
+                    ForEach(consoles) { console in
+                        let mine = games[console.system] ?? [], system = held[console.system] ?? []
+                        let sent = mine.filter { sync.chosenGames.contains($0.id) }.count + system.filter { sync.isSending($0) }.count
+                        NavigationLink { SyncSendConsoleView(console: console, files: files) } label: {
+                            SyncConsoleRow(name: console.name, detail: amount(games: mine.count, files: system.count),
+                                           badge: sent > 0 ? String(format: "%d shared".localized, sent) : nil)
+                        }
+                    }
+                } footer: {
+                    Text("Open a console and turn on what your other devices may have. It's sent when you go back to Cloud Sync, or at the next sync.")
+                }
+            }
+        }
+        .navigationTitle("To your other devices")
+        .navigationBarTitleDisplayMode(.inline)
+        .task { files = await Task.detached { SyncLocalFile.all() }.value }
+    }
+}
+
+/// What this device has for one console, each with a switch.
+private struct SyncSendConsoleView: View {
+    let console: SyncConsole
+    /// Every console's system files.
+    let files: [SyncLocalFile]
+    @Environment(CloudSync.self) private var sync
+    @Environment(LibraryStore.self) private var library
+
+    var body: some View {
+        let mine = library.games.filter { !$0.isDemo && $0.system == console.system }
+            .sorted { $0.displayTitle.localizedStandardCompare($1.displayTitle) == .orderedAscending }
+        let held = files.filter { $0.system == console.system }
+        let allOn = mine.allSatisfy { sync.chosenGames.contains($0.id) } && held.allSatisfy { sync.isSending($0) }
+        Form {
+            if !held.isEmpty {
+                Section("BIOS and firmware") {
+                    ForEach(held) { file in
+                        Toggle(isOn: Binding(get: { sync.isSending(file) }, set: { sync.setSending([file], $0, all: files) })) {
+                            label(file.title, file.size)
+                        }
+                    }
+                }
+            }
+            if !mine.isEmpty {
+                Section {
+                    ForEach(mine) { game in
+                        Toggle(isOn: Binding(get: { sync.chosenGames.contains(game.id) }, set: { sync.setSending([game.id], $0) })) {
+                            label(game.displayTitle, game.sizeBytes)
+                        }
+                    }
+                } header: {
+                    Text("Games")
+                } footer: {
+                    Text("Saves sync for the games that are on. Turning something off stops sending it; what your other devices or the cloud already have stays there.")
+                }
+            }
+        }
+        .navigationTitle(console.name)
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button(allOn ? "Turn all off" : "Turn all on") {
+                    if !mine.isEmpty { sync.setSending(mine.map(\.id), !allOn) }
+                    if !held.isEmpty { sync.setSending(held, !allOn, all: files) }
+                }
+            }
+        }
+    }
+
+    private func label(_ title: String, _ size: Int64) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title)
+            Text(fileSize(size)).font(.caption).foregroundStyle(.secondary)
+        }
+    }
+}

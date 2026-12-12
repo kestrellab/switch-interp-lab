@@ -12,6 +12,12 @@ final class SyncEngine {
     private var objects: [String: CloudObject] = [:]
     /// Games in the cloud library that aren't on this device, found by the last run (for choosing which to download).
     private(set) var cloudOnly: [CloudGame] = []
+    /// Other devices' games that are on this device too.
+    private(set) var cloudHere: [CloudGame] = []
+    /// Other devices' system files, the Switch's firmware as one.
+    private(set) var cloudFiles: [CloudFile] = []
+    /// The system files the player chose one by one (nil: all of them, when that kind is on).
+    var files: SyncFileChoice?
     /// Every device with a sync list in the folder, this one included, for Settings › Cloud Sync › Devices.
     private(set) var devices: [SyncDevice] = []
     /// Problems that didn't stop the sync (a BIOS, pack or manual file that couldn't be sent), for the player.
@@ -354,14 +360,23 @@ final class SyncEngine {
     private func publishExtras(status: @MainActor (String) -> Void) async throws {
         var extras = SyncExtras()
         let earlier = own.extras
-        for kind in SyncExtraKind.allCases where kind.isOn {
-            let files: SyncFiles
+        for kind in SyncExtraKind.allCases where syncs(kind) {
+            var files: SyncFiles
             do { files = try disk.extras(kind) }
             catch is CancellationError { throw CancellationError() }
             catch {
                 warn(String(format: "%@ weren't synced: %@".localized, kind.title.localized, error.localizedDescription))
                 if let kept = earlier?[kind] { extras[kind] = kept }
                 continue
+            }
+            // Files the player left out aren't sent. One that is already listed stays listed: a file no list names is
+            // removed from the folder, and leaving a file out must not take it from the other devices.
+            var kept: [String: SyncBlob] = [:]
+            if kind == .bios, let send = self.files?.send {
+                for path in files.blobs.keys where !send.contains(SyncExtraKind.group(path)) {
+                    files.blobs[path] = nil
+                    kept[path] = earlier?.bios[path]
+                }
             }
             let waiting = files.blobs.filter { missing($0.value) }
             let switchFiles = files.blobs.keys.filter { $0.hasPrefix(SyncExtraKind.switchPrefix) }.count
@@ -383,10 +398,13 @@ final class SyncEngine {
                 let shown = failed.prefix(3).joined(separator: ", ") + (failed.count > 3 ? String(format: " and %d more".localized, failed.count - 3) : "")
                 warn(String(format: "Some %@ files weren't synced: %@".localized, kind.title.localized, shown))
             }
-            extras[kind] = listed
+            extras[kind] = listed.merging(kept) { sent, _ in sent }
         }
         own.extras = extras.isEmpty ? nil : extras
     }
+
+    /// With system files chosen one by one, the choice counts and not that kind's switch.
+    private func syncs(_ kind: SyncExtraKind) -> Bool { kind == .bios && files != nil ? true : kind.isOn }
 
     private func warn(_ text: String) {
         warnings.append(text)
@@ -396,12 +414,13 @@ final class SyncEngine {
     /// Gets each file of the kinds that are on that another device lists and this one doesn't have. Never replaces a
     /// local file; a file that hasn't arrived in the folder yet waits for the next sync.
     private func installExtras(status: @MainActor (String) -> Void) async throws {
-        for kind in SyncExtraKind.allCases where kind.isOn {
+        for kind in SyncExtraKind.allCases where syncs(kind) {
             let have = own.extras?[kind] ?? [:]
             var wanted: [String: SyncBlob] = [:]
             for catalog in catalogs.values.sorted(by: { $0.writer.uuidString < $1.writer.uuidString }) where catalog.writer != writer {
                 for (path, blob) in catalog.extras?[kind] ?? [:] where have[path] == nil && wanted[path] == nil { wanted[path] = blob }
             }
+            if kind == .bios, let get = files?.get { wanted = wanted.filter { get.contains(SyncExtraKind.group($0.key)) } }
             // Switch firmware is a set: taken whole from one device, and only when this one has none installed (mixing two
             // versions' files would break both). It's put in place once every file of it is here.
             let firmware = wanted.keys.filter(SyncExtraKind.isSwitchFirmware)
@@ -419,6 +438,34 @@ final class SyncEngine {
                 try disk.installExtra(kind, path: path, staged: folder.appendingPathComponent("file"))
             }
         }
+    }
+
+    /// What the other devices have of the player's system files, as things to choose: the Switch's firmware is one, as one
+    /// device has it. Files that haven't reached the folder yet are left out.
+    private func listCloudFiles() -> [CloudFile] {
+        var sizes: [String: Int64] = [:], here: [String: Bool] = [:]
+        var seen = Set<String>(), firmwareDone = false
+        for catalog in catalogs.values.sorted(by: { $0.writer.uuidString < $1.writer.uuidString }) where catalog.writer != writer {
+            let bios = (catalog.extras?.bios ?? [:]).filter { SyncExtraKind.bios.includes($0.key) }
+            let firmware = bios.filter { SyncExtraKind.isSwitchFirmware($0.key) }
+            if !firmwareDone, !firmware.isEmpty {
+                let installed = SyncExtraKind.hasSwitchFirmware
+                if installed || firmware.values.allSatisfy({ locate($0) != nil }) {
+                    sizes[SyncExtraKind.firmwareGroup] = firmware.values.reduce(0) { $0 + $1.size }
+                    here[SyncExtraKind.firmwareGroup] = installed
+                    firmwareDone = true
+                }
+            }
+            for (path, blob) in bios where firmware[path] == nil && !seen.contains(path) {
+                let installed = fm.fileExists(atPath: SyncExtraKind.bios.localURL(path).path)
+                guard installed || locate(blob) != nil else { continue }
+                seen.insert(path)
+                sizes[path] = blob.size
+                here[path] = installed
+            }
+        }
+        return sizes.map { CloudFile(id: $0.key, size: $0.value, here: here[$0.key] ?? false) }
+            .sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
     }
 
     private func installSwitchFirmware(have: [String: SyncBlob]) async throws {
@@ -490,7 +537,7 @@ final class SyncEngine {
     /// `skip`: games on this device the player left out of sync (not uploaded, their saves untouched).
     /// `allowDownload`: when the player chooses games, the cloud games to download here (nil: all of them).
     func run(store: LibraryStore, games: [Game], skip: Set<UUID> = [], allowDownload: Set<String>? = nil,
-             restoreRemoved: Bool, choice: SyncChoice?,
+             restoreRemoved: Bool, choice: SyncChoice?, installed: @MainActor (UUID) -> Void,
              status: @MainActor (String) -> Void) async throws -> [SyncConflict] {
         try fm.createDirectory(at: scratch, withIntermediateDirectories: true)
         defer { try? fm.removeItem(at: scratch) }
@@ -560,7 +607,7 @@ final class SyncEngine {
             // A game here that the player left out of sync is still here: never downloaded again beside it.
             if let installed = disk.journal.installed[key], existing.contains(installed), skip.contains(installed) { continue }
             if disk.journal.installed[key] == nil {
-                cloudOnly.append(CloudGame(key: key, title: entry.title, system: entry.system, size: entry.files.values.reduce(0) { $0 + $1.size }))
+                cloudOnly.append(CloudGame(key: key, entry: entry))
             }
             if disk.journal.installed[key] != nil && !restoreRemoved { continue }
             if let allowDownload, !allowDownload.contains(key), !restoreRemoved { continue }
@@ -687,6 +734,7 @@ final class SyncEngine {
                 ids[key] = game.id
                 disk.journal.installed[key] = game.id
                 try disk.saveJournal()
+                await installed(game.id)
             }
             for name in allSlots[key, default: []].sorted() {
                 try Task.checkCancellation()
@@ -721,7 +769,20 @@ final class SyncEngine {
                 } else { disk.journal.seen[key, default: [:]][name] = winner }
             }
         }
-        do { try await installExtras(status: status) } catch { try Task.checkCancellation() }
+        do { try await installExtras(status: status) } catch {
+            try Task.checkCancellation()
+            if files != nil { warn(String(format: "Some system files weren't added: %@".localized, error.localizedDescription)) }
+        }
+        // What the other devices have, as it stands after this pass: what just arrived is here now.
+        let theirs = Set(catalogs.values.filter { $0.writer != writer }.flatMap { $0.games.keys })
+        self.cloudOnly.removeAll { ids[$0.key] != nil }
+        cloudHere = library.filter { key, entry in
+            theirs.contains(key) && GameSystem(rawValue: entry.system) != nil
+                && (ids[key] != nil || disk.journal.installed[key].map(existing.contains) ?? false)
+        }
+        .map { CloudGame(key: $0.key, entry: $0.value) }
+        .sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
+        cloudFiles = listCloudFiles()
         // Games that arrived in this pass get their play history too.
         do { try await applyPlay(to: store, ids: ids.filter { !installedBefore.contains($0.key) }) } catch { try Task.checkCancellation() }
         disk.finishScan()
@@ -774,6 +835,45 @@ struct CloudGame: Codable, Hashable, Identifiable {
     let system: String
     let size: Int64
     var id: String { key }
+}
+
+extension CloudGame {
+    init(key: String, entry: SyncedGame) {
+        self.init(key: key, title: entry.title, system: entry.system, size: entry.files.values.reduce(0) { $0 + $1.size })
+    }
+}
+
+/// A system file another device has, or the Switch's firmware as one.
+struct CloudFile: Codable, Hashable, Identifiable {
+    let id: String
+    let size: Int64
+    let here: Bool
+    var title: String { SyncExtraKind.title(id) }
+}
+
+/// Something another device has, to choose: a game or a system file.
+struct SyncOffer: Identifiable, Hashable {
+    let id: String
+    let key: String
+    let isFile: Bool
+    let title: String
+    let size: Int64
+    /// Nil for a system file whose console its name doesn't tell.
+    let system: GameSystem?
+    /// Already on this device.
+    let here: Bool
+
+    init(_ game: CloudGame, here: Bool) {
+        (id, key, isFile, title, size) = ("game:" + game.key, game.key, false, game.title, game.size)
+        system = GameSystem(rawValue: game.system)
+        self.here = here
+    }
+
+    init(_ file: CloudFile) {
+        (id, key, isFile, title, size) = ("file:" + file.id, file.id, true, file.title, file.size)
+        system = SyncExtraKind.system(of: file.id)
+        here = file.here
+    }
 }
 
 /// How far a sync's game transfers are: which game of how many, how many bytes, and a rough time left from the speed

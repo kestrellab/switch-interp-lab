@@ -37,6 +37,9 @@ enum BIOSDrop {
         return map
     }()
 
+    /// The console a file with a well-known name belongs to.
+    static func system(named name: String) -> GameSystem? { kinds[name.lowercased()]?.system }
+
     /// The System files entry for a file, by name (and for PlayStation BIOS dumps, by size too).
     static func kind(for url: URL) -> SystemFile? {
         let name = url.lastPathComponent.lowercased()

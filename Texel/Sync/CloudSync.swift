@@ -36,13 +36,23 @@ final class CloudSync {
     private(set) var chosenCloud: Set<String> = []
     /// Cloud games not on this device, as the last sync found them.
     private(set) var cloudGames: [CloudGame] = []
+    /// Games other devices have that are on this device too, and the system files they have.
+    private(set) var cloudHere: [CloudGame] = []
+    private(set) var cloudFiles: [CloudFile] = []
+    /// System files to get from the other devices, and the ones sent from here (nil: the player hasn't chosen yet, so all
+    /// of them when BIOS sync is on).
+    private(set) var chosenFiles: Set<String> = []
+    private(set) var sentFiles: Set<String>?
+    /// Marked in the lists but not added yet (SyncOffer.id). Kept from one console's page to the next.
+    private(set) var marks: Set<String> = []
+    @ObservationIgnored private var sendingChanged = false
+    @ObservationIgnored private var again = false
     /// The devices with a sync list in the folder, as the last sync found them.
     private(set) var devices: [SyncDevice] = []
 
-    /// Picked games that are still on offer: games here plus picks among the cloud games listed now. Picks of games
-    /// that are no longer listed (a forgotten device's) don't count.
-    var chosenCount: Int {
-        chosenGames.count + Set(cloudGames.map(\.key)).intersection(chosenCloud).count
+    /// Everything the other devices have, to choose from.
+    var offers: [SyncOffer] {
+        cloudFiles.map { SyncOffer($0) } + cloudGames.map { SyncOffer($0, here: false) } + cloudHere.map { SyncOffer($0, here: true) }
     }
     /// iCloud (automatic) on this device: nil until checked.
     private(set) var icloud: ICloudContainer.Status?
@@ -74,6 +84,10 @@ final class CloudSync {
         var cloudGames: [CloudGame]?
         var lastResult: String?
         var devices: [SyncDevice]?
+        var cloudHere: [CloudGame]?
+        var cloudFiles: [CloudFile]?
+        var chosenFiles: Set<String>?
+        var sentFiles: Set<String>?
     }
 
     private static var settingsURL: URL {
@@ -97,6 +111,10 @@ final class CloudSync {
             chosenCloud = saved.chosenCloud ?? []
             cloudGames = saved.cloudGames ?? []
             devices = saved.devices ?? []
+            cloudHere = saved.cloudHere ?? []
+            cloudFiles = saved.cloudFiles ?? []
+            chosenFiles = saved.chosenFiles ?? []
+            sentFiles = saved.sentFiles
             lastResult = saved.lastResult
         } catch { problem = error.localizedDescription }
     }
@@ -109,7 +127,8 @@ final class CloudSync {
         try directory.setResourceValues(values)
         let settings = Settings(connection: connection, automatic: automatic, lastSync: lastSync, chooseGames: chooseGames,
                                 chosenGames: chosenGames, chosenCloud: chosenCloud, cloudGames: cloudGames,
-                                lastResult: lastResult, devices: devices)
+                                lastResult: lastResult, devices: devices, cloudHere: cloudHere, cloudFiles: cloudFiles,
+                                chosenFiles: chosenFiles, sentFiles: sentFiles)
         try JSONEncoder().encode(settings).write(to: Self.settingsURL, options: .atomic)
     }
 
@@ -272,21 +291,24 @@ final class CloudSync {
         guard let old = connection, work == nil else { return }
         scheduled?.cancel()
         let date = lastSync
-        let picks = (chosenCloud, cloudGames, devices)
+        let picks = (chosenCloud, cloudGames, devices), files = (cloudHere, cloudFiles, chosenFiles)
         connection = nil
         lastSync = nil
         // Cloud picks belong to that folder: a new connection starts with none.
         chosenCloud = []
         cloudGames = []
         devices = []
+        (cloudHere, cloudFiles, chosenFiles) = ([], [], [])
         do { try persist() } catch {
             connection = old; lastSync = date; (chosenCloud, cloudGames, devices) = picks
+            (cloudHere, cloudFiles, chosenFiles) = files
             problem = error.localizedDescription; return
         }
         SyncCredentials.forget(old.id)
         try? FileManager.default.removeItem(at: Self.settingsURL.deletingLastPathComponent().appendingPathComponent(old.id.uuidString + ".json"))
         try? FileManager.default.removeItem(at: Self.settingsURL.deletingLastPathComponent().appendingPathComponent("Transfers-" + old.id.uuidString))
         conflicts = []
+        marks = []
         problem = nil
         status = ""
     }
@@ -294,6 +316,7 @@ final class CloudSync {
     func stop() {
         scheduled?.cancel()
         retry = false
+        again = false
         if work != nil { SyncLog.write("stopped by the player") }
         stopReason = nil
         work?.cancel()
@@ -350,19 +373,61 @@ final class CloudSync {
         try? persist()
     }
 
-    func setChosen(_ game: UUID, _ on: Bool) {
-        if on { chosenGames.insert(game) } else { chosenGames.remove(game) }
+    // MARK: Choosing what comes here
+
+    /// Whether the player has asked for this one: it comes with the next sync, and stays asked for until it has arrived.
+    func isAsked(_ offer: SyncOffer) -> Bool { offer.isFile ? chosenFiles.contains(offer.key) : chosenCloud.contains(offer.key) }
+
+    /// Marks offers, or takes their marks (and an earlier request) back.
+    func mark(_ offers: [SyncOffer], _ on: Bool) {
+        if on {
+            marks.formUnion(offers.filter { !$0.here && !isAsked($0) }.map(\.id))
+            return
+        }
+        marks.subtract(offers.map(\.id))
+        let asked = offers.filter { isAsked($0) }
+        guard !asked.isEmpty else { return }
+        chosenFiles.subtract(asked.filter(\.isFile).map(\.key))
+        chosenCloud.subtract(asked.filter { !$0.isFile }.map(\.key))
         try? persist()
     }
 
-    func clearChosenCloud() {
-        chosenCloud = []
+    /// Asks for everything marked, on every console's page, and syncs.
+    func addMarked() {
+        let marked = offers.filter { marks.contains($0.id) && !$0.here }
+        marks = []
+        guard !marked.isEmpty else { return }
+        chosenFiles.formUnion(marked.filter(\.isFile).map(\.key))
+        chosenCloud.formUnion(marked.filter { !$0.isFile }.map(\.key))
+        try? persist()
+        // A sync already going was started without these: another follows it.
+        if work == nil { syncNow() } else { again = true }
+    }
+
+    // MARK: Choosing what is sent
+
+    func isSending(_ file: SyncLocalFile) -> Bool { sentFiles?.contains(file.id) ?? SyncExtraKind.bios.isOn }
+
+    func setSending(_ games: [UUID], _ on: Bool) {
+        if on { chosenGames.formUnion(games) } else { chosenGames.subtract(games) }
+        sendingChanged = true
         try? persist()
     }
 
-    func setChosenCloud(_ key: String, _ on: Bool) {
-        if on { chosenCloud.insert(key) } else { chosenCloud.remove(key) }
+    /// `all`: every system file here, as the first change turns "all of them" into a list.
+    func setSending(_ files: [SyncLocalFile], _ on: Bool, all: [SyncLocalFile]) {
+        var sent = sentFiles ?? Set(all.filter { isSending($0) }.map(\.id))
+        if on { sent.formUnion(files.map(\.id)) } else { sent.subtract(files.map(\.id)) }
+        sentFiles = sent
+        sendingChanged = true
         try? persist()
+    }
+
+    /// Syncs once the player is back from choosing what is sent, if they changed anything.
+    func applySending() {
+        guard sendingChanged else { return }
+        sendingChanged = false
+        if work == nil { syncNow() } else { again = true }
     }
 
     func syncNow(restoreRemoved: Bool = false, choice: SyncChoice? = nil) {
@@ -377,6 +442,7 @@ final class CloudSync {
         let games = library.games, root = library.gamesDirectory, device = UIDevice.current.name
         let skip = chooseGames ? Set(games.map(\.id)).subtracting(chosenGames) : []
         let allow: Set<String>? = chooseGames ? chosenCloud : nil
+        let files = chooseGames ? SyncFileChoice(send: sentFiles ?? (SyncExtraKind.bios.isOn ? nil : []), get: chosenFiles) : nil
         // A long transfer keeps going: the screen stays on while syncing, and iOS gives a little time if the app is
         // put away. Pieces already sent are skipped next time, so an interrupted sync carries on where it stopped.
         let wasIdleDisabled = UIApplication.shared.isIdleTimerDisabled
@@ -398,19 +464,29 @@ final class CloudSync {
                 WifiProgress.shared.text = ""
                 work = nil
                 status = ""
-                if retry { retry = false; schedule() }
+                if again { again = false; retry = false; syncNow() } else if retry { retry = false; schedule() }
             }
             do {
-                let result = try await Self.synchronize(connection, store: library, games: games, skip: skip, allow: allow,
+                let result = try await Self.synchronize(connection, store: library, games: games, skip: skip, allow: allow, files: files,
                                                         root: root, device: device, restore: restoreRemoved, choice: choice,
                                                         progress: { text, fraction in
                                                             if let text { self.status = text; WifiProgress.shared.text = text; self.note(text) }
                                                             self.fraction = fraction
                                                             self.reportBackground()
+                                                        },
+                                                        installed: { id in
+                                                            // A game the player asked for syncs its saves from here on.
+                                                            guard self.chooseGames else { return }
+                                                            self.chosenGames.insert(id)
+                                                            try? self.persist()
                                                         }) { self.status = $0; WifiProgress.shared.text = $0; self.note($0) }
                 conflicts = result.conflicts
                 cloudGames = result.cloudOnly
                 devices = result.devices
+                cloudHere = result.cloudHere
+                cloudFiles = result.cloudFiles
+                chosenFiles.formIntersection(cloudFiles.filter { !$0.here }.map(\.id))
+                marks.formIntersection(offers.filter { !$0.here }.map(\.id))
                 // Picks of games no longer offered (a forgotten device's, or ones already downloaded) are dropped.
                 chosenCloud.formIntersection(Set(cloudGames.map(\.key)))
                 lastSync = Date()
@@ -435,11 +511,12 @@ final class CloudSync {
     }
 
     private nonisolated static func synchronize(_ connection: SyncConnection, store: LibraryStore, games: [Game],
-                                                skip: Set<UUID>, allow: Set<String>?, root: URL, device: String,
+                                                skip: Set<UUID>, allow: Set<String>?, files: SyncFileChoice?, root: URL, device: String,
                                                 restore: Bool, choice: SyncChoice?,
                                                 progress: @escaping @MainActor (String?, Double?) -> Void,
+                                                installed: @MainActor (UUID) -> Void,
                                                 status: @MainActor (String) -> Void) async throws
-        -> (conflicts: [SyncConflict], warning: String?, cloudOnly: [CloudGame], devices: [SyncDevice], counts: (sent: Int, sentBytes: Int64, received: Int, receivedBytes: Int64)) {
+        -> (conflicts: [SyncConflict], warning: String?, cloudOnly: [CloudGame], cloudHere: [CloudGame], cloudFiles: [CloudFile], devices: [SyncDevice], counts: (sent: Int, sentBytes: Int64, received: Int, receivedBytes: Int64)) {
         try SaveStateStore.finishWritesForSync()
         WiiUSession.finishWritesForSync()
         try Task.checkCancellation()
@@ -448,10 +525,11 @@ final class CloudSync {
         let logged = LoggedSyncStorage(storage)
         let engine = SyncEngine(storage: logged, disk: disk, writer: connection.id, deviceName: device)
         engine.progress.report = progress
+        engine.files = files
         let conflicts = try await engine.run(store: store, games: games, skip: skip, allowDownload: allow,
-                                             restoreRemoved: restore, choice: choice, status: status)
+                                             restoreRemoved: restore, choice: choice, installed: installed, status: status)
         let warning = ([(storage as? ICloudSyncStorage)?.warning].compactMap { $0 } + engine.warnings).joined(separator: "\n")
-        return (conflicts, warning.isEmpty ? nil : warning, engine.cloudOnly, engine.devices, logged.summary)
+        return (conflicts, warning.isEmpty ? nil : warning, engine.cloudOnly, engine.cloudHere, engine.cloudFiles, engine.devices, logged.summary)
     }
 
     private nonisolated static func makeStorage(_ connection: SyncConnection) async throws -> SyncStorage {
