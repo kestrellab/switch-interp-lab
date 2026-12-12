@@ -167,6 +167,9 @@ struct SyncFileChoice {
     var send: Set<String>?
     /// Taken from the other devices.
     var get: Set<String>
+    /// What the player sent on purpose: games by ID, system files as in `send`.
+    var sentGames: Set<UUID> = []
+    var sentFiles: Set<String> = []
 }
 
 /// A system file on this device, for choosing what is sent.

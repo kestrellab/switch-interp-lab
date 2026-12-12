@@ -302,11 +302,15 @@ private struct SyncSendConsoleView: View {
                     if !held.isEmpty { sync.setSending(held, !allOn, all: files) }
                 }
             }
+            Section {
+                Label("Tap the paper plane to send something to every device you sync with. It's added there by itself. The switch only lets your other devices see it and ask for it.", systemImage: "paperplane")
+                    .font(.footnote).foregroundStyle(.secondary)
+            }
             if !held.isEmpty {
                 Section("BIOS and firmware") {
                     ForEach(held) { file in
                         Toggle(isOn: Binding(get: { sync.isSending(file) }, set: { sync.setSending([file], $0, all: files) })) {
-                            label(file.title, file.size)
+                            row(file.title, file.size, sent: sync.pushedFiles.contains(file.id)) { sync.push(file, $0, all: files) }
                         }
                     }
                 }
@@ -315,7 +319,7 @@ private struct SyncSendConsoleView: View {
                 Section {
                     ForEach(mine) { game in
                         Toggle(isOn: Binding(get: { sync.chosenGames.contains(game.id) }, set: { sync.setSending([game.id], $0) })) {
-                            label(game.displayTitle, game.sizeBytes)
+                            row(game.displayTitle, game.sizeBytes, sent: sync.pushedGames.contains(game.id)) { sync.push(game.id, $0) }
                         }
                     }
                 } header: {
@@ -329,10 +333,21 @@ private struct SyncSendConsoleView: View {
         .navigationBarTitleDisplayMode(.inline)
     }
 
-    private func label(_ title: String, _ size: Int64) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(title)
-            Text(fileSize(size)).font(.caption).foregroundStyle(.secondary)
+    private func row(_ title: String, _ size: Int64, sent: Bool, push: @escaping (Bool) -> Void) -> some View {
+        HStack(spacing: 10) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                Text(fileSize(size) + (sent ? " · " + "Goes to your devices".localized : "")).font(.caption).foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 0)
+            Button { push(!sent) } label: {
+                Image(systemName: sent ? "paperplane.fill" : "paperplane")
+                    .foregroundStyle(sent ? AnyShapeStyle(Theme.brand) : AnyShapeStyle(.secondary))
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.borderless)
+            .accessibilityLabel(sent ? "Stop sending" : "Send to your devices")
         }
     }
 }

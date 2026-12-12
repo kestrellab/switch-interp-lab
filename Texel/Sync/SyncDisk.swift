@@ -10,6 +10,8 @@ struct SyncJournal: Codable {
     /// deleted from the folder.
     var held: SyncHeldSaves?
     var sideGenerations: [String: UInt64]?
+    /// System files another device sent here that have been in place, as "path#hash": one removed since stays removed.
+    var received: Set<String>?
     var installed: [String: UUID] = [:]
     var seen: [String: [String: SaveRevision]] = [:]
     var fingerprints: [String: Fingerprint] = [:]

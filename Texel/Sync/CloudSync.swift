@@ -45,6 +45,9 @@ final class CloudSync {
     /// of them when BIOS sync is on).
     private(set) var chosenFiles: Set<String> = []
     private(set) var sentFiles: Set<String>?
+    /// Sent on purpose: the other devices add these by themselves. Games by ID, system files as in `sentFiles`.
+    private(set) var pushedGames: Set<UUID> = []
+    private(set) var pushedFiles: Set<String> = []
     /// Devices the player forgot whose lists are still in the folder: the next sync that reaches it takes them out.
     private(set) var forgetting: Set<UUID> = []
     /// Devices with an older version, for which everything shared is uploaded straight away.
@@ -95,6 +98,8 @@ final class CloudSync {
         var cloudFiles: [CloudFile]?
         var chosenFiles: Set<String>?
         var sentFiles: Set<String>?
+        var pushedGames: Set<UUID>?
+        var pushedFiles: Set<String>?
         var forgetting: Set<UUID>?
     }
 
@@ -124,6 +129,8 @@ final class CloudSync {
             cloudFiles = saved.cloudFiles ?? []
             chosenFiles = saved.chosenFiles ?? []
             sentFiles = saved.sentFiles
+            pushedGames = saved.pushedGames ?? []
+            pushedFiles = saved.pushedFiles ?? []
             forgetting = saved.forgetting ?? []
             lastResult = saved.lastResult
         } catch { problem = error.localizedDescription }
@@ -138,7 +145,7 @@ final class CloudSync {
         let settings = Settings(connection: connection, automatic: automatic, lastSync: lastSync, chooseGames: chooseGames, waitsToStart: waitsToStart,
                                 chosenGames: chosenGames, chosenCloud: chosenCloud, cloudGames: cloudGames,
                                 lastResult: lastResult, devices: devices, cloudHere: cloudHere, cloudFiles: cloudFiles,
-                                chosenFiles: chosenFiles, sentFiles: sentFiles, forgetting: forgetting)
+                                chosenFiles: chosenFiles, sentFiles: sentFiles, pushedGames: pushedGames, pushedFiles: pushedFiles, forgetting: forgetting)
         try JSONEncoder().encode(settings).write(to: Self.settingsURL, options: .atomic)
     }
 
@@ -425,7 +432,7 @@ final class CloudSync {
     func isSending(_ file: SyncLocalFile) -> Bool { sentFiles?.contains(file.id) ?? SyncExtraKind.bios.isOn }
 
     func setSending(_ games: [UUID], _ on: Bool) {
-        if on { chosenGames.formUnion(games) } else { chosenGames.subtract(games) }
+        if on { chosenGames.formUnion(games) } else { chosenGames.subtract(games); pushedGames.subtract(games) }
         sendingChanged = true
         try? persist()
     }
@@ -435,6 +442,21 @@ final class CloudSync {
         var sent = sentFiles ?? Set(all.filter { isSending($0) }.map(\.id))
         if on { sent.formUnion(files.map(\.id)) } else { sent.subtract(files.map(\.id)) }
         sentFiles = sent
+        if !on { pushedFiles.subtract(files.map(\.id)) }
+        sendingChanged = true
+        try? persist()
+    }
+
+    /// Sends a game to every other device, which adds it by itself, or takes that back (what has arrived stays there).
+    func push(_ game: UUID, _ on: Bool) {
+        if on { pushedGames.insert(game); chosenGames.insert(game) } else { pushedGames.remove(game) }
+        sendingChanged = true
+        try? persist()
+    }
+
+    func push(_ file: SyncLocalFile, _ on: Bool, all: [SyncLocalFile]) {
+        if on, !isSending(file) { setSending([file], true, all: all) }
+        if on { pushedFiles.insert(file.id) } else { pushedFiles.remove(file.id) }
         sendingChanged = true
         try? persist()
     }
@@ -461,7 +483,8 @@ final class CloudSync {
         let skip = chooseGames ? Set(games.map(\.id)).subtracting(chosenGames) : []
         let allow: Set<String>? = chooseGames ? chosenCloud : nil
         let leaving = forgetting
-        let files = chooseGames ? SyncFileChoice(send: sentFiles ?? (SyncExtraKind.bios.isOn ? nil : []), get: chosenFiles) : nil
+        let files = chooseGames ? SyncFileChoice(send: sentFiles ?? (SyncExtraKind.bios.isOn ? nil : []), get: chosenFiles,
+                                                  sentGames: pushedGames, sentFiles: pushedFiles) : nil
         // A long transfer keeps going: the screen stays on while syncing, and iOS gives a little time if the app is
         // put away. Pieces already sent are skipped next time, so an interrupted sync carries on where it stopped.
         let wasIdleDisabled = UIApplication.shared.isIdleTimerDisabled

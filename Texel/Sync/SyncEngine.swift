@@ -253,6 +253,23 @@ final class SyncEngine {
         wants.contains { id, list in id != writer && list.bios[path] == blob.hash }
     }
 
+    /// Whether the player sent this system file from here on purpose.
+    private func isSent(_ path: String) -> Bool { files?.sentFiles.contains(SyncExtraKind.group(path)) ?? false }
+
+    /// System files another device sent here that haven't been in place yet.
+    private func sentHere(_ bios: [String: SyncBlob], by device: UUID) -> [String: SyncBlob] {
+        let sends = offers[device]?.sends.bios ?? [:]
+        return bios.filter { path, blob in
+            SyncExtraKind.bios.includes(path) && sends[path] == blob.hash && !(disk.journal.received?.contains(path + "#" + blob.hash) ?? false)
+        }
+    }
+
+    /// Space on this device that a sync may fill with what another device sent: some is left for everything else.
+    private var room: Int64 {
+        let free = (try? disk.support.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]))?.volumeAvailableCapacityForImportantUsage ?? 0
+        return free - (1 << 30)
+    }
+
     /// The other devices' offers, always in the same order.
     private var otherOffers: [SyncOffers] {
         offers.values.filter { $0.writer != writer }.sorted { $0.writer.uuidString < $1.writer.uuidString }
@@ -578,7 +595,7 @@ final class SyncEngine {
                 }
             }
             if kind == .bios, holding {
-                for (path, blob) in files.blobs where missing(blob) && !isWanted(path, blob) {
+                for (path, blob) in files.blobs where missing(blob) && !isWanted(path, blob) && !isSent(path) {
                     files.blobs[path] = nil
                     offeredFiles[path] = blob
                     // An earlier version of this file that is listed stays so, as for one left out.
@@ -628,7 +645,25 @@ final class SyncEngine {
             for catalog in catalogs.values.sorted(by: { $0.writer.uuidString < $1.writer.uuidString }) where catalog.writer != writer {
                 for (path, blob) in catalog.extras?[kind] ?? [:] where have[path] == nil && wanted[path] == nil { wanted[path] = blob }
             }
-            if kind == .bios, let get = files?.get { wanted = wanted.filter { get.contains(SyncExtraKind.group($0.key)) } }
+            if kind == .bios, let get = files?.get {
+                var chosen = wanted.filter { get.contains(SyncExtraKind.group($0.key)) }
+                var left = room
+                for catalog in catalogs.values.sorted(by: { $0.writer.uuidString < $1.writer.uuidString }) where catalog.writer != writer {
+                    let sent = sentHere(catalog.extras?.bios ?? [:], by: catalog.writer)
+                    // Firmware counts as one, and only when that device's whole set is in the folder.
+                    let firmware = sent.filter { SyncExtraKind.isSwitchFirmware($0.key) }
+                    let size = firmware.values.reduce(0) { $0 + $1.size }
+                    if !firmware.isEmpty, !SyncExtraKind.hasSwitchFirmware, hasWholeFirmware(catalog) {
+                        if size <= left { chosen.merge(firmware) { first, _ in first }; left -= size }
+                        else { warn("Not enough space on this device for the Switch firmware that was sent to it.".localized) }
+                    }
+                    for (path, blob) in sent where firmware[path] == nil && have[path] == nil && chosen[path] == nil && !missing(blob) {
+                        if blob.size <= left { chosen[path] = blob; left -= blob.size }
+                        else { warn(String(format: "Not enough space on this device for %@, which was sent to it.".localized, (path as NSString).lastPathComponent)) }
+                    }
+                }
+                wanted = chosen
+            }
             // Switch firmware is a set: taken whole from one device, and only when this one has none installed (mixing two
             // versions' files would break both). It's put in place once every file of it is here.
             let firmware = wanted.keys.filter(SyncExtraKind.isSwitchFirmware)
@@ -789,6 +824,7 @@ final class SyncEngine {
         var claimed = Set<String>()
         var checksSaved = ContinuousClock.now
         let storage = self.storage
+        let sentGames = self.files?.sentGames ?? []
         let toCheck = games.filter { !$0.isDemo && !skip.contains($0.id) }.count
         var checked = 0, moving = 0, early: Int64 = 0
         var taken = Set<String>(), last = ""
@@ -824,7 +860,7 @@ final class SyncEngine {
             scans.append((game, entry, files))
             // Where uploads can run side by side, a game goes as soon as it is checked, while the next ones are. What is
             // only offered stays (below), and the pass over every game below finishes whatever is left.
-            let offered = holding && library[entry.key] == nil && !isWanted(entry.key)
+            let offered = holding && library[entry.key] == nil && !isWanted(entry.key) && !sentGames.contains(game.id)
             guard storage.atOnce > 1, !offered, files.blobs.values.contains(where: { missing($0) && !taken.contains($0.hash) }) else { continue }
             if holding { try await lookAgain() }
             for piece in try await pieces(files.blobs, urls: files.urls, naming: gameNaming(entry), taken: &taken) {
@@ -851,7 +887,7 @@ final class SyncEngine {
         for catalog in catalogs.values where catalog.writer != writer { elsewhere.formUnion(catalog.games.keys) }
         for offer in otherOffers { elsewhere.formUnion(offer.games.keys) }
         if holding {
-            for scan in scans where library[scan.entry.key] == nil && !isWanted(scan.entry.key) {
+            for scan in scans where library[scan.entry.key] == nil && !isWanted(scan.entry.key) && !sentGames.contains(scan.game.id) {
                 if scan.files.blobs.values.contains(where: { missing($0) }) { offeredGames[scan.entry.key] = scan.entry }
             }
         }
@@ -886,6 +922,21 @@ final class SyncEngine {
         try disk.saveJournal()
         var downloads: [String: SyncedGame] = [:]
         var cloudOnly: [CloudGame] = []
+        // What another device sent on purpose comes without being picked, while there is room for it. One this device has
+        // had before is in `installed`, so it doesn't come back after the player removed it.
+        var sentKeys = Set<String>(), tooBig: [String] = [], left = room
+        for key in Set(otherOffers.flatMap { $0.sends.games }).sorted() {
+            guard let entry = library[key], ids[key] == nil, disk.journal.installed[key] == nil, GameSystem(rawValue: entry.system) != nil,
+                  !(allowDownload?.contains(key) ?? true), entry.files.values.allSatisfy({ !missing($0) }) else { continue }
+            let size = entry.files.values.reduce(0) { $0 + $1.size }
+            if size > left { tooBig.append(entry.title); continue }
+            left -= size
+            sentKeys.insert(key)
+        }
+        if !tooBig.isEmpty {
+            warn(String(format: "Not enough space on this device for what was sent to it: %@. Free up space and sync again, or pick it later under From your other devices.".localized,
+                        tooBig.prefix(3).joined(separator: ", ") + (tooBig.count > 3 ? String(format: " and %d more".localized, tooBig.count - 3) : "")))
+        }
         for (key, entry) in library where ids[key] == nil {
             // A console this version can't play (a PC-only one sent from Kestrel Lab on Windows) is left in the cloud.
             if GameSystem(rawValue: entry.system) == nil { continue }
@@ -895,7 +946,7 @@ final class SyncEngine {
                 cloudOnly.append(CloudGame(key: key, entry: entry))
             }
             if disk.journal.installed[key] != nil && !restoreRemoved { continue }
-            if let allowDownload, !allowDownload.contains(key), !restoreRemoved { continue }
+            if let allowDownload, !allowDownload.contains(key), !sentKeys.contains(key), !restoreRemoved { continue }
             downloads[key] = entry
             if let previous = disk.journal.installed[key], !existing.contains(previous) {
                 local[key] = try disk.slots(for: previous)
@@ -1014,6 +1065,8 @@ final class SyncEngine {
         var offering = SyncOffers(writer: writer)
         offering.games = offeredGames
         offering.extras.bios = offeredFiles
+        offering.sends.games = scans.filter { sentGames.contains($0.game.id) }.map { $0.entry.key }.sorted()
+        offering.sends.bios = (own.extras?.bios ?? [:]).filter { isSent($0.key) }.mapValues(\.hash)
         numbers.offers = try await publishSide(offering, was: offers[writer], number: before?.offers)
         let present = Set(ids.keys).union(disk.journal.installed.filter { existing.contains($0.value) }.keys)
         let asking = ownWants(here: present, allow: allowDownload, restoreRemoved: restoreRemoved)
@@ -1098,6 +1151,11 @@ final class SyncEngine {
         do { try await installExtras(status: status) } catch {
             try Task.checkCancellation()
             if files != nil { warn(String(format: "Some system files weren't added: %@".localized, error.localizedDescription)) }
+        }
+        for (device, catalog) in catalogs where device != writer {
+            for (path, blob) in sentHere(catalog.extras?.bios ?? [:], by: device) where fm.fileExists(atPath: SyncExtraKind.bios.localURL(path).path) {
+                disk.journal.received = (disk.journal.received ?? []).union([path + "#" + blob.hash])
+            }
         }
         // What the other devices have, as it stands after this pass: what just arrived is here now.
         self.cloudOnly.removeAll { ids[$0.key] != nil }

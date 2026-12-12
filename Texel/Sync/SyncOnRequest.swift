@@ -43,6 +43,21 @@ extension SyncWants {
     }
 }
 
+/// What the player sent on purpose, games by key and system files by path and hash: it is uploaded without being asked
+/// for, and the other devices add it by themselves, once.
+struct SyncSends: Codable, Equatable {
+    var games: [String] = []
+    var bios: [String: String] = [:]
+}
+
+extension SyncSends {
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(games: try values.decodeIfPresent([String].self, forKey: .games) ?? [],
+                  bios: try values.decodeIfPresent([String: String].self, forKey: .bios) ?? [:])
+    }
+}
+
 /// What a device has and hasn't sent.
 struct SyncOffers: SyncSideFile {
     static let kind = SyncLayout.SideKind.offers
@@ -51,6 +66,7 @@ struct SyncOffers: SyncSideFile {
     var generation: UInt64 = 0
     var games: [String: SyncedGame] = [:]
     var extras: SyncExtras = SyncExtras()
+    var sends: SyncSends = SyncSends()
 
     var valid: Bool {
         extras.valid && games.allSatisfy { key, game in (try? game.validate(key: key)) != nil }
@@ -63,7 +79,8 @@ extension SyncOffers {
         self.init(format: try values.decode(Int.self, forKey: .format), writer: try values.decode(UUID.self, forKey: .writer),
                   generation: try values.decode(UInt64.self, forKey: .generation),
                   games: try values.decodeIfPresent([String: SyncedGame].self, forKey: .games) ?? [:],
-                  extras: try values.decodeIfPresent(SyncExtras.self, forKey: .extras) ?? SyncExtras())
+                  extras: try values.decodeIfPresent(SyncExtras.self, forKey: .extras) ?? SyncExtras(),
+                  sends: try values.decodeIfPresent(SyncSends.self, forKey: .sends) ?? SyncSends())
     }
 }
 
