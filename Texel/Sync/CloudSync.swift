@@ -503,6 +503,7 @@ final class CloudSync {
     private nonisolated static func noteForgotten(_ id: UUID, lists: [CloudObject], storage: SyncStorage, root: URL, writer: UUID) async throws {
         let disk = try SyncDisk(support: .applicationSupportDirectory, games: root, writer: writer)
         var last = disk.journal.generations[id] ?? 0
+        var forgotten = disk.journal.forgotten ?? [:]
         for object in lists where SyncLayout.parseCatalog(object.name)?.kind == .main {
             let file = FileManager.default.temporaryDirectory.appendingPathComponent("texel-forget-" + UUID().uuidString)
             defer { try? FileManager.default.removeItem(at: file) }
@@ -510,8 +511,11 @@ final class CloudSync {
             guard (try? await storage.download(object, to: file)) != nil, let data = try? Data(contentsOf: file),
                   let catalog = try? JSONDecoder().decode(SyncCatalog.self, from: data), catalog.writer == id else { continue }
             last = max(last, catalog.generation)
+            // The devices it had forgotten itself: a third device that hasn't synced since would wait for their lists again.
+            for (other, generation) in catalog.forgotten ?? [:] where other != writer.uuidString {
+                forgotten[other] = max(forgotten[other] ?? 0, generation)
+            }
         }
-        var forgotten = disk.journal.forgotten ?? [:]
         forgotten[id.uuidString] = max(forgotten[id.uuidString] ?? 0, last)
         disk.journal.forgotten = forgotten
         try disk.saveJournal()
