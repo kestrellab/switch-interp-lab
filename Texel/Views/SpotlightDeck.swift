@@ -131,11 +131,13 @@ struct SpotlightDeck: View, Animatable {
 
     // MARK: Pieces
 
-    private func art(_ game: Game, _ w: CGFloat, _ h: CGFloat, radius: CGFloat = 16) -> some View {
+    /// `window`: how much of the picture's middle shows, where that is less than all of it.
+    private func art(_ game: Game, _ w: CGFloat, _ h: CGFloat, radius: CGFloat = 16, window: CGFloat? = nil) -> some View {
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
         return GameArtwork(game: game, showsTitle: false, art: .wide, isMixedGrid: true)
             .aspectRatio(contentMode: .fill)
             .frame(width: w, height: h)
+            .frame(width: window ?? w, height: h)
             .clipShape(shape)
             .overlay { shape.strokeBorder(LinearGradient(colors: [.white.opacity(0.38), .white.opacity(0.06)],
                                                          startPoint: .top, endPoint: .bottom), lineWidth: 1) }
@@ -277,24 +279,28 @@ struct SpotlightDeck: View, Animatable {
     // MARK: Spines
 
     /// The other games stand as slim spines with their titles up them; the chosen one opens out wide like a book
-    /// drawn from the shelf, its details beside its art. Swiping opens the next spine as this one closes.
+    /// drawn from the shelf, its details beside its art. Swiping opens the next spine as this one closes; the others
+    /// stand still, but for the shelf's own slow slide when it is longer than the screen.
     private var spines: some View {
         let spine: CGFloat = 44, gap: CGFloat = 8
         let openWidth = min(width * 0.56, 520), h = height - 10
-        let widths = games.indices.map { spine + (openWidth - spine) * CGFloat(max(0, 1 - abs(Double($0) - position))) }
+        let last = Double(games.count - 1)
+        let at = min(max(position, 0), last)
+        // One book's worth of opening is shared by two neighbours, so the widths always add up to the same.
+        let widths = games.indices.map { spine + (openWidth - spine) * CGFloat(max(0, 1 - abs(Double($0) - at))) }
         var xs: [CGFloat] = []
         var x: CGFloat = 0
         for w in widths { xs.append(x); x += w + gap }
-        let lower = min(max(Int(position.rounded(.down)), 0), games.count - 1)
-        let frac = CGFloat(min(max(position - Double(lower), 0), 1))
-        let anchor = 20 + 2 * (spine + gap)
-        let shift = anchor - (xs[lower] + frac * (widths[lower] + gap))
+        let beyond = max(0, x - gap - (width - 40))
+        // Pulled past either end, the whole shelf gives a little.
+        let shift = 20 - beyond * CGFloat(at / max(last, 1)) - CGFloat(position - at) * 60
         return ZStack(alignment: .topLeading) {
             ForEach(Array(games.enumerated()), id: \.element.id) { index, game in
                 let w = widths[index]
                 let e = Double((w - spine) / (openWidth - spine))
                 ZStack(alignment: .topLeading) {
-                    art(game, w, h)
+                    // A spine is a window on the picture, which keeps its size as the book opens.
+                    art(game, openWidth, h, window: w)
                         .overlay { dimmer(16).opacity((1 - e) * 0.4) }
                     LinearGradient(stops: [.init(color: .clear, location: 0.3), .init(color: .black.opacity(0.9), location: 0.62)],
                                    startPoint: .leading, endPoint: .trailing)
@@ -311,12 +317,12 @@ struct SpotlightDeck: View, Animatable {
                         .foregroundStyle(.white)
                         .opacity(max(0, 1 - e * 2.5))
                         .allowsHitTesting(false)
-                    if e > 0.4 {
+                    if e > 0.6 {
                         info(game, 21)
                             .frame(width: openWidth * 0.42, alignment: .leading)
                             .padding(.trailing, 18)
                             .frame(width: w, height: h, alignment: .trailing)
-                            .opacity(e * e)
+                            .opacity(pow((e - 0.6) / 0.4, 2))
                     }
                 }
                 .frame(width: w, height: h)
