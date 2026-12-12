@@ -34,21 +34,12 @@ extension WhatsNew {
     }
 
     static let topics: [Topic] = [
-        Topic(title: "Nintendo Switch", symbol: "gamecontroller.fill", items: switchItems),
         Topic(title: "Controller grid and library", symbol: "square.grid.2x2.fill", items: libraryItems),
         Topic(title: "Look and feel", symbol: "paintpalette.fill", items: lookItems),
         Topic(title: "Saves, sync and manuals", symbol: "icloud.fill", items: saveItems),
         Topic(title: "Online", symbol: "globe", items: onlineItems),
         Topic(title: "Consoles and cores", symbol: "square.stack.3d.up.fill", items: consoleItems),
         Topic(title: "Playing", symbol: "slider.horizontal.3", items: playItems),
-    ]
-
-    private static let switchItems: [Item] = [
-        Item("A rebuilt Switch CPU interpreter. iPhones can't use the JIT that Switch emulators rely on, so Kestrel Lab reworked how game code runs without it: Hogwarts Legacy went from 2-5 to 10-14 frames a second, and Mario Kart 8 Deluxe races run at 35-45."),
-        Item("Graphics options for each game: resolution scale, texture filtering, and docked or handheld mode.", isNew: true),
-        Item("Mario Kart 8 Deluxe keeps the shaders it has built, so races hitch less after the first time.", isNew: true),
-        Item("Each Switch game keeps its own graphics cache, with a button to clear it.", isNew: true),
-        Item("Steadier Switch sound: no more muffled or choppy audio when a game runs just under full speed.", isNew: true),
     ]
 
     private static let libraryItems: [Item] = [
@@ -80,15 +71,14 @@ extension WhatsNew {
         Item("Cloud Sync through iCloud is automatic for new installs; folder users can switch in one tap.", isNew: true),
         Item("Get all missing manuals at once from ScreenScraper.", isNew: true),
         Item("Manuals: a Manuals folder, a row on each game's page and a reader in the pause menu."),
-        Item("Back up every save in one ZIP file, Switch included, and restore it later."),
-        Item("Switch saves sync with Cloud Sync like the other consoles."),
+        Item("Back up every save in one ZIP file, and restore it later."),
         Item("Play time and play history sync between your devices."),
     ]
 
     private static let onlineItems: [Item] = [
         Item("Nintendo Wi-Fi Connection for DS and Wii games through community servers.", isNew: true),
         Item("Play online with a friend through Game Center, with rollback netplay."),
-        Item("Community servers for Dreamcast online, PSP ad hoc, the GameCube broadband adapter and Switch local wireless."),
+        Item("Community servers for Dreamcast online, PSP ad hoc and the GameCube broadband adapter."),
     ]
 
     private static let consoleItems: [Item] = [
