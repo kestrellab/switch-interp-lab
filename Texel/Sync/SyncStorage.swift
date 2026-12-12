@@ -14,12 +14,18 @@ protocol SyncStorage {
     /// Renames an object within the storage (format 2 moves format 1's flat files into folders). Nil: this storage keeps
     /// names as they are, and the object stays where it is.
     func move(_ object: CloudObject, to name: String) async throws -> CloudObject?
+    /// Adds a file whose SHA-256 is known, so it isn't read through once more.
+    func upload(_ file: URL, name: String, hash: String) async throws -> CloudObject
+    /// How many uploads may run side by side. More than one: every function here may be called from several tasks.
+    var atOnce: Int { get }
     /// Gives back the space of files the storage keeps on this device as well as online. They stay online.
     func freeLocalCopies(of objects: [CloudObject]) async
 }
 
 extension SyncStorage {
     func move(_ object: CloudObject, to name: String) async throws -> CloudObject? { nil }
+    func upload(_ file: URL, name: String, hash: String) async throws -> CloudObject { try await upload(file, name: name, replacing: nil) }
+    var atOnce: Int { 1 }
     func freeLocalCopies(of objects: [CloudObject]) async {}
 }
 

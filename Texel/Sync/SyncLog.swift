@@ -97,6 +97,15 @@ final class LoggedSyncStorage: SyncStorage {
         return result
     }
 
+    func upload(_ file: URL, name: String, hash: String) async throws -> CloudObject {
+        let bytes = Self.size(file)
+        let result = try await logged("put \(name) (\(bytes) bytes)") { try await inner.upload(file, name: name, hash: hash) }
+        counts.withLock { $0.sent += 1; $0.sentBytes += bytes }
+        return result
+    }
+
+    var atOnce: Int { inner.atOnce }
+
     func remove(_ object: CloudObject) async throws {
         try await logged("delete \(object.name)") { try await inner.remove(object) }
     }

@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 /// One pass, owned by a single task. Other devices always write different catalogs, so offline
@@ -404,36 +405,87 @@ final class SyncEngine {
         }
     }
 
-    /// Uploads the files not already in the folder (under any name: the same bytes are stored once), named by `naming`.
-    private func upload(_ files: [String: SyncBlob], urls: [String: URL], naming: Naming) async throws {
+    /// A file as it was when its turn came, removed once everything that reads it is done.
+    private final class Snapshot {
+        let url: URL
+        init(of file: URL, at url: URL) throws {
+            self.url = url
+            try FileManager.default.copyItem(at: file, to: url)
+        }
+        deinit { try? FileManager.default.removeItem(at: url) }
+    }
+
+    /// One request's worth of a file: all of it, or one 32 MB part.
+    private struct Piece {
+        let name: String
+        let file: Snapshot
+        let offset: Int64
+        let length: Int64
+        /// The whole file's SHA-256 when this is all of it.
+        let hash: String?
+    }
+
+    /// What has to be sent of the files not already in the folder (under any name: the same bytes are stored once), named
+    /// by `naming`. `taken`: hashes already being sent.
+    private func pieces(_ files: [String: SyncBlob], urls: [String: URL], naming: Naming, taken: inout Set<String>) async throws -> [Piece] {
+        var result: [Piece] = []
         for (key, blob) in files {
             try Task.checkCancellation()
-            guard missing(blob) else { continue }
+            guard missing(blob), !taken.contains(blob.hash) else { continue }
             let parts = SyncParts(name: naming(key, blob), blob: blob)
             guard let url = urls[key] else { throw SyncProblem("A local sync file is missing.") }
-            let snapshot = temp()
-            defer { try? fm.removeItem(at: snapshot) }
-            try fm.copyItem(at: url, to: snapshot)
-            guard try SyncBlob.read(snapshot) == blob else { throw SyncProblem("A file changed during sync. Try again.") }
+            let file = try Snapshot(of: url, at: temp())
+            taken.insert(blob.hash)
             if parts.count == 1 {
-                register(try await storage.upload(snapshot, name: parts.name, replacing: nil))
-                await progress.add(blob.size)
+                result.append(Piece(name: parts.name, file: file, offset: 0, length: blob.size, hash: blob.hash))
                 continue
             }
-            let input = try FileHandle(forReadingFrom: snapshot)
-            defer { try? input.close() }
-            for i in 0..<parts.count where objects[parts.name(i)] != nil { await progress.add(parts.length(i), skipped: true) }
-            for i in 0..<parts.count where objects[parts.name(i)] == nil {
-                let file = temp()
-                defer { try? fm.removeItem(at: file) }
-                try Data().write(to: file)
-                let output = try FileHandle(forWritingTo: file)
-                defer { try? output.close() }
-                try input.seek(toOffset: UInt64(i) * UInt64(SyncParts.size))
-                try SyncParts.copy(parts.length(i), from: input, to: output)
-                try output.close()
-                register(try await storage.upload(file, name: parts.name(i), replacing: nil))
-                await progress.add(parts.length(i))
+            // Checked whole before its first part goes. A file sent in one piece is checked just before it is sent.
+            guard try SyncBlob.read(file.url) == blob else { throw SyncProblem("A file changed during sync. Try again.") }
+            for i in 0..<parts.count {
+                if objects[parts.name(i)] != nil { await progress.add(parts.length(i), skipped: true); continue }
+                result.append(Piece(name: parts.name(i), file: file, offset: Int64(i) * SyncParts.size, length: parts.length(i), hash: nil))
+            }
+        }
+        return result
+    }
+
+    /// Sends one piece. Uses nothing of the engine's, so several can run side by side.
+    private static func send(_ piece: Piece, to storage: SyncStorage, part: URL) async throws -> CloudObject {
+        if let hash = piece.hash {
+            guard try SyncBlob.read(piece.file.url).hash == hash else { throw SyncProblem("A file changed during sync. Try again.") }
+            return try await storage.upload(piece.file.url, name: piece.name, hash: hash)
+        }
+        defer { try? FileManager.default.removeItem(at: part) }
+        try Data().write(to: part)
+        let input = try FileHandle(forReadingFrom: piece.file.url)
+        defer { try? input.close() }
+        let output = try FileHandle(forWritingTo: part)
+        defer { try? output.close() }
+        try input.seek(toOffset: UInt64(piece.offset))
+        var hash = SHA256()
+        try SyncParts.copy(piece.length, from: input, to: output) { hash.update(data: $0) }
+        try output.close()
+        return try await storage.upload(part, name: piece.name, hash: SyncBlob.hex(hash.finalize()))
+    }
+
+    /// Uploads the files not already in the folder, as many side by side as the storage takes.
+    private func upload(_ files: [String: SyncBlob], urls: [String: URL], naming: Naming) async throws {
+        var taken = Set<String>()
+        let all = try await pieces(files, urls: urls, naming: naming, taken: &taken)
+        let storage = self.storage
+        try await withThrowingTaskGroup(of: (CloudObject, Int64).self) { group in
+            for (index, piece) in all.enumerated() {
+                if index >= storage.atOnce, let (object, bytes) = try await group.next() {
+                    register(object)
+                    await progress.add(bytes)
+                }
+                let part = temp()
+                group.addTask { (try await Self.send(piece, to: storage, part: part), piece.length) }
+            }
+            while let (object, bytes) = try await group.next() {
+                register(object)
+                await progress.add(bytes)
             }
         }
     }
@@ -736,8 +788,18 @@ final class SyncEngine {
         var scans: [(game: Game, entry: SyncedGame, files: SyncFiles)] = []
         var claimed = Set<String>()
         var checksSaved = ContinuousClock.now
+        let storage = self.storage
+        let toCheck = games.filter { !$0.isDemo && !skip.contains($0.id) }.count
+        var checked = 0, moving = 0, early: Int64 = 0
+        var taken = Set<String>(), last = ""
+        func report() async {
+            await status(String(format: "Uploading %@ · %@ sent · checked %lld of %lld games".localized, last,
+                                ByteCountFormatter.string(fromByteCount: early, countStyle: .file), checked, toCheck))
+        }
+        try await withThrowingTaskGroup(of: (CloudObject, Int64).self) { group in
         for game in games where !game.isDemo && !skip.contains(game.id) {
-            await status(String(format: "Checking %@".localized, game.title))
+            checked += 1
+            if last.isEmpty { await status(String(format: "Checking %@".localized, game.title)) } else { await report() }
             let (scanned, files) = try disk.rom(game)
             if ContinuousClock.now - checksSaved > .seconds(15) {
                 try? disk.saveFingerprints()
@@ -759,6 +821,29 @@ final class SyncEngine {
             }
             claimed.insert(entry.key)
             scans.append((game, entry, files))
+            // Where uploads can run side by side, a game goes as soon as it is checked, while the next ones are. What is
+            // only offered stays (below), and the pass over every game below finishes whatever is left.
+            let offered = holding && library[entry.key] == nil && !isWanted(entry.key)
+            guard storage.atOnce > 1, !offered, files.blobs.values.contains(where: { missing($0) && !taken.contains($0.hash) }) else { continue }
+            if holding { try await lookAgain() }
+            for piece in try await pieces(files.blobs, urls: files.urls, naming: gameNaming(entry), taken: &taken) {
+                if moving >= storage.atOnce, let (object, bytes) = try await group.next() {
+                    register(object)
+                    moving -= 1
+                    early += bytes
+                }
+                last = game.title
+                await report()
+                let part = temp()
+                group.addTask { (try await Self.send(piece, to: storage, part: part), piece.length) }
+                moving += 1
+            }
+        }
+        while let (object, bytes) = try await group.next() {
+            register(object)
+            early += bytes
+            await report()
+        }
         }
         // With every other device able to ask, a game that isn't in the folder is offered until one of them wants it.
         var elsewhere = Set<String>()

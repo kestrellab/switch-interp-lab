@@ -10,13 +10,14 @@ struct SyncParts {
     func name(_ index: Int) -> String { count == 1 ? name : name + ".part-" + String(index) }
     func length(_ index: Int) -> Int64 { min(Self.size, blob.size - Int64(index) * Self.size) }
 
-    static func copy(_ bytes: Int64, from input: FileHandle, to output: FileHandle) throws {
+    static func copy(_ bytes: Int64, from input: FileHandle, to output: FileHandle, each: (Data) -> Void = { _ in }) throws {
         var left = bytes
         while left > 0 {
             try Task.checkCancellation()
             let data = try autoreleasepool { try input.read(upToCount: Int(min(1 << 20, left))) }
             guard let data, !data.isEmpty else { throw SyncProblem("A transfer ended before the entire file arrived.") }
             try output.write(contentsOf: data)
+            each(data)
             left -= Int64(data.count)
         }
     }

@@ -48,7 +48,7 @@ final class WifiSyncStorage: SyncStorage {
 
     func download(_ object: CloudObject, to destination: URL) async throws {
         let target = "/file?name=" + WifiSync.encode(object.name)
-        var request = try signed("GET", target, bodyHash: SHA256.hash(data: Data()))
+        var request = try signed("GET", target, bodyHash: WifiSync.hex(SHA256.hash(data: Data())))
         request.timeoutInterval = 60
         let (file, response) = try await explained(String(format: "receiving %@".localized, (object.name as NSString).lastPathComponent)) {
             try await session.download(for: request)
@@ -65,8 +65,15 @@ final class WifiSyncStorage: SyncStorage {
     }
 
     func upload(_ file: URL, name: String, replacing object: CloudObject?) async throws -> CloudObject {
+        try await upload(file, name: name, hash: WifiSync.hex(try Self.hash(file)))
+    }
+
+    /// The servers on Windows and Android answer each connection by itself. Nothing here changes after `init`.
+    let atOnce = 3
+
+    func upload(_ file: URL, name: String, hash: String) async throws -> CloudObject {
         let target = "/file?name=" + WifiSync.encode(name)
-        let request = try signed("PUT", target, bodyHash: try Self.hash(file))
+        let request = try signed("PUT", target, bodyHash: hash)
         let (_, response) = try await explained(String(format: "sending %@".localized, (name as NSString).lastPathComponent)) {
             try await session.upload(for: request, fromFile: file)
         }
@@ -102,12 +109,12 @@ final class WifiSyncStorage: SyncStorage {
         }
     }
 
-    private func signed(_ method: String, _ target: String, bodyHash: SHA256.Digest) throws -> URLRequest {
+    private func signed(_ method: String, _ target: String, bodyHash: String) throws -> URLRequest {
         guard let url = URL(string: base + target) else { throw SyncProblem("The file name can't be sent to your PC.") }
         var request = URLRequest(url: url)
         request.httpMethod = method
         let time = String(Int(Date().timeIntervalSince1970))
-        let text = method + "\n" + target + "\n" + time + "\n" + WifiSync.hex(bodyHash)
+        let text = method + "\n" + target + "\n" + time + "\n" + bodyHash
         request.setValue(phone, forHTTPHeaderField: "X-Kestrel-Phone")
         // What this phone is doing, so the PC can show it too (display only, not signed).
         let progress = WifiProgress.shared.text
@@ -120,7 +127,7 @@ final class WifiSyncStorage: SyncStorage {
     }
 
     private func send(_ method: String, _ target: String, signedReply: Bool = false) async throws -> (Data, HTTPURLResponse) {
-        var request = try signed(method, target, bodyHash: SHA256.hash(data: Data()))
+        var request = try signed(method, target, bodyHash: WifiSync.hex(SHA256.hash(data: Data())))
         if method != "GET" { request.httpBody = Data() }
         let (data, response) = try await session.data(for: request)
         let http = try check(response)
