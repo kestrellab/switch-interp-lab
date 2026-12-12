@@ -142,7 +142,8 @@ struct SettingsView: View {
                             }
                         }
                         .accessibilityIdentifier("settings.homeDesign")
-                        ColourThemePicker(showsThemes: false)
+                        // Only with icons to choose from: without them the picker is empty and would leave a blank row.
+                        if UIApplication.shared.supportsAlternateIcons { ColourThemePicker(showsThemes: false) }
                     } header: {
                         Text("Appearance")
                     } footer: {

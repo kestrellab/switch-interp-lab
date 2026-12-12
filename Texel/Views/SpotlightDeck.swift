@@ -170,8 +170,11 @@ struct SpotlightDeck: View, Animatable {
                 .offset(x: 20, y: height * 0.2)
                 .opacity(settled)
             ForEach(Array(games.enumerated()).filter { abs(Double($0.offset) - position) < 6 }, id: \.element.id) { index, game in
-                filmThumb(game, index: index, d: Double(index) - position, w: tw, h: th,
-                          x: stripX + CGFloat(Double(index) - position) * (tw + gap), y: stripY)
+                let d: Double = Double(index) - position
+                // The one in front grows to the right and has a ring (4 points out, scaled with it): those after it
+                // move over by as much, so the gap stays the same.
+                let room: CGFloat = CGFloat(min(1, max(0, d))) * (tw * 0.1 + 4.4)
+                filmThumb(game, index: index, d: d, w: tw, h: th, x: stripX + CGFloat(d) * (tw + gap) + room, y: stripY)
             }
         }
     }
