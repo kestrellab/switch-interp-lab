@@ -1,10 +1,9 @@
 # Interpreter lab
 
-Experiments on the speed of Texel's no-JIT AArch64 interpreter (`Tools/switch-core/a64`), the CPU of its Switch
-core. This repository is a fork of [Texel](https://github.com/hernan0078/Texel) (GPL-3.0); it is not the Texel app
+Experiments on the speed of Texel's no-JIT AArch64 interpreter. This repository is a fork of [Texel](https://github.com/hernan0078/Texel) (GPL-3.0); it is not the Texel app
 and ships no app. It contains no games, keys or firmware.
 
-- `lab/kernels/`: guest benchmark programs (C built for the Switch's Cortex-A57) that stand in for game code.
+- `lab/kernels/`: guest benchmark programs (C built for a Cortex-A57) that stand in for game code.
 - `lab/lab.c`: the harness. `lab diff` checks builds against Unicorn and each other on random instruction sequences;
   `lab bench` times builds against each other on the kernels.
 - `lab/build.sh`: builds both interpreters, the kernels and the harness on an Apple Silicon Mac.
