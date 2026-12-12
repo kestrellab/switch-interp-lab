@@ -57,6 +57,8 @@ extension WhatsNew {
     ]
 
     private static let lookItems: [Item] = [
+        Item("Jump back in spins like a wheel: swipe faster to pass more games, or touch it to stop.", isNew: true),
+        Item("Book stacks: the words no longer run into the covers.", isNew: true),
         Item("Kestrel colors: twelve new controller finishes for every console.", isNew: true),
         Item("Menu music: seven built-in tracks, or up to three songs of your own.", isNew: true),
         Item("Screen effects show a live preview before you choose one.", isNew: true),

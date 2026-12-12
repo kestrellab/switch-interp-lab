@@ -358,8 +358,13 @@ struct HomeView: View {
                 let next = (max(0, Double(x / step)) * 50).rounded() / 50
                 if next != carouselScroll.progress { carouselScroll.progress = next }
             }
-            .scrollTargetBehavior(.viewAligned(limitBehavior: .alwaysByOne))
+            .scrollTargetBehavior(WheelScroll(step: wide ? wideCardWidth + Self.wideGap : max(carouselWidth, 1)))
             .scrollPosition(id: $carouselID, anchor: wide ? .center : nil)
+            .onScrollPhaseChange { _, phase in
+                carouselScroll.spinning = phase == .interacting || phase == .decelerating
+                // The page follows once, where the wheel stops.
+                if phase == .idle { spotlight(carouselID) }
+            }
             // Only as tall as a page: otherwise it shares the screen's height with the shelf and leaves a gap above.
             .fixedSize(horizontal: false, vertical: true)
             .scrollIndicators(.hidden)
@@ -367,18 +372,21 @@ struct HomeView: View {
             .accessibilityIdentifier("quickPlayShelf")
             }
         }
-        .onChange(of: carouselID) { _, id in
-                guard let id, id != focusedID else { return }
-                withAnimation(.easeInOut(duration: 0.35)) { focusedID = id }
-            }
+        .onChange(of: carouselID) { _, id in if !carouselScroll.spinning { spotlight(id) } }
         .onChange(of: system) {
             focusedID = nil
             carouselID = nil
         }
-        .sensoryFeedback(.selection, trigger: carouselID)
+        // The deck ticks by itself as its games pass.
+        .sensoryFeedback(.selection, trigger: wide && landscapeStyle != .spotlight ? nil : carouselID)
         .padFocusable("home.spotlight", style: .ring(cornerRadius: 24), captures: [.left, .right, .favorite, .secondary]) { command in
             spotlightCommand(command, picks)
         }
+    }
+
+    private func spotlight(_ id: UUID?) {
+        guard let id, id != focusedID else { return }
+        withAnimation(.easeInOut(duration: 0.35)) { focusedID = id }
     }
 
     // MARK: Stacks, cinema and spines
@@ -1219,6 +1227,8 @@ private extension View {
 /// that read it (the backdrop), not the page around them.
 @Observable final class CarouselScroll {
     var progress: Double = 0
+    /// Under a finger or still running on. Nothing is redrawn for it.
+    @ObservationIgnored var spinning = false
 }
 
 struct SpotlightBackdrop: View {
@@ -1323,7 +1333,7 @@ private extension String {
 }
 
 /// The stacks, cinema and spines deck with its drag. It keeps its own position, so following a finger redraws only
-/// the deck; the home screen hears only where it settles. A swipe moves one game, however fast.
+/// the deck; the home screen hears only where it settles. A wheel (DeckWheel): a fast swipe passes several games.
 private struct DeckShelf: View {
     let style: SpotlightDeck.Style
     let games: [Game]
@@ -1337,6 +1347,7 @@ private struct DeckShelf: View {
 
     @State private var position: Double = 0
     @State private var dragStart: Double?
+    @State private var wheel = DeckWheel()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// Finger travel for one game: about half the screen, so a short swipe stays on the next game.
@@ -1345,28 +1356,27 @@ private struct DeckShelf: View {
 
     var body: some View {
         SpotlightDeck(position: position, style: style, games: games, width: width, height: height,
-                      info: info, open: open, select: { settle(Double($0)) })
+                      info: info, open: { if !stopped() { open($0) } }, select: { if !stopped() { settle(Double($0)) } },
+                      goal: position, wheel: wheel)
             .contentShape(Rectangle())
             .gesture(
                 DragGesture(minimumDistance: 12)
                     .onChanged { value in
-                        let start = dragStart ?? position
-                        if dragStart == nil { dragStart = position }
-                        let base = start.rounded()
-                        // No further than the games either side of where the swipe began.
-                        let moved = start - Double(value.translation.width / step)
-                        position = min(max(moved, max(base - 1, -0.3)), min(base + 1, last + 0.3))
+                        // From where it is on screen: a finger put on a turning wheel takes hold of it there.
+                        let start = dragStart ?? wheel.shown
+                        if dragStart == nil {
+                            dragStart = start
+                            wheel.turn += 1
+                        }
+                        position = min(max(start - Double(value.translation.width / step), -0.3), last + 0.3)
                         let blend = (min(max(position, 0), last) * 50).rounded() / 50
                         if blend != scroll.progress { scroll.progress = blend }
                     }
                     .onEnded { value in
                         let start = dragStart ?? position
                         dragStart = nil
-                        let moved = -Double(value.translation.width / step)
-                        let flick = -Double(value.predictedEndTranslation.width / step)
-                        let direction: Double = moved > 0.2 || (moved > 0.02 && flick > 0.5) ? 1
-                            : moved < -0.2 || (moved < -0.02 && flick < -0.5) ? -1 : 0
-                        settle(min(max(start.rounded() + direction, 0), last))
+                        let speed = -Double(value.velocity.width / step)
+                        settle(DeckWheel.landing(from: start, at: position, speed: speed, last: last), speed: speed)
                     }
             )
             .onAppear { sync(animated: false) }
@@ -1374,19 +1384,34 @@ private struct DeckShelf: View {
             .onChange(of: style) { sync(animated: false) }
     }
 
-    private func settle(_ target: Double) {
-        guard !games.isEmpty else { return }
-        withAnimation(reduceMotion ? .easeInOut(duration: 0.2) : .spring(response: 0.5, dampingFraction: 0.86)) {
-            position = target
+    private func settle(_ target: Double, speed: Double = 0) {
+        guard games.indices.contains(Int(target)) else { return }
+        let way = target - wheel.shown, id = games[Int(target)].id
+        wheel.turn += 1
+        let turn = wheel.turn
+        // The page hears of a neighbour at once, and of a game further off when the wheel gets there.
+        let far = abs(way) > 1.5
+        let animation: Animation = reduceMotion ? .easeInOut(duration: 0.2)
+            : speed == 0 ? .spring(response: 0.5, dampingFraction: 0.86) : DeckWheel.spin(way: way, speed: speed)
+        withAnimation(animation) { position = target } completion: {
+            if far && turn == wheel.turn { settled(id) }
         }
         withAnimation(.smooth(duration: 0.4)) { scroll.progress = target }
-        settled(games[Int(target)].id)
+        if !far { settled(id) }
+    }
+
+    /// A tap on a turning wheel stops it at the nearest game, and does nothing else.
+    private func stopped() -> Bool {
+        guard abs(wheel.shown - position) > 0.1 else { return false }
+        settle(min(max(wheel.shown.rounded(), 0), last))
+        return true
     }
 
     /// Follows a game chosen elsewhere (the shelf, the page dots).
     private func sync(animated: Bool) {
         guard dragStart == nil, let id = selectedID ?? games.first?.id,
               let index = games.firstIndex(where: { $0.id == id }), Double(index) != position else { return }
+        wheel.turn += 1
         if animated {
             withAnimation(.spring(response: 0.5, dampingFraction: 0.86)) { position = Double(index) }
         } else {

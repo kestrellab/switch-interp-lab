@@ -466,6 +466,14 @@ final class PCNetplaySession: @unchecked Sendable {
             let id = message["id"] as? String ?? ""
             let name = message["name"] as? String ?? "Player"
             DispatchQueue.global(qos: .userInitiated).async { [weak self] in self?.welcome(lobbyID: id, name: name) }
+        case "left" where isHost:
+            lock.withLock {
+                // Gone before answering: the place is free again. Once connected, the game's own packets decide.
+                if let id = message["id"] as? String,
+                   let peer = peers.compactMap({ $0 }).first(where: { $0.lobbyID == id && $0.path == nil && $0.candidates.isEmpty }) {
+                    peers[peer.slot] = nil
+                }
+            }
         case "left" where !isHost:
             lock.withLock {
                 if message["id"] as? String == hostLobbyID && peers[0]?.path == nil { end("The host left".localized) }
@@ -691,6 +699,7 @@ final class PCNetplaySession: @unchecked Sendable {
             stateLength = Int(PCBytes.int32(body, 4))
             chunkCount = Int(PCBytes.int32(body, 8))
             chunks = [:]
+            pendingState = nil
             syncing = true
             active = true
         case Self.msgChunk where !isHost && body.count >= 8 && chunks != nil:
@@ -773,6 +782,9 @@ final class PCNetplaySession: @unchecked Sendable {
         }
         localChecks.removeAll()
         hostChecks.removeAll()
+        // A long send isn't counted against the players once the game goes on.
+        stalledSince = nil
+        stallNoticed = false
     }
 
     /// The host: everyone's game is sent again (someone joined, left, or a game drifted). Its game waits until all have it.
@@ -848,6 +860,7 @@ final class PCNetplaySession: @unchecked Sendable {
     func beforeFrame(_ host: PCNetplayHost) -> Bool {
         var take = false
         var load: [UInt8]?
+        var loading: Int32 = 0
         do {
             lock.lock()
             defer { lock.unlock() }
@@ -856,6 +869,7 @@ final class PCNetplaySession: @unchecked Sendable {
             take = isHost && wantState
             wantState = false
             load = pendingState
+            loading = generation
             pendingState = nil
         }
         // The host's state, taken on the emulation thread.
@@ -884,7 +898,8 @@ final class PCNetplaySession: @unchecked Sendable {
             }
             var ready = [UInt8](repeating: 0, count: 5)
             ready[0] = Self.msgReady
-            PCBytes.put(generation, into: &ready, at: 1)
+            // The one that was loaded: a newer one may have begun to arrive meanwhile.
+            PCBytes.put(loading, into: &ready, at: 1)
             peers[0]?.outbox.append(ready)
         }
         var checkAt = -1

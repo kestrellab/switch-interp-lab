@@ -1,5 +1,57 @@
 import SwiftUI
 
+/// The "Jump back in" rows as a wheel: they follow the finger over any number of games and run on when let go, further
+/// the faster the swipe was. A gentle swipe still moves one game.
+final class DeckWheel {
+    /// Where the deck is on screen. While it turns, its view's own state already holds where it will stop.
+    private(set) var shown: Double = 0
+    /// Counts turns, so the end of one that was interrupted is told from the end of the latest.
+    var turn = 0
+
+    func passes(_ position: Double) { shown = position }
+
+    /// How many more games a wheel let go at `speed` games a second runs on.
+    static func coast(_ speed: Double) -> Double {
+        let v = min(max(speed, -16), 16)
+        return v * (0.2 + 0.02 * abs(v))
+    }
+
+    /// The game a wheel let go at `at` stops on, having been taken hold of at `from`.
+    static func landing(from: Double, at: Double, speed: Double, last: Double) -> Double {
+        let start = from.rounded(), moved = at - from, end = (at + coast(speed)).rounded()
+        var target = end
+        if end == start {
+            if (moved > 0.02 && speed > 1) || (moved > 0.2 && speed > -0.5) { target = start + 1 }
+            else if (moved < -0.02 && speed < -1) || (moved < -0.2 && speed < 0.5) { target = start - 1 }
+        }
+        return min(max(target, 0), max(last, 0))
+    }
+
+    /// Slows evenly from the finger's speed to a stop `way` games on, without a bounce.
+    static func spin(way: Double, speed: Double) -> Animation {
+        guard way * speed > 0 else { return .interpolatingSpring(mass: 1, stiffness: 81, damping: 18, initialVelocity: 0) }
+        let pull = min(max(speed / way, abs(way) < 1.5 ? 5 : 2), 12.5)
+        return .interpolatingSpring(mass: 1, stiffness: pull * pull, damping: 2 * pull, initialVelocity: speed / way)
+    }
+}
+
+/// The same for the rows that scroll natively: the system's own glide, shortened so a casual flick doesn't run past
+/// several games, and resting on a game.
+struct WheelScroll: ScrollTargetBehavior {
+    /// From one game to the next, in points.
+    let step: CGFloat
+
+    func updateTarget(_ target: inout ScrollTarget, context: TargetContext) {
+        let start = context.originalTarget.rect.origin.x
+        let games = (target.rect.origin.x - start) / max(step, 1)
+        let far = abs(games)
+        var count = (far <= 1 ? far : 1 + (far - 1) * 0.6).rounded()
+        if count == 0 && far > 0.2 { count = 1 }
+        target.rect.origin.x = start + (games < 0 ? -count : count) * step
+        ViewAlignedScrollTargetBehavior(limitBehavior: .never).updateTarget(&target, context: context)
+    }
+}
+
 /// Landscape "Jump back in" layouts other than the spotlight row: book stacks, cinema and spines.
 ///
 /// `position` is where the deck is, in games (1.4 is 40% of the way from the second game to the third). It is the
@@ -45,12 +97,23 @@ struct SpotlightDeck: View, Animatable {
     let info: (Game, CGFloat) -> AnyView
     let open: (Game) -> Void
     let select: (Int) -> Void
+    /// Where the deck is going, while it turns: `position` is then on its way there.
+    var goal: Double? = nil
+    /// Told where the deck is, frame by frame.
+    var wheel: DeckWheel? = nil
 
     private var current: Int { min(max(Int(position.rounded()), 0), games.count - 1) }
     /// 1 when the deck rests on a game, 0 halfway between two: details fade out and back in as a game changes.
-    private var settled: Double { max(0, 1 - abs(position - position.rounded()) * 2.4) }
+    private var settled: Double { resting(2.4) }
+
+    /// Games that fly past on the way to another keep their details to themselves.
+    private func resting(_ quickness: Double) -> Double {
+        if let goal, abs(goal - position) > 1.5 { return 0 }
+        return max(0, 1 - abs(position - position.rounded()) * quickness)
+    }
 
     var body: some View {
+        let _ = wheel?.passes(position)
         ZStack(alignment: .topLeading) {
             if !games.isEmpty {
                 switch style {
@@ -62,6 +125,8 @@ struct SpotlightDeck: View, Animatable {
             }
         }
         .frame(width: width, height: height, alignment: .topLeading)
+        // A light tick for every game that passes the front.
+        .sensoryFeedback(.selection, trigger: wheel == nil ? 0 : current)
     }
 
     // MARK: Pieces
@@ -121,14 +186,18 @@ struct SpotlightDeck: View, Animatable {
             info(games[current], 24)
                 .frame(width: max(160, rx - infoX - 18), alignment: .leading)
                 .offset(x: infoX, y: y0 + 8)
-                .opacity(settled)
-                .zIndex(200)
+                // Gone before the crossing card reaches it, and under that card (110) if it isn't.
+                .opacity(resting(5))
+                .allowsHitTesting(resting(5) > 0.5)
+                .zIndex(105)
             if current < games.count - 1 {
                 Text("Up next ›".localized.uppercased())
                     .font(.system(size: 10, weight: .heavy, design: .rounded)).tracking(1.5)
                     .foregroundStyle(.white.opacity(0.55))
-                    .offset(x: rx + 4, y: y0 + h * small + 34)
-                    .zIndex(200)
+                    // Clear of the leaning card above it, whose near edge hangs lower than its far one.
+                    .offset(x: rx + 4, y: min(y0 + h * small + 54, height - 16))
+                    .opacity(resting(5))
+                    .zIndex(40)
                     .onTapGesture { select(current + 1) }
             }
         }
