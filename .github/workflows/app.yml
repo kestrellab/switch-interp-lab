@@ -13,9 +13,9 @@ on:
   workflow_dispatch:
     inputs:
       engine:
-        description: Switch interpreter (new = this commit's, stock = upstream Texel's prebuilt core, profile = this commit's, counting instructions into Files > Kestrel Lab > a64-profile.txt; slower, for one test session; sample = new, plus a time sampler writing Files > Kestrel Lab > kestrel-samples.txt)
+        description: Switch interpreter (new = this commit's, stock = upstream Texel's prebuilt core, profile = this commit's, counting instructions into Files > Kestrel Lab > a64-profile.txt; slower, for one test session; none = no Switch engine at all, only to check that the app builds without it, nothing is sent to TestFlight; sample = new, plus a time sampler writing Files > Kestrel Lab > kestrel-samples.txt)
         type: choice
-        options: [new, stock, profile, sample]
+        options: [new, stock, profile, sample, none]
         default: new
       runner:
         description: Mac to build on (macos-26 = free; macos-26-xlarge = GitHub's paid, faster Mac, billed per minute against the kestrellab Actions budget. the kl-build.sh helper tries the free one and switches to xlarge after 8 minutes without a machine)
@@ -57,11 +57,11 @@ jobs:
 
       # ---- the Switch core with this commit's interpreter ----
       - uses: actions/setup-dotnet@v4
-        if: env.ENGINE != 'stock'
+        if: env.ENGINE != 'stock' && env.ENGINE != 'none'
         with:
           dotnet-version: "10.0.x"
       - name: Cache MeloNX, NuGet packages and Unicorn
-        if: env.ENGINE != 'stock'
+        if: env.ENGINE != 'stock' && env.ENGINE != 'none'
         uses: actions/cache@v4
         with:
           path: |
@@ -74,7 +74,7 @@ jobs:
       # starforgejo.dev refuses GitHub's machines, so the pinned MeloNX checkout (sparse, with its git metadata, as
       # prepare-melonx.sh makes it) comes from this repository's release vendor-melonx-13700519.
       - name: MeloNX source
-        if: env.ENGINE != 'stock'
+        if: env.ENGINE != 'stock' && env.ENGINE != 'none'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -90,7 +90,7 @@ jobs:
           fi
           git -C Vendor/MeloNX rev-parse HEAD
       - name: Build the Switch core (device slice)
-        if: env.ENGINE != 'stock'
+        if: env.ENGINE != 'stock' && env.ENGINE != 'none'
         run: |
           set -euo pipefail
           # Texel's core builds with .NET 10; the runner also has a newer SDK, which would be picked by default.
@@ -144,6 +144,9 @@ jobs:
           else
             echo "Manuals: no ScreenScraper developer login (online manual search is set up in the app)" >> "$GITHUB_STEP_SUMMARY"
           fi
+      - name: Take the Switch engine out
+        if: env.ENGINE == 'none'
+        run: python3 Tools/without-switch/apply.py
       - name: Generate the Xcode project
         run: xcodegen generate
 
@@ -181,7 +184,7 @@ jobs:
       # The archive is unsigned (the team has no registered devices); the entitlements are stamped on with a stand-in
       # signature and Apple's cloud signing at export keeps them, as in the Crust Rush build.
       - name: Sign and send to TestFlight
-        if: env.ASC_KEY_ID != ''
+        if: env.ASC_KEY_ID != '' && env.ENGINE != 'none'
         run: |
           set -euo pipefail
           app=$(ls -d "$RUNNER_TEMP"/App.xcarchive/Products/Applications/*.app | head -1)
@@ -224,7 +227,7 @@ jobs:
           path: "*.log"
           retention-days: 7
       - uses: actions/upload-artifact@v4
-        if: success() && env.ENGINE != 'stock'
+        if: success() && env.ENGINE != 'stock' && env.ENGINE != 'none'
         with:
           name: engine-symbols
           path: engine-symbols
