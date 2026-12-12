@@ -643,6 +643,7 @@ struct HomeView: View {
     }
 
     private static let glowRoom: CGFloat = 18
+    private static let glowStrength = 0.6
     private static let glowCurve: [Gradient.Stop] = {
         let strengths: [Double] = [0, 0.04, 0.15, 0.36, 0.58, 0.7, 0.58, 0.36, 0.15, 0.04, 0]
         return strengths.enumerated().map { Gradient.Stop(color: .black.opacity($0.element), location: CGFloat($0.offset) / 10) }
@@ -667,6 +668,7 @@ struct HomeView: View {
             LinearGradient(stops: Self.glowCurve, startPoint: .top, endPoint: .bottom)
         }
         .padding(.horizontal, -14)
+        .opacity(Self.glowStrength)
         .allowsHitTesting(false)
         .accessibilityHidden(true)
     }

@@ -235,7 +235,11 @@ struct HomeDesignView: View {
                     }
                     .pickerStyle(.segmented)
                     HomeDesignPreview(palette: palette, tiles: tiles, landscape: landscape, sideways: sideways,
-                                      games: Array(library.quickPlayGames(in: nil, limit: 6)) + library.games.prefix(9))
+                                      games: Array(library.quickPlayGames(in: nil, limit: 6)) + library.games.prefix(9),
+                                      consoles: library.systemsInLibrary.prefix(3).map { system in
+                                          PreviewConsole(tag: system.tag, count: library.games.filter { $0.system == system }.count)
+                                      },
+                                      gameCount: library.games.count, consoleCount: library.systemsInLibrary.count)
                         .animation(.smooth(duration: 0.35), value: palette)
                         .animation(.smooth(duration: 0.35), value: tiles)
                 }
@@ -346,6 +350,12 @@ struct HomeDesignView: View {
     }
 }
 
+/// A console's tile in the preview's row.
+private struct PreviewConsole: Hashable {
+    let tag: String
+    let count: Int
+}
+
 /// A small home screen in the choices being tried: the theme's background, the top row (upright or sideways) and the
 /// first games in the chosen tile style.
 private struct HomeDesignPreview: View {
@@ -354,7 +364,12 @@ private struct HomeDesignPreview: View {
     let landscape: SpotlightDeck.Style
     let sideways: Bool
     let games: [Game]
+    let consoles: [PreviewConsole]
+    let gameCount: Int
+    let consoleCount: Int
 
+    /// The home screen's own setting: with names hidden there, they are hidden here.
+    @AppStorage(LibraryDisplay.hideNamesKey) private var hideNames = false
     @State private var deckPosition: Double = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -403,42 +418,75 @@ private struct HomeDesignPreview: View {
         let list = unique
         return VStack(alignment: .leading, spacing: 9) {
             logo
-            if let first = list.first {
-                GameArtwork(game: first, showsTitle: false, art: .wide, isMixedGrid: true)
-                    .aspectRatio(16 / 9, contentMode: .fill)
-                    .frame(height: 112)
-                    .frame(maxWidth: .infinity)
-                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                    .overlay(alignment: .bottomLeading) {
-                        Text(first.displayTitle).font(.system(size: 11, weight: .bold)).foregroundStyle(.white)
-                            .shadow(radius: 3).padding(7)
-                    }
-                    .shadow(color: .black.opacity(0.4), radius: 8, y: 5)
+            if let first = list.first { stage(first) }
+            HStack(spacing: 6) {
+                consoleTile("All".localized, gameCount, selected: true)
+                ForEach(consoles, id: \.self) { consoleTile($0.tag, $0.count, selected: false) }
             }
-            HStack(spacing: 4) {
-                Text("All").font(.system(size: 9, weight: .heavy)).padding(.horizontal, 8).frame(height: 18)
-                    .background(brand, in: Capsule())
-                ForEach(Array(Set(list.map(\.system.tag))).sorted().prefix(3), id: \.self) { tag in
-                    Text(tag).font(.system(size: 9, weight: .heavy)).padding(.horizontal, 8).frame(height: 18)
-                        .background(.white.opacity(0.1), in: Capsule())
-                }
-            }
-            .foregroundStyle(.white)
             VStack(alignment: .leading, spacing: 1) {
                 Text("All games").font(.system(size: 13, weight: .heavy, design: .rounded)).foregroundStyle(.white)
-                Text(LibraryCount.line(games: list.count, consoles: Set(list.map(\.system)).count))
+                Text(LibraryCount.line(games: gameCount, consoles: consoleCount))
                     .font(.system(size: 9, weight: .semibold)).foregroundStyle(.white.opacity(0.6))
             }
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 9), count: 3), spacing: 10) {
                 ForEach(list.prefix(6)) { game in
                     StyledGameTile(game: game, style: tiles, kind: .portrait, aspect: ArtKind.portrait.aspectRatio(), mixed: true,
-                                   titleOnArt: false, showsName: true, lit: false, accent: Color(hex: colors.v))
+                                   titleOnArt: false, showsName: !hideNames, lit: false, accent: Color(hex: colors.v))
                         .environment(\.font, .system(size: 8))
                 }
             }
             .tileShelf(tiles)
         }
         .padding(12)
+    }
+
+    /// The home screen's top row: the cover, with the console, the title and the buttons beside it.
+    private func stage(_ game: Game) -> some View {
+        HStack(alignment: .bottom, spacing: 9) {
+            GameArtwork(game: game, showsTitle: false, art: .portrait, isMixedGrid: true)
+                .aspectRatio(ArtKind.portrait.aspectRatio(), contentMode: .fit)
+                .frame(width: 84)
+                .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+                .shadow(color: .black.opacity(0.4), radius: 7, y: 5)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(game.system.name.uppercased())
+                    .font(.system(size: 7, weight: .heavy, design: .rounded)).tracking(0.8)
+                    .foregroundStyle(Color(hex: colors.v)).lineLimit(1)
+                Text(game.displayTitle)
+                    .font(Theme.display(15)).foregroundStyle(.white).lineLimit(2).minimumScaleFactor(0.7)
+                HStack(spacing: 5) {
+                    HStack(spacing: 4) {
+                        Image(systemName: "play.fill").font(.system(size: 8, weight: .black))
+                        Text("Play").font(Theme.display(10))
+                    }
+                    .padding(.horizontal, 10).frame(height: 26)
+                    .background(brand, in: Capsule())
+                    ForEach(["info", "star"], id: \.self) { symbol in
+                        Image(systemName: symbol).font(.system(size: 9, weight: .bold))
+                            .frame(width: 26, height: 26)
+                            .background(.black.opacity(0.35), in: Circle())
+                    }
+                }
+                .foregroundStyle(.white)
+            }
+            Spacer(minLength: 0)
+        }
+    }
+
+    private func consoleTile(_ title: String, _ count: Int, selected: Bool) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
+        return VStack(spacing: 0) {
+            Text(title).font(.system(size: 9, weight: .heavy, design: .rounded))
+            Text("\(count)").font(Theme.mono(7, weight: .bold)).foregroundStyle(.white.opacity(selected ? 0.85 : 0.7))
+        }
+        .lineLimit(1)
+        .foregroundStyle(.white)
+        .padding(.horizontal, 4)
+        .frame(minWidth: 40)
+        .frame(height: 33)
+        .background { if selected { shape.fill(brand) } else { shape.fill(.black.opacity(0.3)) } }
+        .overlay { shape.strokeBorder(.white.opacity(selected ? 0.4 : 0.22), lineWidth: 0.7) }
+        .shadow(color: Color(hex: colors.u).opacity(selected ? 0.5 : 0), radius: 6, y: 2)
     }
 
     private var landscapeScreen: some View {
@@ -499,7 +547,7 @@ private struct HomeDesignPreview: View {
             .frame(height: 105)
             VStack(alignment: .leading, spacing: 1) {
                 Text("All games").font(.system(size: 13, weight: .heavy, design: .rounded)).foregroundStyle(.white)
-                Text(LibraryCount.line(games: unique.count, consoles: Set(unique.map(\.system)).count))
+                Text(LibraryCount.line(games: gameCount, consoles: consoleCount))
                     .font(.system(size: 9, weight: .semibold)).foregroundStyle(.white.opacity(0.6))
             }
         }
