@@ -257,7 +257,8 @@ struct GameDetailView: View {
     private func portrait(_ game: Game) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                GameArtwork(game: game, showsTitle: false, art: coverKind, showsSystemTag: false)
+                GameArtwork(game: game, showsTitle: false, art: coverKind, showsSystemTag: false,
+                            matchesSpace: coverStyle == Self.automaticCover)
                     .aspectRatio(coverKind.aspectRatio(for: game.system), contentMode: .fit)
                     .clipShape(RoundedRectangle(cornerRadius: coverKind == .wide ? 24 : 14, style: .continuous))
                     .overlay {
@@ -365,7 +366,8 @@ struct GameDetailView: View {
             ScrollView {
                 HStack(alignment: short ? .top : .center, spacing: gap) {
                     VStack(spacing: short ? 10 : 12) {
-                        GameArtwork(game: game, showsTitle: false, art: coverKind, showsSystemTag: false)
+                        GameArtwork(game: game, showsTitle: false, art: coverKind, showsSystemTag: false,
+                            matchesSpace: coverStyle == Self.automaticCover)
                             .aspectRatio(coverAspect, contentMode: .fit)
                             .frame(width: coverWidth)
                             .clipShape(RoundedRectangle(cornerRadius: wideArt ? 22 : 14, style: .continuous))

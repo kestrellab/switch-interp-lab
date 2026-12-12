@@ -11,6 +11,9 @@ struct GameArtwork: View {
     var isMixedGrid = false
     /// The console's tag in the corner; off where the console is already named next to the artwork.
     var showsSystemTag = true
+    /// Landscape art in a landscape space and upright art in an upright one, whenever the game has it. Off where the
+    /// player named the kind they want.
+    var matchesSpace = true
 
     private var seed: UInt64 {
         game.title.unicodeScalars.reduce(UInt64(1469598103934665603)) { ($0 ^ UInt64($1.value)) &* 1099511628211 }
@@ -18,8 +21,14 @@ struct GameArtwork: View {
 
     var body: some View {
         Group {
-            if let cover = CoverFiles.image(for: game, preferring: art, fitting: isMixedGrid ? art.aspectRatio() : nil) {
-                boxArt(cover)
+            if CoverFiles.hasAny(for: game) {
+                GeometryReader { geo in
+                    if let cover = cover(in: geo.size) {
+                        boxArt(cover)
+                    } else {
+                        generated
+                    }
+                }
             } else {
                 generated
             }
@@ -36,6 +45,14 @@ struct GameArtwork: View {
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(game.displayTitle), \(game.system.name)")
+    }
+
+    private func cover(in size: CGSize) -> UIImage? {
+        let fitting: CGFloat? = isMixedGrid ? art.aspectRatio() : nil
+        guard matchesSpace, size.width > 0, size.height > 0 else {
+            return CoverFiles.image(for: game, preferring: art, fitting: fitting)
+        }
+        return CoverFiles.image(for: game, preferring: art, fitting: fitting, in: size.width / size.height)
     }
 
     private func boxArt(_ cover: UIImage) -> some View {

@@ -401,6 +401,7 @@ struct ConsoleGridView: View {
                 GameArtwork(game: game, art: tileArt, isMixedGrid: tab == .all || tab == .recent)
                     .task(id: tileArt) {
                         if tab == .all || tab == .recent { library.prepareGridArt(for: game, preferring: tileArt) }
+                        else { library.prepareBoxTileArt(for: game, aspect: tileAspect) }
                     }
             case .app(let app):
                 if let cover = launcher.cover(for: app) {

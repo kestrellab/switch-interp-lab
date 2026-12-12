@@ -404,6 +404,15 @@ final class LibraryStore {
         return VitaContent.packageArt(for: fileURL(for: game))
     }
 
+    /// For a tile of a console's own box shape: looks for art the same way round when its scan isn't (an upright scan in
+    /// a landscape tile, or the other way).
+    @MainActor
+    func prepareBoxTileArt(for game: Game, aspect: CGFloat) {
+        guard let landscape = CoverFiles.isLandscape(aspect), !game.isDemo, game.coverUpdatedAt != nil,
+              CoverFiles.matchingKind(for: game, preferring: .box, in: aspect) == nil else { return }
+        prepareGridArt(for: game, preferring: landscape ? .wide : .portrait)
+    }
+
     /// Visible mixed-library tiles share one serial queue. A missing catalog match is tried once per session.
     @MainActor
     func prepareGridArt(for game: Game, preferring kind: ArtKind) {

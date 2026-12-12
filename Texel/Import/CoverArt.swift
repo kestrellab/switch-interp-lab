@@ -1,4 +1,5 @@
 import Foundation
+import ImageIO
 import UIKit
 
 /// The shapes of artwork Texel keeps for a game. Which one is shown depends on where it appears.
@@ -100,6 +101,60 @@ enum CoverFiles {
             if let small = image.preparingThumbnail(of: size) { return small }
         }
         return image.preparingForDisplay() ?? image
+    }
+
+    /// Width over height of each saved picture; 0 where the game has none of that kind.
+    private static let shapes = NSCache<NSString, NSNumber>()
+
+    /// The shape of the game's picture of this kind, or nil without one. Read from the file's header, so choosing
+    /// between a game's pictures doesn't decode them all.
+    static func shape(of kind: ArtKind, for game: Game) -> CGFloat? {
+        guard let stamp = game.coverUpdatedAt else { return nil }
+        let key = "\(game.id.uuidString)-\(kind.rawValue)-\(stamp.timeIntervalSince1970)" as NSString
+        if let known = shapes.object(forKey: key) { return known.doubleValue > 0 ? CGFloat(known.doubleValue) : nil }
+        func read(_ url: URL) -> Double? {
+            guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+                  let facts = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+                  let width = (facts[kCGImagePropertyPixelWidth] as? NSNumber)?.doubleValue,
+                  let height = (facts[kCGImagePropertyPixelHeight] as? NSNumber)?.doubleValue,
+                  width > 0, height > 0 else { return nil }
+            return width / height
+        }
+        var ratio = read(url(for: game.id, kind: kind))
+        if ratio == nil, kind == .box { ratio = read(legacyURL(for: game.id)) }
+        shapes.setObject(NSNumber(value: ratio ?? 0), forKey: key)
+        return ratio.map { CGFloat($0) }
+    }
+
+    static func hasAny(for game: Game) -> Bool { ArtKind.allCases.contains { shape(of: $0, for: game) != nil } }
+
+    /// Which way round a space is: true for landscape, false for upright, nil for about square.
+    static func isLandscape(_ aspect: CGFloat) -> Bool? {
+        aspect >= 1.15 ? true : (aspect > 0 && aspect <= 0.87 ? false : nil)
+    }
+
+    /// The kind whose picture is the same way round as the space it goes in, if the game has one. Pictures are judged
+    /// by their own shape, not their slot: a box scan can be either way round, and a slot can hold the wrong one.
+    /// `aspect` is the space's shape; about square (art drawn oversized and cropped) goes by the kind asked for.
+    static func matchingKind(for game: Game, preferring kind: ArtKind, in aspect: CGFloat) -> ArtKind? {
+        // The player's own pick for this slot stays.
+        if game.customArt?.contains(kind.rawValue) == true, shape(of: kind, for: game) != nil { return kind }
+        let asked: Bool? = kind == .box ? nil : kind != .portrait
+        guard let landscape = isLandscape(aspect) ?? asked else { return nil }
+        var order: [ArtKind] = [kind] + (landscape ? [.wide, .box] : [.portrait, .box, .wide])
+        // Banners can be scenery alone, so they only stand in where landscape art was asked for.
+        if landscape, kind == .wide { order.append(.hero) }
+        return order.first { candidate in
+            guard let ratio = shape(of: candidate, for: game) else { return false }
+            return landscape ? ratio > 1.1 : ratio < 0.9
+        }
+    }
+
+    /// The picture for a space of this shape: one the same way round when the game has it, else the closest.
+    static func image(for game: Game, preferring kind: ArtKind, fitting aspect: CGFloat?, in space: CGFloat) -> UIImage? {
+        if let match = matchingKind(for: game, preferring: kind, in: space),
+           let image = image(for: game, exactly: match) { return image }
+        return image(for: game, preferring: kind, fitting: aspect)
     }
 
     /// Honor the chosen slot, then compare the proportions of actual covers.

@@ -396,6 +396,8 @@ struct HomeView: View {
             .frame(height: height)
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { carouselWidth = $0 }
             .accessibilityIdentifier("quickPlayShelf")
+            // Every card here is landscape: look for wide art for the games that have none.
+            .task(id: picks.map(\.id)) { picks.forEach { library.prepareGridArt(for: $0, preferring: .wide) } }
     }
 
     /// The console, title, facts and buttons, beside the art rather than on it.
@@ -802,7 +804,10 @@ struct HomeView: View {
                 }
                 .accessibilityLabel("\(game.displayTitle), \(game.system.name)")
                 .accessibilityHint(lit ? "Opens the game" : "Shows the game in the spotlight")
-                .task(id: kind) { if system == nil { library.prepareGridArt(for: game, preferring: kind) } }
+                .task(id: kind) {
+                    if system == nil { library.prepareGridArt(for: game, preferring: kind) }
+                    else { library.prepareBoxTileArt(for: game, aspect: aspect) }
+                }
                 .contextMenu {
                     ChangeArtworkButton(game: game, slot: kind)
                     Button { library.toggleFavorite(game) } label: {
