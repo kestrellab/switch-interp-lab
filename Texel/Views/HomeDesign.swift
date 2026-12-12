@@ -373,7 +373,8 @@ private struct HomeDesignPreview: View {
             background
             if sideways { landscapeScreen } else { portraitScreen }
         }
-        .frame(height: sideways ? 210 : 430)
+        // From the top: a screen taller than the preview runs off the bottom, as a real one does.
+        .frame(height: sideways ? 210 : 430, alignment: .top)
         .frame(maxWidth: sideways ? .infinity : 250)
         .clipShape(shape)
         .overlay { shape.strokeBorder(.white.opacity(0.2), lineWidth: 1.5) }
@@ -446,20 +447,33 @@ private struct HomeDesignPreview: View {
         return ZStack(alignment: .topLeading) {
             // Cinema: the game's art fills the screen behind, as on the home screen.
             if landscape == .cinema, let shown {
-                GameArtwork(game: shown, showsTitle: false, art: .wide, isMixedGrid: true)
-                    .aspectRatio(contentMode: .fill)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .clipped()
-                    .mask { LinearGradient(colors: [.black, .black, .clear], startPoint: .top, endPoint: .bottom) }
-                    .overlay {
-                        LinearGradient(colors: [Color(hex: colors.graphite).opacity(0.85), .clear], startPoint: .leading, endPoint: .center)
-                    }
+                cinemaArt(shown)
                     .id(shown.id)
                     .transition(.opacity)
             }
             landscapeContent(list)
         }
         .animation(.smooth(duration: 0.5), value: shown?.id)
+    }
+
+    /// Sized from the preview, never sizing it: art left to choose its own size made the whole screen taller than the
+    /// preview and pushed the top of it out of view. Drawn large enough that wide banners fill it too.
+    private func cinemaArt(_ game: Game) -> some View {
+        GeometryReader { geo in
+            let height = geo.size.height * 0.85
+            let side = max(geo.size.width, height * 2.2)
+            GameArtwork(game: game, showsTitle: false, art: .wide, isMixedGrid: true, showsSystemTag: false)
+                .frame(width: side, height: side)
+                .frame(width: geo.size.width, height: height)
+                .clipped()
+                .mask {
+                    LinearGradient(stops: [.init(color: .black, location: 0), .init(color: .black, location: 0.58),
+                                           .init(color: .clear, location: 0.96)], startPoint: .top, endPoint: .bottom)
+                }
+                .overlay {
+                    LinearGradient(colors: [Color(hex: colors.graphite).opacity(0.85), .clear], startPoint: .leading, endPoint: .center)
+                }
+        }
     }
 
     private func landscapeContent(_ list: [Game]) -> some View {
@@ -480,6 +494,13 @@ private struct HomeDesignPreview: View {
                 .frame(width: width, height: 250, alignment: .topLeading)
                 .scaleEffect(scale, anchor: .topLeading)
                 .allowsHitTesting(false)
+            }
+            // The deck's 250 points at that scale; the library starts under it, as on the home screen.
+            .frame(height: 105)
+            VStack(alignment: .leading, spacing: 1) {
+                Text("All games").font(.system(size: 13, weight: .heavy, design: .rounded)).foregroundStyle(.white)
+                Text(LibraryCount.line(games: unique.count, consoles: Set(unique.map(\.system)).count))
+                    .font(.system(size: 9, weight: .semibold)).foregroundStyle(.white.opacity(0.6))
             }
         }
         .padding(12)
