@@ -708,10 +708,20 @@ final class SyncEngine {
     }
 
     /// `skip`: games on this device the player left out of sync (not uploaded, their saves untouched).
+    /// What a sync left behind when iOS closed the app in the middle of it. One sync runs at a time, so none of it is in
+    /// use. Transfers-<id> stays: the next sync carries on from it, and it goes once one has finished.
+    private func removeLeftovers() {
+        for file in (try? fm.contentsOfDirectory(at: fm.temporaryDirectory, includingPropertiesForKeys: nil)) ?? []
+        where file.lastPathComponent.hasPrefix("texel-sync-") { try? fm.removeItem(at: file) }
+        let registered = SyncExtraKind.bios.localURL(String(SyncExtraKind.firmwarePrefix.dropLast()))
+        try? fm.removeItem(at: registered.deletingLastPathComponent().appendingPathComponent("kestrel-sync-firmware"))
+    }
+
     /// `allowDownload`: when the player chooses games, the cloud games to download here (nil: all of them).
     func run(store: LibraryStore, games: [Game], skip: Set<UUID> = [], allowDownload: Set<String>? = nil,
              restoreRemoved: Bool, choice: SyncChoice?, installed: @MainActor (UUID) -> Void,
              status: @MainActor (String) -> Void) async throws -> [SyncConflict] {
+        removeLeftovers()
         try fm.createDirectory(at: scratch, withIntermediateDirectories: true)
         defer { try? fm.removeItem(at: scratch) }
         try await readCatalogs()
@@ -1048,6 +1058,10 @@ final class SyncEngine {
             _ = try? await storage.upload(file, name: SyncLayout.readMe, replacing: nil)
         }
         try? fm.removeItem(at: partials)
+        // Games and system files are in the library now: no second copy of them here.
+        await storage.freeLocalCopies(of: objects.values.filter { object in
+            object.name.hasPrefix(SyncLayout.games + "/") || SyncLayout.isExtra(SyncLayout.base(object.name).base)
+        })
         return conflicts.sorted { ($0.title, $0.slot) < ($1.title, $1.slot) }
     }
 }

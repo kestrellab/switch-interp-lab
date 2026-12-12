@@ -99,6 +99,26 @@ final class ICloudSyncStorage: SyncStorage {
         do { return try await folder.move(object, to: name) } catch { throw ICloudContainer.explain(error) }
     }
 
+    /// A game in iCloud and in the library would be on this device twice. Only files iCloud says it has in full are given
+    /// up; one still uploading goes after a later sync.
+    func freeLocalCopies(of objects: [CloudObject]) async {
+        let keys: Set<URLResourceKey> = [.isUbiquitousItemKey, .ubiquitousItemIsUploadedKey, .ubiquitousItemIsUploadingKey,
+                                         .ubiquitousItemUploadingErrorKey, .ubiquitousItemHasUnresolvedConflictsKey,
+                                         .ubiquitousItemDownloadingStatusKey]
+        var freed = 0
+        for object in objects {
+            if Task.isCancelled { break }
+            var url = folder.root.appendingPathComponent(object.name)
+            url.removeAllCachedResourceValues()
+            guard let values = try? url.resourceValues(forKeys: keys), values.isUbiquitousItem == true,
+                  values.ubiquitousItemIsUploaded == true, values.ubiquitousItemIsUploading != true,
+                  values.ubiquitousItemUploadingError == nil, values.ubiquitousItemHasUnresolvedConflicts != true,
+                  values.ubiquitousItemDownloadingStatus == .current else { continue }
+            do { try fm.evictUbiquitousItem(at: url); freed += 1 } catch { SyncLog.write("couldn't free \(object.name): \(error.localizedDescription)") }
+        }
+        if freed > 0 { SyncLog.write("freed iCloud's local copy of \(freed) files") }
+    }
+
     /// Asks iCloud for the file and waits until it is on this device. Gives up with a clear message rather than
     /// waiting forever while offline; the next sync picks it up again.
     private func waitForDownload(_ file: URL) async throws {

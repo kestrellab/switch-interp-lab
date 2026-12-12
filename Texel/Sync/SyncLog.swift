@@ -104,4 +104,6 @@ final class LoggedSyncStorage: SyncStorage {
     func move(_ object: CloudObject, to name: String) async throws -> CloudObject? {
         try await logged("move \(object.name) -> \(name)") { try await inner.move(object, to: name) }
     }
+
+    func freeLocalCopies(of objects: [CloudObject]) async { await inner.freeLocalCopies(of: objects) }
 }

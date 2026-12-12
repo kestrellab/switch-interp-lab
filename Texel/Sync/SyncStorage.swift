@@ -14,10 +14,13 @@ protocol SyncStorage {
     /// Renames an object within the storage (format 2 moves format 1's flat files into folders). Nil: this storage keeps
     /// names as they are, and the object stays where it is.
     func move(_ object: CloudObject, to name: String) async throws -> CloudObject?
+    /// Gives back the space of files the storage keeps on this device as well as online. They stay online.
+    func freeLocalCopies(of objects: [CloudObject]) async
 }
 
 extension SyncStorage {
     func move(_ object: CloudObject, to name: String) async throws -> CloudObject? { nil }
+    func freeLocalCopies(of objects: [CloudObject]) async {}
 }
 
 /// iCloud Drive and Files providers grant access to the directory the player picks on each device.
