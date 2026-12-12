@@ -130,6 +130,9 @@ struct SyncCatalog: Codable, Equatable {
     var saves: [String: [String: SaveRevision]] = [:]
     /// BIOS, texture packs and manuals this device has (SyncExtras); nil in older catalogs, which readers skip.
     var extras: SyncExtras?
+    /// Devices the player forgot, by ID, and their lists' last generation: tells every other device that a missing list
+    /// was removed on purpose and isn't still on its way. Nil in older catalogs; older readers skip it.
+    var forgotten: [String: UInt64]?
     var name: String { "device-\(writer.uuidString).json" }
     var miiCatalogName: String { "wii-miis-\(writer.uuidString).json" }
     var miis: SaveRevision? { saves[SyncSlot.consoleKey]?[SyncSlot.wiiMiis] }
@@ -186,6 +189,7 @@ struct SyncCatalog: Codable, Equatable {
         let saves: [String: [String: SaveRevision]]
         let wiiMiis: SaveRevision?
         var extras: SyncExtras?
+        var forgotten: [String: UInt64]?
     }
 
     init(writer: UUID) { self.writer = writer }
@@ -198,6 +202,7 @@ struct SyncCatalog: Codable, Equatable {
         games = wire.games
         saves = wire.saves
         extras = wire.extras
+        forgotten = wire.forgotten
         if let miis = wire.wiiMiis {
             guard saves[SyncSlot.consoleKey]?[SyncSlot.wiiMiis] == nil else {
                 throw SyncProblem("The cloud library contains duplicate Wii Mii data.")
@@ -210,7 +215,8 @@ struct SyncCatalog: Codable, Equatable {
         var legacySaves = saves
         let miis = legacySaves[SyncSlot.consoleKey]?.removeValue(forKey: SyncSlot.wiiMiis)
         try Wire(format: format, generation: generation, writer: writer, games: games, saves: legacySaves,
-                 wiiMiis: miis, extras: extras?.isEmpty == false ? extras : nil).encode(to: encoder)
+                 wiiMiis: miis, extras: extras?.isEmpty == false ? extras : nil,
+                 forgotten: forgotten?.isEmpty == false ? forgotten : nil).encode(to: encoder)
     }
 
     /// `kind` and `id` come from where the catalog was found (SyncLayout.parseCatalog).

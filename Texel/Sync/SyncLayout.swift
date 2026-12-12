@@ -39,12 +39,15 @@ enum SyncLayout {
     static let saves = "Saves"
 
     /// One folder or file name from free text (a title, a device name): no path separators or characters Windows
-    /// refuses, no leading dot, no trailing dot or space, at most 80 characters.
-    static func clean(_ text: String, fallback: String = "Untitled") -> String {
+    /// refuses, no leading dot, no trailing dot or space, at most 80 characters and
+    /// `bytes` bytes. File systems allow 255 bytes for a whole name, hash and all, and a Japanese letter is 3, an emoji up
+    /// to 25.
+    static func clean(_ text: String, fallback: String = "Untitled", bytes: Int = 120) -> String {
         let banned = CharacterSet(charactersIn: "/\\:*?\"<>|").union(.controlCharacters).union(.newlines)
         var result = String(String.UnicodeScalarView(text.unicodeScalars.map { banned.contains($0) ? " " : $0 }))
         result = result.split(separator: " ", omittingEmptySubsequences: true).joined(separator: " ")
         if result.count > 80 { result = String(result.prefix(80)) }
+        while result.utf8.count > bytes { result.removeLast() }
         while let last = result.last, last == "." || last == " " { result.removeLast() }
         while let first = result.first, first == "." || first == " " { result.removeFirst() }
         if result.isEmpty { return fallback }
@@ -135,7 +138,7 @@ enum SyncLayout {
         let url = URL(fileURLWithPath: name)
         let ext = url.pathExtension
         guard !ext.isEmpty, ext.count <= 12 else { return (name, "") }
-        return (url.deletingPathExtension().lastPathComponent, "." + clean(ext, fallback: "bin"))
+        return (url.deletingPathExtension().lastPathComponent, "." + clean(ext, fallback: "bin", bytes: 24))
     }
 
     /// A game file: `Games/<console>/<title> [<hash>].<ext>`, or for a game of several files
@@ -176,7 +179,7 @@ enum SyncLayout {
             what += " · " + stem
             ext = fileExt
         }
-        return folder + clean(what, fallback: "Save") + " - " + clean(device, fallback: "Device") + " - " + stamp.string(from: date)
+        return folder + clean(what, fallback: "Save", bytes: 72) + " - " + clean(device, fallback: "Device", bytes: 56) + " - " + stamp.string(from: date)
             + " [" + hash + "]" + ext
     }
 

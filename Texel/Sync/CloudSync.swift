@@ -475,15 +475,17 @@ final class CloudSync {
     /// and its saves no longer count. Its game files stay (another device may share them), as do this device's
     /// games and saves. For a device that's gone, or this phone's own list from before it was paired again.
     func forget(_ device: SyncDevice) {
-        guard let connection, !device.isThis, work == nil else { return }
+        guard let connection, let library, !device.isThis, work == nil else { return }
+        let root = library.gamesDirectory
         isWorking = true
         status = String(format: "Forgetting %@".localized, device.name)
         work = Task {
             do {
                 let storage = try await Self.makeStorage(connection)
-                for object in try await storage.list() where SyncLayout.parseCatalog(object.name)?.id == device.id {
-                    try await storage.remove(object)
-                }
+                let lists = try await storage.list().filter { SyncLayout.parseCatalog($0.name)?.id == device.id }
+                // Noted before anything is removed, so a sync that finds the list gone knows why.
+                try await Self.noteForgotten(device.id, lists: lists, storage: storage, root: root, writer: connection.id)
+                for object in lists { try await storage.remove(object) }
                 SyncLog.write("forgot device \(device.name) [\(device.id.uuidString)]")
                 devices.removeAll { $0.id == device.id }
                 try? persist()
@@ -495,6 +497,24 @@ final class CloudSync {
             work = nil
             syncNow()
         }
+    }
+
+    /// Remembers that a device's list is leaving on purpose, and how far it had got (SyncCatalog.forgotten).
+    private nonisolated static func noteForgotten(_ id: UUID, lists: [CloudObject], storage: SyncStorage, root: URL, writer: UUID) async throws {
+        let disk = try SyncDisk(support: .applicationSupportDirectory, games: root, writer: writer)
+        var last = disk.journal.generations[id] ?? 0
+        for object in lists where SyncLayout.parseCatalog(object.name)?.kind == .main {
+            let file = FileManager.default.temporaryDirectory.appendingPathComponent("texel-forget-" + UUID().uuidString)
+            defer { try? FileManager.default.removeItem(at: file) }
+            // A list that can't be read can still be forgotten.
+            guard (try? await storage.download(object, to: file)) != nil, let data = try? Data(contentsOf: file),
+                  let catalog = try? JSONDecoder().decode(SyncCatalog.self, from: data), catalog.writer == id else { continue }
+            last = max(last, catalog.generation)
+        }
+        var forgotten = disk.journal.forgotten ?? [:]
+        forgotten[id.uuidString] = max(forgotten[id.uuidString] ?? 0, last)
+        disk.journal.forgotten = forgotten
+        try disk.saveJournal()
     }
 
     private static func describe(_ counts: (sent: Int, sentBytes: Int64, received: Int, receivedBytes: Int64)) -> String {

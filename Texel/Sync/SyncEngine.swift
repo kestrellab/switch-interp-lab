@@ -122,6 +122,17 @@ final class SyncEngine {
             }
             register(object)
         }
+        // A list that is gone because the player forgot that device (here or on another device) isn't waited for.
+        // `run` keeps the saves that only that list named.
+        let forgotten = catalogs.values.compactMap(\.forgotten).reduce(into: disk.journal.forgotten ?? [:]) { $0.merge($1, uniquingKeysWith: max) }
+        for (text, last) in forgotten {
+            guard let id = UUID(uuidString: text), let known = disk.journal.generations[id], known <= last,
+                  (catalogs[id]?.generation ?? 0) < known else { continue }
+            disk.journal.generations[id] = nil
+            disk.journal.miiGenerations?[id] = nil
+            disk.journal.extdataGenerations?[id] = nil
+            SyncLog.write("a forgotten device's list is gone: \(text)")
+        }
         for (id, generation) in disk.journal.generations where (catalogs[id]?.generation ?? 0) < generation {
             throw SyncProblem("The cloud provider is still catching up with a previous sync. Try again shortly.")
         }
@@ -153,6 +164,7 @@ final class SyncEngine {
         }
         if !extdataCatalogs.isEmpty { disk.journal.extdataGenerations = extdataCatalogs.mapValues(\.generation) }
         if let previous = catalogs[writer] { own = previous }
+        if let mine = disk.journal.forgotten { own.forgotten = (own.forgotten ?? [:]).merging(mine, uniquingKeysWith: max) }
     }
 
     private func publish<Catalog: Encodable>(_ catalog: Catalog, named name: String) async throws {
@@ -483,7 +495,8 @@ final class SyncEngine {
         try fm.createDirectory(at: scratch, withIntermediateDirectories: true)
         defer { try? fm.removeItem(at: scratch) }
         try await readCatalogs()
-        let original = own
+        // What the folder holds now: a forgotten device added just above still has to be published.
+        let original = catalogs[writer] ?? SyncCatalog(writer: writer)
         var library = catalogs.values.sorted { $0.writer.uuidString < $1.writer.uuidString }
             .reduce(into: [String: SyncedGame]()) { $0.merge($1.games) { first, _ in first } }
         var ids: [String: UUID] = [:]
@@ -581,9 +594,15 @@ final class SyncEngine {
                 let alreadyPublished = published.map { revision in
                     revision.files == current.blobs && !(base?.includes(revision) ?? false)
                 } ?? false
+                // The save here came from a device whose list is gone (it was forgotten), and no list left knows of it. It
+                // is listed again as following that version, or an older save still in the folder would replace it.
+                let known = SaveRevision.joinedClock(versions)
+                let unlisted = base.map { base in
+                    !base.clock.allSatisfy { known[$0.key, default: 0] >= $0.value } && !(versions.isEmpty && current.blobs.isEmpty)
+                } ?? false
                 // An interrupted older build can leave an empty state marker. Keep it
                 // distinct from a deletion so a valid cloud copy can restore this slot.
-                if current.blobs != base?.files, SyncSlot.valid(name, files: current.blobs, game: key),
+                if current.blobs != base?.files || unlisted, SyncSlot.valid(name, files: current.blobs, game: key),
                    !current.blobs.isEmpty || base != nil,
                    !alreadyPublished, !versions.contains(where: { $0.files == current.blobs }) {
                     await status(String(format: "Uploading %@".localized, SyncSlot.title(name)))
