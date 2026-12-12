@@ -258,6 +258,25 @@ final class PCNetplaySession: @unchecked Sendable {
     private var chunkCount = 0, stateLength = 0
     private var localChecks: [Int: [UInt8]] = [:], hostChecks: [Int: [UInt8]] = [:]
     private var lastResync: Double = -1000
+    /// The joiner: a check has matched since the game was last asked for.
+    private var matched = false
+    private var patience = Patience()
+
+    /// How often a game that differs is sent again. Some cores keep a counter in their states that loading doesn't put
+    /// back, so every check differs though the games are the same. Each sending stops the game for a moment: when the
+    /// last one didn't help, the next waits twice as long. One that did help starts this over.
+    private struct Patience {
+        private var wait: Double = 0
+        private var asked: Double = -1000
+
+        mutating func allows(helped: Bool, now: Double) -> Bool {
+            if helped { wait = 0 }
+            if now - asked < wait { return false }
+            asked = now
+            wait = wait == 0 ? 20 : wait * 2
+            return true
+        }
+    }
     private var stalledSince: Double?
     private var stallNoticed = false
 
@@ -275,6 +294,9 @@ final class PCNetplaySession: @unchecked Sendable {
         var rtt: Double = -1
         var lastPing: Double = 0
         var hello = false, ready = false, inGame = false
+        /// The host: the frame this player last said its game differs at, and how often it may ask for ours.
+        var differed = 0
+        var patience = Patience()
         // Reliable messages.
         var sendSeq = 0, receiveNext = 0
         var unacked: [Int: (packet: [UInt8], sent: Double)] = [:]
@@ -740,7 +762,11 @@ final class PCNetplaySession: @unchecked Sendable {
             hostChecks[at] = Array(body[8..<16])
             compare(at)
         case Self.msgResync where isHost:
-            if Self.now - lastResync > 3 {
+            guard !syncing else { break }
+            // Differing at one check after the other, from the first: sending it didn't help.
+            let helped = frame - peer.differed > Self.checkEvery * 3 / 2
+            peer.differed = frame
+            if Self.now - lastResync > 3, peer.patience.allows(helped: helped, now: Self.now) {
                 NSLog("kestrel pc-netplay: %@'s game drifted; sending it again", peer.name)
                 resync()
             }
@@ -779,6 +805,7 @@ final class PCNetplaySession: @unchecked Sendable {
         for case let peer? in peers {
             peer.theyHave = newDelay - 1
             peer.weHave = newDelay - 1
+            peer.differed = 0
         }
         localChecks.removeAll()
         hostChecks.removeAll()
@@ -1085,10 +1112,12 @@ final class PCNetplaySession: @unchecked Sendable {
         localChecks[at] = nil
         hostChecks[at] = nil
         if mine == theirs {
+            matched = true
             if at % (Self.checkEvery * 4) == 0 { NSLog("kestrel pc-netplay: in step at frame %d", at) }
             return
         }
-        guard let host = peers[0] else { return }
+        guard let host = peers[0], patience.allows(helped: matched, now: Self.now) else { return }
+        matched = false
         NSLog("kestrel pc-netplay: this phone's game drifted at frame %d; asking the host to send it again", at)
         host.outbox.append([Self.msgResync])
     }
